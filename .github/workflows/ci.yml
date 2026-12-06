@@ -135,6 +135,9 @@ jobs:
           ASPNETCORE_ENVIRONMENT: Production
           ASPNETCORE_URLS: http://127.0.0.1:8080
           ConnectionStrings__PandaCount: "Host=localhost;Port=5432;Database=pandacount_e2e;Username=postgres;Password=postgres"
+          # Passkey: WebAuthn non accetta un indirizzo IP come RP ID, quindi i test delle passkey usano "localhost".
+          Passkeys__RpId: localhost
+          Passkeys__Origins: http://localhost:8080
           TZ: Europe/Rome
         run: |
           export ASPNETCORE_WEBROOT="$GITHUB_WORKSPACE/web/dist/pandacount/browser"
@@ -151,6 +154,9 @@ jobs:
         run: npx playwright install --with-deps chromium
       - name: Test end-to-end
         working-directory: web
+        env:
+          # Senza passkey configurate sull'API i test delle passkey falliscono invece di essere saltati.
+          E2E_REQUIRE_PASSKEYS: "1"
         run: npx playwright test --trace off
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
