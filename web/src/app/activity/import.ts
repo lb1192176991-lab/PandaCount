@@ -1,11 +1,17 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, GroupApi, type ImportResult } from '../core/api';
+import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/api';
 import { GroupSession } from '../core/session';
 import { Toasts } from '../core/ui';
 import { Icon } from '../shared/icon';
 
 const MAX_BYTES = 5 * 1024 * 1024;
+
+/** Anteprima (o esito) legata ai file che l'hanno prodotta: si conferma esattamente quei file. */
+interface Analysis {
+  files: File[];
+  result: ImportResult;
+}
 
 /** Import dei JSON di Tricount: più file insieme (spese + rimborsi), anteprima dryRun, poi conferma. */
 @Component({
@@ -26,7 +32,14 @@ const MAX_BYTES = 5 * 1024 * 1024;
       <p class="card" role="alert">Il gruppo è archiviato: non si può importare.</p>
     } @else {
       <label class="dropzone" [class.dropzone--filled]="files().length">
-        <input class="visually-hidden" type="file" accept=".json,application/json" multiple (change)="pick($event)" />
+        <input
+          class="visually-hidden"
+          type="file"
+          accept=".json,application/json"
+          multiple
+          [disabled]="importing()"
+          (change)="pick($event)"
+        />
         <app-icon name="upload" />
         <span class="dropzone__title">{{ files().length ? 'Cambia file' : 'Scegli i file JSON' }}</span>
         <span class="muted small">Fino a 5 MB in tutto</span>
@@ -44,7 +57,7 @@ const MAX_BYTES = 5 * 1024 * 1024;
         <p class="banner banner--danger" role="alert"><app-icon name="alert" /> {{ error() }}</p>
       }
 
-      @if (busy() && !preview()) {
+      @if (analyzing()) {
         <p class="muted center" role="status">Analisi dei file…</p>
       }
 
@@ -78,8 +91,8 @@ const MAX_BYTES = 5 * 1024 * 1024;
           @if (p.imported) {
             <a class="btn btn--primary" routerLink="/saldi">Vai ai saldi <app-icon name="arrowRight" /></a>
           } @else if (!p.errors.length) {
-            <button type="button" class="btn btn--primary btn--large" [disabled]="busy() || p.entriesToImport === 0" (click)="run(false)">
-              {{ busy() ? 'Importazione…' : p.entriesToImport ? 'Importa ' + p.entriesToImport + ' movimenti' : 'Niente di nuovo da importare' }}
+            <button type="button" class="btn btn--primary btn--large" [disabled]="importing() || p.entriesToImport === 0" (click)="confirm()">
+              {{ importing() ? 'Importazione…' : p.entriesToImport ? 'Importa ' + p.entriesToImport + ' movimenti' : 'Niente di nuovo da importare' }}
             </button>
           }
         </section>
@@ -92,9 +105,17 @@ export class ImportPage {
   private readonly api = inject(GroupApi);
   private readonly toasts = inject(Toasts);
   protected readonly files = signal<File[]>([]);
-  protected readonly preview = signal<ImportResult | null>(null);
-  protected readonly busy = signal(false);
+  private readonly analysis = signal<Analysis | null>(null);
+  /** Mostrata solo se riguarda i file selezionati adesso. */
+  protected readonly preview = computed(() => {
+    const a = this.analysis();
+    return a && a.files === this.files() ? a.result : null;
+  });
+  protected readonly analyzing = signal(false);
+  protected readonly importing = signal(false);
   protected readonly error = signal('');
+  /** Ogni selezione ha un numero: le risposte di selezioni superate si scartano. */
+  private selection = 0;
 
   protected size(bytes: number): string {
     return bytes < 1024 ? `${bytes} B` : `${Math.ceil(bytes / 1024)} kB`;
@@ -102,25 +123,63 @@ export class ImportPage {
 
   protected pick(e: Event): void {
     const input = e.target as HTMLInputElement;
-    const files = Array.from(input.files ?? []);
+    this.select(Array.from(input.files ?? []));
+  }
+
+  select(files: File[]): void {
+    if (this.importing()) return;
+    const selection = ++this.selection;
     this.files.set(files);
-    this.preview.set(null);
+    this.analysis.set(null);
     this.error.set('');
+    this.analyzing.set(false);
     if (!files.length) return;
     if (files.reduce((a, f) => a + f.size, 0) > MAX_BYTES) {
       this.error.set('I file superano 5 MB in tutto.');
       return;
     }
-    void this.run(true);
+    this.analyzing.set(true);
+    this.send(files, true).then(
+      (result) => {
+        if (selection !== this.selection) return;
+        this.analysis.set({ files, result });
+        this.analyzing.set(false);
+      },
+      (err: unknown) => {
+        if (selection !== this.selection) return;
+        this.error.set(err instanceof Error ? err.message : 'Import non riuscito.');
+        this.analyzing.set(false);
+      },
+    );
   }
 
-  protected async run(dryRun: boolean): Promise<void> {
-    if (this.busy() || !this.files().length) return;
-    this.busy.set(true);
+  /** Importa i file dell'anteprima mostrata (mai una selezione diversa). */
+  async confirm(): Promise<void> {
+    const a = this.analysis();
+    if (!a || a.files !== this.files() || this.importing() || this.analyzing()) return;
+    const selection = this.selection;
+    this.importing.set(true);
     this.error.set('');
     try {
-      const files = this.files();
-      const { data, error, response } = await this.api.client.POST('/api/import/tricount', {
+      const result = await this.send(a.files, false);
+      if (selection === this.selection) this.analysis.set({ files: a.files, result });
+      if (result.imported) {
+        this.session.changed();
+        this.toasts.show(`Importati ${result.entriesToImport} movimenti.`, 'success');
+        await this.session.reloadMembers().catch(() => undefined);
+      }
+    } catch (err) {
+      this.error.set(err instanceof Error ? err.message : 'Import non riuscito.');
+    } finally {
+      this.importing.set(false);
+    }
+  }
+
+  /** POST multipart; 422 (righe sbagliate) restituisce comunque un ImportResultDto. Errori come unwrap. */
+  private async send(files: File[], dryRun: boolean): Promise<ImportResult> {
+    let res: { data?: unknown; error?: unknown; response: Response };
+    try {
+      res = await this.api.client.POST('/api/import/tricount', {
         params: { query: { dryRun } },
         // Corpo multipart: un campo "file" per ogni file selezionato.
         body: { file: files as unknown as string[] },
@@ -130,23 +189,14 @@ export class ImportPage {
           return form;
         },
       });
-      // 422: righe sbagliate, il corpo è comunque un ImportResultDto.
-      const result = (response.status === 422 ? error : data) as ImportResult | undefined;
-      if (result && (response.ok || response.status === 422)) {
-        this.preview.set(result);
-        if (result.imported) {
-          this.session.changed();
-          await this.session.reloadMembers();
-          this.toasts.show(`Importati ${result.entriesToImport} movimenti.`, 'success');
-        }
-      } else {
-        const p = (error ?? {}) as { title?: string; detail?: string };
-        throw new ApiError(response.status, p.detail ?? p.title ?? 'Import non riuscito.');
-      }
-    } catch (e) {
-      this.error.set(e instanceof ApiError || e instanceof Error ? e.message : 'Import non riuscito.');
-    } finally {
-      this.busy.set(false);
+    } catch {
+      throw new ApiError(0, NETWORK_ERROR_MESSAGE);
     }
+    const { data, error, response } = res;
+    if (response.ok && data) return data as ImportResult;
+    if (response.status === 422 && error && typeof error === 'object' && 'errors' in error && Array.isArray(error.errors)) {
+      return error as ImportResult;
+    }
+    throw new ApiError(response.status, errorMessage(response.status, error));
   }
 }

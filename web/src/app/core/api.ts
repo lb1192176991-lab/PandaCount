@@ -127,13 +127,15 @@ export function errorMessage(status: number, body: unknown): string {
   }
 }
 
+export const NETWORK_ERROR_MESSAGE = 'Connessione non riuscita. Controlla la rete e riprova.';
+
 /** Risultato di openapi-fetch → dati, oppure ApiError. */
 export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   let result: { data?: T; error?: unknown; response: Response };
   try {
     result = await call;
   } catch {
-    throw new ApiError(0, 'Connessione non riuscita. Controlla la rete e riprova.');
+    throw new ApiError(0, NETWORK_ERROR_MESSAGE);
   }
   const { data, error, response } = result;
   if (!response.ok) {
