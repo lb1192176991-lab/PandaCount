@@ -36,6 +36,7 @@ public static class ApiEndpoints
         MapImportExport(tenant.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
         MapAdmin(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
         MapAdminMembers(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
+        api.MapGroup("/admin/groups").WithTags("Amministrazione").MapBackup();
 
         // Qualsiasi altro /api/* risponde 404 (e non l'index.html del frontend).
         api.Map("/{**rest}", () => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Endpoint inesistente."))

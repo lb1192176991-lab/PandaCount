@@ -192,6 +192,7 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
       base.subject = str(snap['name']);
       if (ev.action === 'tokenRotated') return { ...base, icon: 'link', summary: 'ha rigenerato il link del gruppo' };
       if (ev.action === 'created') return { ...base, icon: 'plus', summary: 'ha creato il gruppo' };
+      if (ev.action === 'restored') return { ...base, icon: 'restore', summary: 'ha ripristinato da un backup il gruppo' };
       const changes: FieldChange[] = [];
       if (before && after) {
         if (str(before['name']) !== str(after['name'])) changes.push({ label: 'Nome', before: str(before['name']), after: str(after['name']) });
