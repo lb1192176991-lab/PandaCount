@@ -133,6 +133,9 @@ public static class PandaCountHeaders
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
 
+/// <summary>Totale delle spese di un mese ("yyyy-MM"), in centesimi, e numero di spese.</summary>
+public sealed record MonthlyTotalDto(string Month, long ExpensesCents, int ExpenseCount);
+
 public sealed record GroupDto(Guid Id, string Name, string Currency, bool IsArchived);
 
 public sealed record MeDto(GroupDto Group, MemberDto? Member);

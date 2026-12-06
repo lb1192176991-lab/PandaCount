@@ -34,17 +34,37 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
 {
     public const int MaxPageSize = 500;
 
-    public IQueryable<Entry> Query(EntryFilter f)
+    public IQueryable<Entry> Query(EntryFilter f) =>
+        Filtered(f)
+            .Include(e => e.PaidBy)
+            .Include(e => e.Shares).ThenInclude(s => s.Member)
+            .OrderByDescending(e => e.Date).ThenByDescending(e => e.CreatedAt).ThenBy(e => e.Id);
+
+    /// <summary>
+    /// Totale delle spese (tipo expense, non cancellate) per mese, con gli stessi filtri dell'elenco:
+    /// l'elenco è paginato e i totali calcolati sul client da una pagina sola sarebbero parziali.
+    /// </summary>
+    public async Task<IReadOnlyList<MonthlyTotalDto>> MonthlyTotalsAsync(EntryFilter f, CancellationToken ct)
+    {
+        var rows = await Filtered(f)
+            .Where(e => e.DeletedAt == null && e.Type == EntryType.Expense)
+            .GroupBy(e => new { e.Date.Year, e.Date.Month })
+            .Select(g => new { g.Key.Year, g.Key.Month, Total = g.Sum(e => e.TotalCents), Count = g.Count() })
+            .ToListAsync(ct);
+        return rows
+            .OrderByDescending(r => r.Year).ThenByDescending(r => r.Month)
+            .Select(r => new MonthlyTotalDto($"{r.Year:D4}-{r.Month:D2}", r.Total, r.Count))
+            .ToList();
+    }
+
+    private IQueryable<Entry> Filtered(EntryFilter f)
     {
         var filterErrors = new ValidationErrors();
         if (!Limits.IsCleanText(f.Q)) filterErrors.Add("q", "Il testo cercato contiene caratteri non ammessi.");
         if (!Limits.IsCleanText(f.Category)) filterErrors.Add("category", "La categoria contiene caratteri non ammessi.");
         filterErrors.ThrowIfAny();
 
-        var q = db.Entries.AsNoTracking()
-            .Include(e => e.PaidBy)
-            .Include(e => e.Shares).ThenInclude(s => s.Member)
-            .Where(e => e.GroupId == group.GroupId);
+        var q = db.Entries.AsNoTracking().Where(e => e.GroupId == group.GroupId);
 
         if (f.IncludeDeleted != true) q = q.Where(e => e.DeletedAt == null);
         if (f.From is { } from) q = q.Where(e => e.Date >= from);
@@ -59,7 +79,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
                              || (e.Category != null && EF.Functions.ILike(e.Category, pattern, "\\")));
         }
 
-        return q.OrderByDescending(e => e.Date).ThenByDescending(e => e.CreatedAt).ThenBy(e => e.Id);
+        return q;
     }
 
     public async Task<PagedResult<EntryDto>> ListAsync(EntryFilter f, int page, int pageSize, CancellationToken ct)

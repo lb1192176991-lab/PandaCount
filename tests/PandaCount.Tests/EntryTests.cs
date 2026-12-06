@@ -28,6 +28,60 @@ public class EntryTests
     }
 
     [Fact]
+    public async Task Remainder_order_is_ordinal_by_name_like_the_client()
+    {
+        // Con OrdinalIgnoreCase "SıLA" (ı → I) veniva prima di "SIMONE"; in ordinale "Simone" < "Sıla"
+        // (U+0131 dopo 'm'), lo stesso ordine del confronto "<" di JavaScript usato nel form.
+        await using var app = new TestApp();
+        var g = await app.CreateGroupAsync();
+        var sila = await g.AddMemberAsync("Sıla");
+        var simone = await g.AddMemberAsync("Simone");
+        var e = await g.AddEntryAsync(Requests.Expense(simone.Id, 1001, sila.Id, simone.Id));
+        Assert.Equal(501, e.Shares.Single(s => s.MemberId == simone.Id).AmountCents);
+        Assert.Equal(500, e.Shares.Single(s => s.MemberId == sila.Id).AmountCents);
+
+        // Maiuscole prima delle minuscole: "Zoe" < "anna".
+        var anna = await g.AddMemberAsync("anna");
+        var zoe = await g.AddMemberAsync("Zoe");
+        var e2 = await g.AddEntryAsync(Requests.Expense(zoe.Id, 101, anna.Id, zoe.Id));
+        Assert.Equal(51, e2.Shares.Single(s => s.MemberId == zoe.Id).AmountCents);
+    }
+
+    [Fact]
+    public async Task Monthly_totals_cover_all_pages_and_follow_filters()
+    {
+        await using var app = new TestApp();
+        var g = await app.CreateGroupAsync();
+        var a = await g.AddMemberAsync("Anna");
+        var b = await g.AddMemberAsync("Bruno");
+        EntryRequest On(DateOnly d, long total, EntryType type = EntryType.Expense, string description = "Spesa") =>
+            Requests.Expense(a.Id, total, a.Id, b.Id) with { Date = d, Type = type, Description = description };
+        // Più di una pagina (pageSize 2): il totale di novembre è a cavallo di due pagine.
+        await g.AddEntryAsync(On(new DateOnly(2026, 12, 3), 1000));
+        await g.AddEntryAsync(On(new DateOnly(2026, 11, 30), 200, description: "Cena"));
+        await g.AddEntryAsync(On(new DateOnly(2026, 11, 10), 300));
+        await g.AddEntryAsync(On(new DateOnly(2026, 11, 2), 400, description: "Cena"));
+        await g.AddEntryAsync(On(new DateOnly(2026, 11, 5), 999, EntryType.Income));
+        await g.AddEntryAsync(Requests.Exact(EntryType.Transfer, b.Id, 777, (a.Id, 777L)) with { Date = new DateOnly(2026, 11, 6) });
+        var deleted = await g.AddEntryAsync(On(new DateOnly(2026, 11, 7), 5000));
+        Assert.Equal(HttpStatusCode.NoContent, (await g.Client().DeleteAsync($"/api/entries/{deleted.Id}")).StatusCode);
+        await g.AddEntryAsync(On(new DateOnly(2025, 1, 15), 50));
+
+        var c = g.Client();
+        var totals = await c.GetFromJsonAsync<List<MonthlyTotalDto>>("/api/entries/monthly-totals");
+        Assert.Equal(
+            [new MonthlyTotalDto("2026-12", 1000, 1), new MonthlyTotalDto("2026-11", 900, 3), new MonthlyTotalDto("2025-01", 50, 1)],
+            totals);
+        // Stessi filtri dell'elenco; i cancellati non contano nemmeno con includeDeleted.
+        var cena = await c.GetFromJsonAsync<List<MonthlyTotalDto>>("/api/entries/monthly-totals?q=cena&includeDeleted=true");
+        Assert.Equal([new MonthlyTotalDto("2026-11", 600, 2)], cena);
+        var range = await c.GetFromJsonAsync<List<MonthlyTotalDto>>("/api/entries/monthly-totals?from=2026-11-05&to=2026-11-30");
+        Assert.Equal([new MonthlyTotalDto("2026-11", 500, 2)], range);
+        Assert.Empty((await c.GetFromJsonAsync<List<MonthlyTotalDto>>("/api/entries/monthly-totals?type=transfer"))!);
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.GetAsync("/api/entries/monthly-totals?type=boh")).StatusCode);
+    }
+
+    [Fact]
     public async Task Weighted_split_stores_amounts()
     {
         await using var app = new TestApp();

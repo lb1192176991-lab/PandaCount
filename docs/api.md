@@ -62,6 +62,7 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | Metodo | Percorso | Corpo | Risposta |
 |---|---|---|---|
 | GET | `/api/entries` | | `PagedResult<EntryDto>`; filtri `q`, `memberId`, `from`, `to`, `category`, `type`, `includeDeleted`, `page`, `pageSize` (max 500) |
+| GET | `/api/entries/monthly-totals` | | `MonthlyTotalDto[]` (`{ month: "yyyy-MM", expensesCents, expenseCount }`, mesi più recenti per primi): totale delle spese non cancellate per mese, stessi filtri dell'elenco (senza paginazione) |
 | GET | `/api/entries/categories` | | `string[]` |
 | GET | `/api/entries/{id}` | | `EntryDto` |
 | POST | `/api/entries` | `EntryRequest` | `201 EntryDto` |
@@ -118,9 +119,14 @@ EntryShareDto    { memberId, memberName, amountCents }
 EntryRequest     { date, type, description, paidById, totalCents, splitMode, shares: ShareInput[], category? }
 ShareInput       { memberId, amountCents?, weight? }
                    splitMode = exact   → amountCents per ogni quota, somma = totalCents
-                             = equal   → solo memberId; resto in centesimi ai primi per nome
-                             = weights → weight intero > 0; resti più grandi
-                   La stessa logica è in PandaCount.Shared/SplitCalculator.cs (da replicare nel form).
+                             = equal   → solo memberId; resto in centesimi, uno a testa, ai primi
+                                         nell'ordine dei partecipanti
+                             = weights → weight intero > 0; resti più grandi (a parità, il primo)
+                   Ordine dei partecipanti: nome con confronto ordinale (unità UTF-16, maiuscole prima
+                   delle minuscole, nessuna regola di cultura), poi id (Guid.CompareTo, uguale al
+                   confronto delle stringhe esadecimali minuscole). In JavaScript è il confronto nativo "<".
+                   La logica è in PandaCount.Shared/SplitCalculator.cs; docs/split-vectors.json (generato dai
+                   test C#, UPDATE_VECTORS=1) è verificato anche dai test del form.
 
 BalancesResponse { currency, balances: BalanceDto[] }
 BalanceDto       { memberId, memberName, isArchived, paidCents, owedCents, balanceCents }

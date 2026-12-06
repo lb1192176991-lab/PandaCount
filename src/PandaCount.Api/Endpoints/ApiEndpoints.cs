@@ -104,6 +104,11 @@ public static class ApiEndpoints
             .WithName("ListEntries")
             .WithSummary("Movimenti più recenti per primi, con filtri e paginazione (pageSize massimo 500).");
 
+        g.MapGet("/monthly-totals", ([AsParameters] EntryFilter filter, EntryService s, CancellationToken ct) =>
+                s.MonthlyTotalsAsync(filter, ct))
+            .WithName("ListMonthlyTotals")
+            .WithSummary("Totale delle spese per mese (non cancellate), con gli stessi filtri dell'elenco; mesi più recenti per primi.");
+
         g.MapGet("/categories", (EntryService s, CancellationToken ct) => s.CategoriesAsync(ct))
             .WithName("ListCategories")
             .WithSummary("Categorie già usate nei movimenti.");

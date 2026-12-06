@@ -27,6 +27,21 @@ public class IsolationTests
     }
 
     [Fact]
+    public async Task Monthly_totals_are_limited_to_the_group()
+    {
+        var s = await CreateAsync();
+        await using var _ = s.App;
+        await s.B.AddEntryAsync(Requests.Expense(s.CarlaB.Id, 250, s.CarlaB.Id));
+        var a = await s.A.Client().GetFromJsonAsync<List<MonthlyTotalDto>>("/api/entries/monthly-totals");
+        var b = await s.B.Client().GetFromJsonAsync<List<MonthlyTotalDto>>("/api/entries/monthly-totals");
+        Assert.Equal([new MonthlyTotalDto("2026-12", 1000, 1)], a);
+        Assert.Equal([new MonthlyTotalDto("2026-12", 250, 1)], b);
+        // Un membro di un altro gruppo come filtro non rivela nulla.
+        Assert.Empty((await s.B.Client().GetFromJsonAsync<List<MonthlyTotalDto>>($"/api/entries/monthly-totals?memberId={s.AnnaA.Id}"))!);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await s.App.Anonymous().GetAsync("/api/entries/monthly-totals")).StatusCode);
+    }
+
+    [Fact]
     public async Task Entry_endpoints_return_404_for_other_group_ids()
     {
         var s = await CreateAsync();

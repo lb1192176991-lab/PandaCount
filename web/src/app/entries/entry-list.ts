@@ -9,10 +9,32 @@ import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
 
 const PAGE_SIZE = 100;
 
-interface MonthGroup {
+export interface MonthGroup {
   month: string;
   entries: Entry[];
   expensesCents: number;
+}
+
+/** Aggiunge una pagina all'elenco senza duplicati: tra due pagine possono arrivare movimenti nuovi. */
+export function mergeById(current: readonly Entry[], page: readonly Entry[]): Entry[] {
+  const seen = new Set(current.map((e) => e.id));
+  return [...current, ...page.filter((e) => !seen.has(e.id) && seen.add(e.id))];
+}
+
+/**
+ * Raggruppa per mese. Il totale delle spese viene dal server (/api/entries/monthly-totals, su tutti i
+ * movimenti filtrati, non solo le pagine caricate); senza totali si somma quello che c'è.
+ */
+export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<string, number> | null): MonthGroup[] {
+  const groups: MonthGroup[] = [];
+  for (const e of entries) {
+    const month = e.date.slice(0, 7);
+    let g = groups[groups.length - 1];
+    if (!g || g.month !== month) groups.push((g = { month, entries: [], expensesCents: totals ? (totals.get(month) ?? 0) : 0 }));
+    g.entries.push(e);
+    if (!totals && e.type === 'expense' && !e.deletedAt) g.expensesCents += e.totalCents;
+  }
+  return groups;
 }
 
 @Component({
@@ -202,17 +224,8 @@ export class EntryListPage {
     return id ? (this.balances().find((b) => b.memberId === id) ?? null) : null;
   });
 
-  protected readonly months = computed<MonthGroup[]>(() => {
-    const groups: MonthGroup[] = [];
-    for (const e of this.entries()) {
-      const month = e.date.slice(0, 7);
-      let g = groups[groups.length - 1];
-      if (!g || g.month !== month) groups.push((g = { month, entries: [], expensesCents: 0 }));
-      g.entries.push(e);
-      if (e.type === 'expense' && !e.deletedAt) g.expensesCents += e.totalCents;
-    }
-    return groups;
-  });
+  private readonly monthlyTotals = signal<ReadonlyMap<string, number> | null>(null);
+  protected readonly months = computed<MonthGroup[]>(() => groupByMonth(this.entries(), this.monthlyTotals()));
 
   constructor() {
     effect(() => {
@@ -253,28 +266,29 @@ export class EntryListPage {
     if (reset) this.page = 1;
     this.loading.set(true);
     this.error.set('');
+    const filters = {
+      q: this.debouncedQ() || undefined,
+      memberId: this.memberId() || undefined,
+      type: this.type() || undefined,
+      from: this.from() || undefined,
+      to: this.to() || undefined,
+      includeDeleted: this.includeDeleted() || undefined,
+    };
     try {
-      const [result, balances] = await Promise.all([
-        unwrap(
-          this.api.client.GET('/api/entries', {
-            params: {
-              query: {
-                q: this.debouncedQ() || undefined,
-                memberId: this.memberId() || undefined,
-                type: this.type() || undefined,
-                from: this.from() || undefined,
-                to: this.to() || undefined,
-                includeDeleted: this.includeDeleted() || undefined,
-                page: this.page,
-                pageSize: PAGE_SIZE,
-              },
-            },
-          }),
-        ),
+      const [result, balances, totals] = await Promise.all([
+        unwrap(this.api.client.GET('/api/entries', { params: { query: { ...filters, page: this.page, pageSize: PAGE_SIZE } } })),
         reset && this.session.memberId() ? unwrap(this.api.client.GET('/api/balances')).then((b) => b.balances) : Promise.resolve(null),
+        // Totali del mese su tutti i movimenti filtrati (l'elenco è paginato). Se falliscono si somma la pagina.
+        reset
+          ? unwrap(this.api.client.GET('/api/entries/monthly-totals', { params: { query: filters } })).then(
+              (t) => new Map(t.map((m) => [m.month, m.expensesCents])),
+              () => null,
+            )
+          : Promise.resolve(undefined),
       ]);
       if (id !== this.request) return;
-      this.entries.set(reset ? result.items : [...this.entries(), ...result.items]);
+      this.entries.set(reset ? result.items : mergeById(this.entries(), result.items));
+      if (totals !== undefined) this.monthlyTotals.set(totals);
       this.total.set(result.totalCount);
       if (balances) this.balances.set(balances);
       this.page += 1;

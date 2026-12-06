@@ -90,6 +90,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/entries/monthly-totals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Totale delle spese per mese (non cancellate), con gli stessi filtri dell'elenco; mesi più recenti per primi. */
+        get: operations["ListMonthlyTotals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/entries/categories": {
         parameters: {
             query?: never;
@@ -513,6 +530,13 @@ export interface components {
             isArchived: boolean;
             /** Format: date-time */
             createdAt: string;
+        };
+        MonthlyTotalDto: {
+            month: string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
         };
         PagedResultOfAuditEventDto: {
             items: components["schemas"]["AuditEventDto"][];
@@ -1092,6 +1116,64 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    ListMonthlyTotals: {
+        parameters: {
+            query?: {
+                q?: string;
+                memberId?: string;
+                from?: string;
+                to?: string;
+                category?: string;
+                type?: "expense" | "transfer" | "income";
+                includeDeleted?: boolean;
+            };
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MonthlyTotalDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
                 headers: {
                     [name: string]: unknown;
                 };
