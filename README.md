@@ -7,6 +7,8 @@ stesso processo. Un solo container, porta 8080.
 - Più gruppi, ognuno con il suo link `https://<host>/g#<token>`; i gruppi si creano dall'amministrazione.
 - Movimenti (spese, trasferimenti, entrate) con divisione in parti uguali, importi esatti o quote.
 - Saldi, rimborsi suggeriti, storico di tutte le modifiche, import da Tricount, export JSON/CSV.
+- [Movimenti in valuta estera](#valute-e-modifiche-contemporanee) convertiti nella valuta del gruppo con il
+  cambio indicato; le modifiche contemporanee allo stesso movimento non si sovrascrivono in silenzio.
 - Facoltativo, per chi vuole: [nome protetto](#proteggere-il-proprio-nome) da una chiave salvata sul dispositivo.
 
 Documentazione dell'API: [`docs/api.md`](docs/api.md) e [`docs/openapi.json`](docs/openapi.json).
@@ -191,7 +193,8 @@ La CI fallisce (`npm run check:api`) se il client non corrisponde al contratto.
 importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts`) replica
 `PandaCount.Shared/SplitCalculator.cs` e il suo ordine (nome con confronto ordinale, poi id): i vettori di
 `docs/split-vectors.json` sono generati dai test C# (`UPDATE_VECTORS=1 dotnet test --filter SplitVectorsTests`)
-e verificati dai test del frontend.
+e verificati dai test del frontend. Lo stesso comando genera `docs/currency-vectors.json`, i vettori della
+conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
 
 **CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
 (tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`
@@ -308,6 +311,30 @@ sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è 
 - Funziona con root filesystem in sola lettura e `cap_drop: ALL`. Non scrive su disco; un `tmpfs`
   su `/tmp` è comunque consigliato come rete di sicurezza.
 
+## Valute e modifiche contemporanee
+
+**Valuta estera.** Saldi, quote e rimborsi sono sempre nella valuta del gruppo. Un movimento può però essere
+inserito in un'altra valuta (API: `originalCurrency` + `exchangeRate`, vedi [`docs/api.md`](docs/api.md#valuta-estera)):
+
+- il cambio lo indica chi inserisce il movimento (quante unità della valuta del gruppo vale 1 unità della
+  valuta originale, al massimo 8 decimali); PandaCount non scarica cambi da Internet;
+- il totale nella valuta del gruppo è `originale × cambio` arrotondato al centesimo (la metà si arrotonda
+  lontano da zero), calcolato con decimali esatti, mai in virgola mobile;
+- le quote si calcolano nella valuta originale e si convertono in proporzione: la loro somma è sempre
+  esattamente il totale convertito (i centesimi di resto vanno ai resti più grandi; a parità, in ordine di nome);
+- valuta, importi originali e cambio restano salvati con il movimento, nello storico e negli export;
+- **limite noto**: tutte le valute sono trattate con 2 decimali, anche quelle che non ne hanno (es. JPY:
+  1.500 yen si scrivono 1.500,00) o ne hanno 3.
+
+L'amministrazione può correggere la valuta di un gruppo (`PUT /api/admin/groups/{id}` con `currency`): cambia
+solo l'etichetta, **gli importi non vengono convertiti**. È rifiutata (`409`) se nel gruppo ci sono movimenti
+inseriti in quella valuta come valuta estera.
+
+**Modifiche contemporanee.** Ogni movimento ha una `version` che cresce a ogni modifica, eliminazione o
+ripristino. Chi modifica o elimina può dire quale versione aveva letto (`expectedVersion`): se nel frattempo
+il movimento è cambiato la risposta è `409` con `code` `entry_conflict` e nulla viene sovrascritto. Anche
+senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa una sola.
+
 ## Import da Tricount
 
 Dall'interfaccia (pagina Import) oppure con l'API, nel gruppo del token usato:
@@ -332,6 +359,9 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   movimenti `transfer`. Senza il file dei rimborsi i saldi non tornano con quelli di Tricount.
 - Le righe con `"deleted": true` (export di PandaCount con `includeDeleted=true`) vengono saltate e
   contate in `skippedDeleted`.
+- Gli export di PandaCount hanno in più, per i movimenti in valuta estera, `original_currency`,
+  `original_total`, `exchange_rate` e `original_shares`: reimportati, i movimenti li conservano. I file di
+  Tricount non li hanno e si importano come prima.
 - Descrizione, categoria e nomi vengono normalizzati come nell'API (spazi esterni tolti); descrizione
   vuota, caratteri di controllo, importi oltre 1.000.000.000,00, più di 200 quote in una riga o più di
   500 membri nuovi rendono l'import non valido.

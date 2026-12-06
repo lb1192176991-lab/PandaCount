@@ -5,9 +5,13 @@ namespace PandaCount.Api.Infrastructure;
 
 /// <summary>Errore previsto da restituire al client come ProblemDetails (messaggi in italiano).</summary>
 public sealed class ApiProblemException(
-    int status, string title, IDictionary<string, string[]>? errors = null, string? code = null, TimeSpan? retryAfter = null)
+    int status, string title, IDictionary<string, string[]>? errors = null, string? code = null, TimeSpan? retryAfter = null,
+    IReadOnlyDictionary<string, object?>? extensions = null)
     : Exception(title)
 {
+    /// <summary>Altri campi da aggiungere al ProblemDetails accanto a <c>code</c> (es. <c>currentVersion</c>).</summary>
+    public IReadOnlyDictionary<string, object?>? Extensions { get; } = extensions;
+
     /// <summary>Valore di <c>code</c> nel ProblemDetails, per gli errori che il client deve riconoscere (vedi ProblemCodes).</summary>
     public string? Code { get; } = code;
 
@@ -21,6 +25,18 @@ public sealed class ApiProblemException(
     public static ApiProblemException NotFound(string what) => new(StatusCodes.Status404NotFound, $"{what} non trovato.");
 
     public static ApiProblemException Conflict(string title) => new(StatusCodes.Status409Conflict, title);
+
+    /// <summary>
+    /// 409 <c>entry_conflict</c>: il movimento è cambiato rispetto a quello che il client aveva letto.
+    /// <paramref name="currentVersion"/> finisce nel ProblemDetails quando è nota.
+    /// </summary>
+    public static ApiProblemException EntryConflict(int? currentVersion = null) => new(
+        StatusCodes.Status409Conflict,
+        "Il movimento è stato modificato da qualcun altro nel frattempo. Ricaricalo e riprova.",
+        code: PandaCount.Shared.ProblemCodes.EntryConflict,
+        extensions: currentVersion is { } v
+            ? new Dictionary<string, object?> { [PandaCount.Shared.ProblemCodes.CurrentVersionExtension] = v }
+            : null);
 
     public static ApiProblemException Validation(IDictionary<string, string[]> errors) =>
         new(StatusCodes.Status400BadRequest, "Dati non validi.", errors);
@@ -81,6 +97,13 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
             });
         }
 
+        // Token di concorrenza dei movimenti: due richieste hanno letto la stessa versione e questa è arrivata seconda.
+        // Lo stesso errore arriva quando una riga da aggiornare è sparita nel frattempo: resta un conflitto, non un 500.
+        if (exception is Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException concurrency)
+            exception = concurrency.Entries.Any(e => e.Entity is Data.Entry or Data.EntryShare)
+                ? ApiProblemException.EntryConflict()
+                : ApiProblemException.Conflict("Conflitto con una modifica contemporanea. Ricarica e riprova.");
+
         if (exception is not ApiProblemException ex) return false;
 
         http.Response.StatusCode = ex.Status;
@@ -90,6 +113,8 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
             ? new ProblemDetails { Status = ex.Status, Title = ex.Title }
             : new HttpValidationProblemDetails(ex.Errors) { Status = ex.Status, Title = ex.Title };
         if (ex.Code is not null) pd.Extensions["code"] = ex.Code;
+        if (ex.Extensions is not null)
+            foreach (var (key, value) in ex.Extensions) pd.Extensions[key] = value;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = pd });
     }
 

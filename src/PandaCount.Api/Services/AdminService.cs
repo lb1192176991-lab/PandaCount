@@ -81,6 +81,19 @@ public sealed class AdminService(
         var group = await LoadAsync(id, ct);
         var before = Snapshot(group);
         if (req.Name is not null) group.Name = ValidateName(req.Name);
+        if (req.Currency is not null)
+        {
+            if (string.IsNullOrWhiteSpace(req.Currency))
+                throw ApiProblemException.Validation("currency", "La valuta deve essere un codice ISO 4217 di tre lettere (es. EUR).");
+            var currency = ValidateCurrency(req.Currency);
+            // Corregge solo l'etichetta: gli importi non si convertono. Un movimento in valuta estera non può
+            // avere come valuta originale quella del gruppo.
+            if (currency != group.Currency
+                && await db.Entries.IgnoreQueryFilters().AnyAsync(e => e.GroupId == id && e.OriginalCurrency == currency, ct))
+                throw ApiProblemException.Conflict(
+                    $"Nel gruppo ci sono movimenti inseriti in {currency} come valuta estera: la valuta del gruppo non può diventare {currency}.");
+            group.Currency = currency;
+        }
         if (req.IsArchived is { } archived)
             group.ArchivedAt = archived ? group.ArchivedAt ?? time.GetUtcNow() : null;
         var after = Snapshot(group);
@@ -88,8 +101,8 @@ public sealed class AdminService(
         {
             audit.AddFor(group.Id, AuditAction.Updated, AuditEntityType.Group, group.Id.ToString(), before, after);
             await db.SaveChangesAsync(ct);
-            logger.LogInformation("Amministrazione: modificato il gruppo {GroupId} (nome \"{GroupName}\", archiviato {Archived}).",
-                group.Id, group.Name, group.ArchivedAt is not null);
+            logger.LogInformation("Amministrazione: modificato il gruppo {GroupId} (nome \"{GroupName}\", valuta {Currency}, archiviato {Archived}).",
+                group.Id, group.Name, group.Currency, group.ArchivedAt is not null);
         }
         return (await ListAsync(ct)).First(g => g.Id == id);
     }

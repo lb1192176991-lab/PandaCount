@@ -41,7 +41,11 @@ public sealed class ImportService(
         string? Category,
         string PaidBy,
         long TotalCents,
-        IReadOnlyList<(string Name, long Cents)> Shares);
+        IReadOnlyList<(string Name, long Cents)> Shares,
+        OriginalAmounts? Original = null);
+
+    /// <summary>Dati della valuta originale di una riga (solo negli export di PandaCount).</summary>
+    private sealed record OriginalAmounts(string Currency, long TotalCents, decimal Rate, IReadOnlyDictionary<string, long> Shares);
 
     public Task<ImportResultDto> ImportAsync(Stream json, bool dryRun, CancellationToken ct) =>
         ImportAsync([new ImportFile(null, json)], dryRun, ct);
@@ -114,8 +118,15 @@ public sealed class ImportService(
         // Membri e duplicati si leggono DOPO il lock, così vedono quello che ha salvato un import concorrente.
         var existingMembers = await db.Members.Where(m => m.GroupId == group.GroupId).ToListAsync(ct);
         var byName = existingMembers.ToDictionary(m => m.Name, StringComparer.Ordinal);
+        // Un movimento in valuta estera non può avere come valuta originale quella del gruppo di destinazione.
+        var groupCurrency = await db.Groups.AsNoTracking().Where(g => g.Id == group.GroupId).Select(g => g.Currency).FirstAsync(ct);
+        var sameCurrency = rows.Where(r => r.Original?.Currency == groupCurrency)
+            .Select(r => new ImportRowError(r.Row, $"La valuta originale ({groupCurrency}) è la valuta di questo gruppo."))
+            .ToList();
+        if (sameCurrency.Count > 0) return Failed(dryRun, totalRows, sameCurrency);
+
         var newMemberNames = rows
-            .SelectMany(r => r.Shares.Select(s => s.Name).Prepend(r.PaidBy))
+            .SelectMany(r => r.Shares.Select(s => s.Name).Concat(r.Original?.Shares.Keys ?? []).Prepend(r.PaidBy))
             .Where(n => !byName.ContainsKey(n))
             .Distinct(StringComparer.Ordinal)
             .Order(StringComparer.Ordinal)
@@ -184,11 +195,31 @@ public sealed class ImportService(
                 PaidById = byName[r.PaidBy].Id,
                 PaidBy = byName[r.PaidBy],
                 TotalCents = r.TotalCents,
+                OriginalCurrency = r.Original?.Currency,
+                OriginalTotalCents = r.Original?.TotalCents,
+                ExchangeRate = r.Original?.Rate,
                 CreatedAt = now,
                 UpdatedAt = now,
             };
-            foreach (var (name, cents) in r.Shares.Where(s => s.Cents != 0))
-                entry.Shares.Add(new EntryShare { EntryId = entry.Id, MemberId = byName[name].Id, Member = byName[name], AmountCents = cents });
+            if (r.Original is { } original)
+            {
+                // Come nell'API: resta ogni quota con un importo originale, anche se convertita vale zero.
+                var converted = r.Shares.ToDictionary(s => s.Name, s => s.Cents, StringComparer.Ordinal);
+                foreach (var (name, originalCents) in original.Shares.Where(s => s.Value != 0).OrderBy(s => s.Key, StringComparer.Ordinal))
+                    entry.Shares.Add(new EntryShare
+                    {
+                        EntryId = entry.Id,
+                        MemberId = byName[name].Id,
+                        Member = byName[name],
+                        AmountCents = converted.GetValueOrDefault(name),
+                        OriginalAmountCents = originalCents,
+                    });
+            }
+            else
+            {
+                foreach (var (name, cents) in r.Shares.Where(s => s.Cents != 0))
+                    entry.Shares.Add(new EntryShare { EntryId = entry.Id, MemberId = byName[name].Id, Member = byName[name], AmountCents = cents });
+            }
             db.Entries.Add(entry);
             audit.Add(AuditAction.Imported, AuditEntityType.Entry, entry.Id.ToString(), null, Mapping.ToDto(entry));
         }
@@ -326,9 +357,81 @@ public sealed class ImportService(
                 errors.Add("Nessuna quota indicata.");
         }
 
+        var original = errors.Count == 0 ? ParseOriginal(el, total, shares, errors) : null;
+
         return errors.Count > 0
             ? null
-            : new ParsedRow(row, date, type, description!, category, paidBy!, total, shares);
+            : new ParsedRow(row, date, type, description!, category, paidBy!, total, shares, original);
+    }
+
+    /// <summary>
+    /// Campi facoltativi degli export di PandaCount per i movimenti in valuta estera (<c>original_currency</c>,
+    /// <c>original_total</c>, <c>exchange_rate</c>, <c>original_shares</c>): tutti o nessuno, e coerenti con
+    /// <c>total</c> e <c>shares</c>. I file di Tricount non li hanno: per loro non cambia nulla.
+    /// </summary>
+    private static OriginalAmounts? ParseOriginal(JsonElement el, long total, List<(string Name, long Cents)> shares, List<string> errors)
+    {
+        static bool Has(JsonElement el, string name) => el.TryGetProperty(name, out var v) && v.ValueKind != JsonValueKind.Null;
+        string[] fields = ["original_currency", "original_total", "exchange_rate", "original_shares"];
+        var present = fields.Count(f => Has(el, f));
+        if (present == 0) return null;
+        if (present != fields.Length)
+        {
+            errors.Add("Valuta originale incompleta: servono insieme original_currency, original_total, exchange_rate e original_shares.");
+            return null;
+        }
+
+        var currency = GetString(el, "original_currency")?.Trim();
+        if (currency is null || currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper))
+            errors.Add($"Valuta originale non valida: \"{Clip(currency)}\" (codice ISO 4217 di tre lettere maiuscole).");
+
+        long originalTotal = 0;
+        var totalEl = el.GetProperty("original_total");
+        if (totalEl.ValueKind != JsonValueKind.Number || !totalEl.TryGetDecimal(out var totalDec)
+            || !Money.TryToCents(totalDec, out originalTotal) || originalTotal < 0 || originalTotal > Limits.MaxAmountCents)
+            errors.Add($"Totale originale non valido: {Clip(totalEl.GetRawText())}.");
+
+        decimal rate = 0;
+        var rateEl = el.GetProperty("exchange_rate");
+        if (rateEl.ValueKind != JsonValueKind.Number || !rateEl.TryGetDecimal(out rate)
+            || rate <= 0 || rate > Limits.MaxExchangeRate || decimal.Round(rate, Limits.ExchangeRateDecimals) != rate)
+            errors.Add($"Cambio non valido: {Clip(rateEl.GetRawText())} (maggiore di zero, al massimo {Limits.MaxExchangeRate} e {Limits.ExchangeRateDecimals} decimali).");
+
+        var originalShares = new Dictionary<string, long>(StringComparer.Ordinal);
+        var sharesEl = el.GetProperty("original_shares");
+        if (sharesEl.ValueKind != JsonValueKind.Object)
+            errors.Add("Quote originali non valide (serve un oggetto nome → importo).");
+        else
+        {
+            var count = 0;
+            foreach (var p in sharesEl.EnumerateObject())
+            {
+                if (++count > Limits.MaxSharesPerEntry)
+                {
+                    errors.Add($"Troppe quote originali: al massimo {Limits.MaxSharesPerEntry} per movimento.");
+                    break;
+                }
+                var name = p.Name.Trim();
+                if (name.Length == 0 || name.Length > MemberService.MaxNameLength || !Limits.IsCleanText(name))
+                    errors.Add($"Nome non valido nelle quote originali: \"{Clip(name)}\".");
+                else if (p.Value.ValueKind != JsonValueKind.Number || !p.Value.TryGetDecimal(out var dec)
+                         || !Money.TryToCents(dec, out var cents) || cents < 0 || cents > Limits.MaxAmountCents)
+                    errors.Add($"Quota originale di {name} non valida: {Clip(p.Value.GetRawText())}.");
+                else if (!originalShares.TryAdd(name, cents))
+                    errors.Add($"{name} compare più volte nelle quote originali.");
+            }
+        }
+        if (errors.Count > 0) return null;
+
+        var sum = 0L;
+        foreach (var s in originalShares.Values) sum = checked(sum + s);
+        if (sum != originalTotal)
+            errors.Add($"La somma delle quote originali ({Money.Format(sum, currency)}) è diversa dal totale originale ({Money.Format(originalTotal, currency)}).");
+        if (SplitCalculator.ConvertTotal(originalTotal, rate) != total)
+            errors.Add($"Il totale ({Money.Format(total)}) non è il totale originale ({Money.Format(originalTotal, currency)}) convertito al cambio {Money.NormalizeRate(rate).ToString(CultureInfo.InvariantCulture)}.");
+        foreach (var (name, _) in shares.Where(s => s.Cents != 0 && originalShares.GetValueOrDefault(s.Name) == 0))
+            errors.Add($"{name} ha una quota ma non una quota originale.");
+        return errors.Count > 0 ? null : new OriginalAmounts(currency!, originalTotal, Money.NormalizeRate(rate), originalShares);
     }
 
     private static string? GetString(JsonElement el, string name) =>

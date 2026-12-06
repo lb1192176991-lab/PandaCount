@@ -10,6 +10,8 @@ namespace PandaCount.Tests;
 /// da SplitCalculator su nomi difficili (maiuscole, accenti, ı, ſ, greco, emoji e coppie surrogate) e
 /// id che differiscono in punti diversi. Il file docs/split-vectors.json è generato da qui:
 /// UPDATE_VECTORS=1 dotnet test --filter SplitVectorsTests
+/// Lo stesso comando genera docs/currency-vectors.json: i vettori della conversione di valuta
+/// (SplitCalculator.ConvertTotal e Proportional) per l'anteprima del form.
 /// </summary>
 public class SplitVectorsTests
 {
@@ -103,6 +105,56 @@ public class SplitVectorsTests
         Assert.True(File.Exists(path), "Manca docs/split-vectors.json: lancia i test con UPDATE_VECTORS=1.");
         Assert.True(File.ReadAllText(path).Replace("\r\n", "\n") == json,
             "docs/split-vectors.json non è aggiornato: lancia i test con UPDATE_VECTORS=1 e committa il file.");
+    }
+
+    /// <summary>
+    /// Conversione di valuta: totale originale e cambio (stringa decimale, mai un numero in virgola mobile) → totale
+    /// convertito; quote originali nell'ordine del resto → quote convertite.
+    /// </summary>
+    private record CurrencyCase(string Name, long OriginalTotalCents, string ExchangeRate, long TotalCents, long[] OriginalShares, long[] Shares);
+
+    private static IEnumerable<CurrencyCase> BuildCurrency()
+    {
+        yield return Convert("metà esatta, lontano da zero", "0.9225", 5000);
+        yield return Convert("un centesimo a 0,5", "0.5", 1);
+        yield return Convert("un centesimo che diventa zero", "0.49", 1);
+        yield return Convert("totale zero", "1.2345", 0, 0);
+        yield return Convert("0,1 non è esatto in virgola mobile", "0.1", 1005, 335, 335, 335);
+        yield return Convert("tre quote quasi uguali", "0.9225", 3333, 3333, 3334);
+        yield return Convert("parità di resto: vince il primo", "0.51", 50, 50);
+        yield return Convert("quota a zero resta a zero", "0.51", 0, 100, 0);
+        yield return Convert("otto decimali", "1.23456789", 12345678, 1, 87654321);
+        yield return Convert("cambio molto piccolo", "0.00000001", 99_999_999_999, 1);
+        yield return Convert("cambio massimo", "1000000", 99_999, 1);
+        yield return Convert("importi grandi (oltre 2^53 nei prodotti)", "0.99999999", 33_333_333_333, 33_333_333_333, 33_333_333_334);
+        yield return Convert("sette quote da un centesimo", "0.6", 1, 1, 1, 1, 1, 1, 1);
+        yield return Convert("yen", "0.0062", 1_234_500, 765_400, 100);
+    }
+
+    private static CurrencyCase Convert(string name, string rate, params long[] originalShares)
+    {
+        var originalTotal = originalShares.Sum();
+        var total = SplitCalculator.ConvertTotal(originalTotal, decimal.Parse(rate, System.Globalization.CultureInfo.InvariantCulture));
+        return new CurrencyCase(name, originalTotal, rate, total, originalShares, SplitCalculator.Proportional(total, originalShares));
+    }
+
+    [Fact]
+    public void Committed_currency_vectors_are_up_to_date()
+    {
+        var cases = BuildCurrency().ToArray();
+        Assert.All(cases, c => Assert.Equal(c.TotalCents, c.Shares.Sum()));
+        var json = JsonSerializer.Serialize(cases, new JsonSerializerOptions
+        {
+            WriteIndented = true,
+            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+        }).Replace("\r\n", "\n") + "\n";
+        var path = Path.Combine(RepoRoot(), "docs", "currency-vectors.json");
+        if (Environment.GetEnvironmentVariable("UPDATE_VECTORS") == "1")
+            File.WriteAllText(path, json, new UTF8Encoding(false));
+        Assert.True(File.Exists(path), "Manca docs/currency-vectors.json: lancia i test con UPDATE_VECTORS=1.");
+        Assert.True(File.ReadAllText(path).Replace("\r\n", "\n") == json,
+            "docs/currency-vectors.json non è aggiornato: lancia i test con UPDATE_VECTORS=1 e committa il file.");
     }
 
     private static string RepoRoot()

@@ -162,6 +162,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/entries/currencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Valute originali già usate nei movimenti del gruppo, con l'ultimo cambio usato (la più recente per prima). */
+        get: operations["ListEntryCurrencies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/entries/{id}": {
         parameters: {
             query?: never;
@@ -170,9 +187,10 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetEntry"];
+        /** Modifica un movimento. Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict. */
         put: operations["UpdateEntry"];
         post?: never;
-        /** Cancellazione logica (ripristinabile). */
+        /** Cancellazione logica (ripristinabile). Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict. */
         delete: operations["DeleteEntry"];
         options?: never;
         head?: never;
@@ -290,7 +308,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Movimenti nello stesso formato dell'import Tricount (importi decimali). */
+        /** Movimenti nello stesso formato dell'import Tricount (importi decimali); i movimenti in valuta estera hanno in più valuta, importi originali e cambio. */
         get: operations["ExportEntriesJson"];
         put?: never;
         post?: never;
@@ -375,7 +393,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Rinomina e/o archivia un gruppo (archiviato = sola lettura). */
+        /** Rinomina e/o archivia un gruppo (archiviato = sola lettura), o ne corregge la valuta (gli importi non vengono convertiti). */
         put: operations["AdminUpdateGroup"];
         post?: never;
         /** Cancella il gruppo con tutti i dati. Nel corpo va ripetuto il nome esatto del gruppo. */
@@ -466,7 +484,7 @@ export interface components {
             keyCount: number;
         };
         /** @enum {unknown} */
-        AuditAction: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+        AuditAction: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
         /** @enum {unknown} */
         AuditEntityType: "entry" | "member" | "import" | "group";
         AuditEventDto: {
@@ -484,6 +502,10 @@ export interface components {
             after: null | components["schemas"]["JsonElement"];
             /** @default false */
             actorVerified: boolean;
+            /** Format: int64 */
+            revertsEventId?: null | number;
+            /** Format: uuid */
+            batchId?: null | string;
         };
         BalanceDto: {
             /** Format: uuid */
@@ -515,6 +537,11 @@ export interface components {
         DeleteGroupRequest: {
             confirmName: string;
         };
+        EntryCurrencyDto: {
+            currency: string;
+            /** Format: double */
+            exchangeRate: number;
+        };
         EntryDto: {
             /** Format: uuid */
             id: string;
@@ -535,6 +562,16 @@ export interface components {
             updatedAt: string;
             /** Format: date-time */
             deletedAt: null | string;
+            /**
+             * Format: int32
+             * @default 1
+             */
+            version: number;
+            originalCurrency?: null | string;
+            /** Format: int64 */
+            originalTotalCents?: null | number;
+            /** Format: double */
+            exchangeRate?: null | number;
         };
         EntryRequest: {
             /** Format: date */
@@ -548,6 +585,11 @@ export interface components {
             splitMode: components["schemas"]["SplitMode"];
             shares: components["schemas"]["ShareInput"][];
             category?: null | string;
+            originalCurrency?: null | string;
+            /** Format: double */
+            exchangeRate?: null | number;
+            /** Format: int32 */
+            expectedVersion?: null | number;
         };
         EntryShareDto: {
             /** Format: uuid */
@@ -555,6 +597,8 @@ export interface components {
             memberName: string;
             /** Format: int64 */
             amountCents: number;
+            /** Format: int64 */
+            originalAmountCents?: null | number;
         };
         /** @enum {unknown} */
         EntryType: "expense" | "transfer" | "income";
@@ -698,11 +742,20 @@ export interface components {
             shares: {
                 [key: string]: number;
             };
+            original_currency?: null | string;
+            /** Format: double */
+            original_total?: null | number;
+            /** Format: double */
+            exchange_rate?: null | number;
+            original_shares?: null | {
+                [key: string]: number;
+            };
             deleted?: boolean;
         };
         UpdateGroupRequest: {
             name?: null | string;
             isArchived?: null | boolean;
+            currency?: null | string;
         };
         UpdateMemberRequest: {
             name?: null | string;
@@ -1677,6 +1730,65 @@ export interface operations {
             };
         };
     };
+    ListEntryCurrencies: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryCurrencyDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetEntry: {
         parameters: {
             query?: never;
@@ -1832,7 +1944,9 @@ export interface operations {
     };
     DeleteEntry: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedVersion?: number;
+            };
             header?: {
                 /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
                 "X-PandaCount-Member"?: string;
@@ -2181,7 +2295,7 @@ export interface operations {
                 entityId?: string;
                 actor?: string;
                 actorMemberId?: string;
-                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
                 from?: string;
                 to?: string;
                 page?: number;
@@ -2266,6 +2380,14 @@ export interface operations {
                     /** Format: double */
                     total: number;
                     shares: {
+                        [key: string]: number;
+                    };
+                    original_currency?: null | string;
+                    /** Format: double */
+                    original_total?: null | number;
+                    /** Format: double */
+                    exchange_rate?: null | number;
+                    original_shares?: null | {
                         [key: string]: number;
                     };
                     deleted?: boolean;
@@ -2500,7 +2622,7 @@ export interface operations {
                 entityId?: string;
                 actor?: string;
                 actorMemberId?: string;
-                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
                 from?: string;
                 to?: string;
             };
@@ -2567,7 +2689,7 @@ export interface operations {
                 entityId?: string;
                 actor?: string;
                 actorMemberId?: string;
-                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
                 from?: string;
                 to?: string;
             };
@@ -2778,6 +2900,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

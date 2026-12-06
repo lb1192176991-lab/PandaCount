@@ -55,6 +55,10 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("after");
 
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("batch_id");
+
                     b.Property<string>("Before")
                         .HasColumnType("jsonb")
                         .HasColumnName("before");
@@ -78,8 +82,20 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
 
+                    b.Property<long?>("RevertsEventId")
+                        .HasColumnType("bigint")
+                        .HasColumnName("reverts_event_id");
+
                     b.HasKey("Id")
                         .HasName("pk_audit_events");
+
+                    b.HasIndex("BatchId")
+                        .HasDatabaseName("ix_audit_events_batch_id")
+                        .HasFilter("batch_id IS NOT NULL");
+
+                    b.HasIndex("RevertsEventId")
+                        .HasDatabaseName("ix_audit_events_reverts_event_id")
+                        .HasFilter("reverts_event_id IS NOT NULL");
 
                     b.HasIndex("EntityType", "EntityId")
                         .HasDatabaseName("ix_audit_events_entity_type_entity_id");
@@ -120,9 +136,24 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("character varying(500)")
                         .HasColumnName("description");
 
+                    b.Property<decimal?>("ExchangeRate")
+                        .HasPrecision(18, 8)
+                        .HasColumnType("numeric(18,8)")
+                        .HasColumnName("exchange_rate");
+
                     b.Property<Guid>("GroupId")
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
+
+                    b.Property<string>("OriginalCurrency")
+                        .HasMaxLength(3)
+                        .HasColumnType("character(3)")
+                        .HasColumnName("original_currency")
+                        .IsFixedLength();
+
+                    b.Property<long?>("OriginalTotalCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("original_total_cents");
 
                     b.Property<Guid>("PaidById")
                         .HasColumnType("uuid")
@@ -142,6 +173,13 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("updated_at");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("integer")
+                        .HasDefaultValue(1)
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_entries");
 
@@ -153,9 +191,13 @@ namespace PandaCount.Api.Data.Migrations
 
                     b.ToTable("entries", null, t =>
                         {
+                            t.HasCheckConstraint("ck_entries_original_currency", "(original_currency IS NULL AND original_total_cents IS NULL AND exchange_rate IS NULL) OR (original_currency IS NOT NULL AND original_total_cents IS NOT NULL AND exchange_rate IS NOT NULL AND original_currency COLLATE \"C\" ~ '^[A-Z]{3}$' AND original_total_cents >= 0 AND exchange_rate > 0)");
+
                             t.HasCheckConstraint("ck_entries_total_cents", "total_cents >= 0");
 
                             t.HasCheckConstraint("ck_entries_type", "type IN ('expense', 'transfer', 'income')");
+
+                            t.HasCheckConstraint("ck_entries_version", "version >= 1");
                         });
                 });
 
@@ -173,6 +215,10 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("amount_cents");
 
+                    b.Property<long?>("OriginalAmountCents")
+                        .HasColumnType("bigint")
+                        .HasColumnName("original_amount_cents");
+
                     b.HasKey("EntryId", "MemberId")
                         .HasName("pk_entry_shares");
 
@@ -182,6 +228,8 @@ namespace PandaCount.Api.Data.Migrations
                     b.ToTable("entry_shares", null, t =>
                         {
                             t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0");
+
+                            t.HasCheckConstraint("ck_entry_shares_original_amount_cents", "original_amount_cents IS NULL OR original_amount_cents >= 0");
                         });
                 });
 

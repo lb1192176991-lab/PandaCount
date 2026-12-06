@@ -1411,6 +1411,86 @@
         ]
       }
     },
+    "/api/entries/currencies": {
+      "get": {
+        "tags": [
+          "Movimenti"
+        ],
+        "summary": "Valute originali già usate nei movimenti del gruppo, con l'ultimo cambio usato (la più recente per prima).",
+        "operationId": "ListEntryCurrencies",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EntryCurrencyDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/entries/{id}": {
       "get": {
         "tags": [
@@ -1509,6 +1589,7 @@
         "tags": [
           "Movimenti"
         ],
+        "summary": "Modifica un movimento. Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict.",
         "operationId": "UpdateEntry",
         "parameters": [
           {
@@ -1622,7 +1703,7 @@
         "tags": [
           "Movimenti"
         ],
-        "summary": "Cancellazione logica (ripristinabile).",
+        "summary": "Cancellazione logica (ripristinabile). Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict.",
         "operationId": "DeleteEntry",
         "parameters": [
           {
@@ -1632,6 +1713,14 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -1678,6 +1767,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -1690,16 +1789,6 @@
           },
           "403": {
             "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2133,7 +2222,8 @@
                 "tokenRotated",
                 "memberKeyAdded",
                 "memberKeyRemoved",
-                "memberKeysReset"
+                "memberKeysReset",
+                "reverted"
               ],
               "type": "string"
             }
@@ -2315,6 +2405,36 @@
                         "format": "double"
                       }
                     },
+                    "original_currency": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "original_total": {
+                      "type": [
+                        "null",
+                        "number"
+                      ],
+                      "format": "double"
+                    },
+                    "exchange_rate": {
+                      "type": [
+                        "null",
+                        "number"
+                      ],
+                      "format": "double"
+                    },
+                    "original_shares": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "additionalProperties": {
+                        "type": "number",
+                        "format": "double"
+                      }
+                    },
                     "deleted": {
                       "type": "boolean"
                     }
@@ -2446,7 +2566,7 @@
         "tags": [
           "Import ed export"
         ],
-        "summary": "Movimenti nello stesso formato dell'import Tricount (importi decimali).",
+        "summary": "Movimenti nello stesso formato dell'import Tricount (importi decimali); i movimenti in valuta estera hanno in più valuta, importi originali e cambio.",
         "operationId": "ExportEntriesJson",
         "parameters": [
           {
@@ -2768,7 +2888,8 @@
                 "tokenRotated",
                 "memberKeyAdded",
                 "memberKeyRemoved",
-                "memberKeysReset"
+                "memberKeysReset",
+                "reverted"
               ],
               "type": "string"
             }
@@ -2916,7 +3037,8 @@
                 "tokenRotated",
                 "memberKeyAdded",
                 "memberKeyRemoved",
-                "memberKeysReset"
+                "memberKeysReset",
+                "reverted"
               ],
               "type": "string"
             }
@@ -3145,7 +3267,7 @@
         "tags": [
           "Amministrazione"
         ],
-        "summary": "Rinomina e/o archivia un gruppo (archiviato = sola lettura).",
+        "summary": "Rinomina e/o archivia un gruppo (archiviato = sola lettura), o ne corregge la valuta (gli importi non vengono convertiti).",
         "operationId": "AdminUpdateGroup",
         "parameters": [
           {
@@ -3211,6 +3333,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3651,7 +3783,8 @@
           "tokenRotated",
           "memberKeyAdded",
           "memberKeyRemoved",
-          "memberKeysReset"
+          "memberKeysReset",
+          "reverted"
         ]
       },
       "AuditEntityType": {
@@ -3729,6 +3862,20 @@
           "actorVerified": {
             "type": "boolean",
             "default": false
+          },
+          "revertsEventId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
           }
         }
       },
@@ -3839,6 +3986,22 @@
           }
         }
       },
+      "EntryCurrencyDto": {
+        "required": [
+          "currency",
+          "exchangeRate"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "exchangeRate": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
       "EntryDto": {
         "required": [
           "id",
@@ -3907,6 +4070,31 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "default": 1
+          },
+          "originalCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "originalTotalCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "exchangeRate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
           }
         }
       },
@@ -3956,6 +4144,26 @@
               "null",
               "string"
             ]
+          },
+          "originalCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exchangeRate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "expectedVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3976,6 +4184,13 @@
           },
           "amountCents": {
             "type": "integer",
+            "format": "int64"
+          },
+          "originalAmountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
             "format": "int64"
           }
         }
@@ -4486,6 +4701,36 @@
               "format": "double"
             }
           },
+          "original_currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "original_total": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "exchange_rate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "original_shares": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            }
+          },
           "deleted": {
             "type": "boolean"
           }
@@ -4504,6 +4749,12 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }

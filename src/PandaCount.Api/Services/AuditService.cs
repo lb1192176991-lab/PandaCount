@@ -19,7 +19,7 @@ public sealed class AuditFilter
 
     [Microsoft.AspNetCore.Mvc.FromQuery(Name = "actorMemberId")]
     public Guid? ActorMemberId { get; set; }
-    /// <summary>created, updated, deleted, restored, imported, tokenRotated, memberKeyAdded, memberKeyRemoved o memberKeysReset.</summary>
+    /// <summary>created, updated, deleted, restored, imported, tokenRotated, memberKeyAdded, memberKeyRemoved, memberKeysReset o reverted.</summary>
     [Microsoft.AspNetCore.Mvc.FromQuery(Name = "action")]
     public string? Action { get; set; }
 
