@@ -82,6 +82,84 @@ jobs:
       # Build di produzione con i budget di dimensione di angular.json.
       - run: npm run build
 
+  e2e:
+    name: End-to-end (Playwright) contro l'API in Production
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    services:
+      postgres:
+        image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      NG_CLI_ANALYTICS: "false"
+      E2E_BASE_URL: http://127.0.0.1:8080
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        with:
+          dotnet-version: "10.0.x"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Build del frontend
+        working-directory: web
+        run: |
+          npm ci --no-fund
+          npm run build
+      - name: Build dell'API
+        run: |
+          dotnet restore --locked-mode
+          dotnet build src/PandaCount.Api --configuration Release --no-restore
+      # Token di amministrazione casuale per questa esecuzione (non è un segreto del repository).
+      - name: Token di amministrazione
+        run: echo "E2E_ADMIN_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - name: Avvio dell'API (Production, serve la build del frontend)
+        env:
+          ASPNETCORE_ENVIRONMENT: Production
+          ASPNETCORE_URLS: http://127.0.0.1:8080
+          ConnectionStrings__PandaCount: "Host=localhost;Port=5432;Database=pandacount_e2e;Username=postgres;Password=postgres"
+          TZ: Europe/Rome
+        run: |
+          export ASPNETCORE_WEBROOT="$GITHUB_WORKSPACE/web/dist/pandacount/browser"
+          export Admin__Token="$E2E_ADMIN_TOKEN"
+          nohup dotnet run --no-build --no-launch-profile -c Release --project src/PandaCount.Api > api.log 2>&1 &
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/healthz > /dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat api.log
+          exit 1
+      - name: Installazione di Chromium
+        working-directory: web
+        run: npx playwright install --with-deps chromium
+      - name: Test end-to-end
+        working-directory: web
+        run: npx playwright test --trace off
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: failure()
+        with:
+          name: e2e-results
+          path: |
+            api.log
+            web/test-results/
+          retention-days: 7
 
   secrets-scan:
     name: Gitleaks

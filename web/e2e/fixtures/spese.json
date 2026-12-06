@@ -1,0 +1,4 @@
+[
+  { "date": "2026-11-02", "type": "expense", "description": "Spesa al mercato", "category": "UNCATEGORIZED", "paid_by": "Anna", "total": 60, "shares": { "Anna": 20, "Bruno": 20, "Carla": 20 } },
+  { "date": "2026-11-03", "type": "expense", "description": "Benzina", "category": "UNCATEGORIZED", "paid_by": "Bruno", "total": 30, "shares": { "Anna": 15, "Bruno": 15 } }
+]

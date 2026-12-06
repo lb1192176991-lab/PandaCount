@@ -124,8 +124,21 @@ e verificati dai test del frontend.
 (`base-uri 'none'`: script e stili hanno URL assoluti con `deployUrl`), Trusted Types con le sole
 policy `angular` e `angular#bundler`.
 
-**Test end-to-end.** Non ci sono test e2e nel repository: la prova nel browser (Playwright contro
-l'API in Production) è stata fatta a mano prima del rilascio. Vanno aggiunti con dati sintetici.
+**Test end-to-end.** `web/e2e/` contiene una suite Playwright con dati sintetici (Anna, Bruno, Carla):
+percorso principale (admin crea il gruppo → link → "Chi sei?" → import di spese e rimborsi → saldi →
+nuovo movimento con resto → modifica → elimina/ripristina → export) e regressioni (più schede, import con
+file cambiati, form senza membri o con errore, link incollato nella stessa scheda, link incollato a mano).
+Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
+ambiente Production che serve la build (in CI nel job `e2e`):
+
+```bash
+(cd web && npm run build)
+ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:8080 \
+  ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" Admin__Token=<almeno 32 caratteri> \
+  ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --project src/PandaCount.Api
+cd web && npx playwright install chromium   # una volta
+E2E_ADMIN_TOKEN=<lo stesso token> npm run e2e
+```
 
 ### Cambiare tema
 
