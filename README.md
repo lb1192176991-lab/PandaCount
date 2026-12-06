@@ -7,6 +7,7 @@ stesso processo. Un solo container, porta 8080.
 - Più gruppi, ognuno con il suo link `https://<host>/g#<token>`; i gruppi si creano dall'amministrazione.
 - Movimenti (spese, trasferimenti, entrate) con divisione in parti uguali, importi esatti o quote.
 - Saldi, rimborsi suggeriti, storico di tutte le modifiche, import da Tricount, export JSON/CSV.
+- Passkey facoltativa per proteggere il proprio nome (vedi [Passkey](#passkey)).
 
 Documentazione dell'API: [`docs/api.md`](docs/api.md) e [`docs/openapi.json`](docs/openapi.json).
 Sicurezza: [`SECURITY.md`](SECURITY.md).
@@ -128,6 +129,11 @@ policy `angular` e `angular#bundler`.
 percorso principale (admin crea il gruppo → link → "Chi sei?" → import di spese e rimborsi → saldi →
 nuovo movimento con resto → modifica → elimina/ripristina → export) e regressioni (più schede, import con
 file cambiati, form senza membri o con errore, link incollato nella stessa scheda, link incollato a mano).
+`passkeys.e2e.ts` prova le passkey con l'autenticatore virtuale di Chromium (CDP `WebAuthn.addVirtualAuthenticator`):
+proteggere il nome, eventi «verificato», secondo dispositivo senza e con la passkey, azzeramento
+dall'amministrazione. Serve l'API con `Passkeys__RpId=localhost` e `Passkeys__Origins=http://localhost:8080`
+(WebAuthn non accetta un indirizzo IP come RP ID: questi test aprono le pagine su `localhost`); senza, sono
+saltati, oppure falliscono con `E2E_REQUIRE_PASSKEYS=1` (come in CI).
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -135,6 +141,7 @@ ambiente Production che serve la build (in CI nel job `e2e`):
 (cd web && npm run build)
 ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:8080 \
   ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" Admin__Token=<almeno 32 caratteri> \
+  Passkeys__RpId=localhost Passkeys__Origins=http://localhost:8080 \
   ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --project src/PandaCount.Api
 cd web && npx playwright install chromium   # una volta
 E2E_ADMIN_TOKEN=<lo stesso token> npm run e2e
@@ -173,6 +180,40 @@ Solo variabili d'ambiente (o `appsettings`).
 | `Access__RequestsPerMinutePerToken` | no | Limite generale per token (default 600/min). |
 | `Access__ImportExportPerMinute` | no | Import ed export per token (default 20/min). |
 | `OpenApi__Enabled` | no | Espone `/openapi/v1.json` anche fuori da Development (default no). |
+| `Passkeys__RpId` | no | Attiva le passkey. È il dominio pubblico dell'istanza, senza schema né porta (es. `count.example.org`). Senza, le passkey non sono disponibili e l'interfaccia non le propone. Vedi [Passkey](#passkey). |
+| `Passkeys__Origins` | no | Origini da cui si accettano le passkey, separate da virgole (default `https://<RpId>`). Solo `https://`; `http://` vale solo per `localhost` (sviluppo e test). |
+| `Passkeys__RpName` | no | Nome mostrato dal dispositivo quando chiede la passkey (default `PandaCount`). |
+| `Passkeys__SessionDays` | no | Durata della sessione verificata in giorni, da 1 a 365 (default 30). |
+| `Passkeys__RequestsPerMinute` | no | Richieste di registrazione/accesso con passkey al minuto, per token del gruppo e IP (default 30), poi `429`. |
+
+### Passkey
+
+Chi ha il link di un gruppo può scegliere qualunque nome. Con una passkey (impronta, volto o PIN del
+dispositivo) un membro può **proteggere il proprio nome**: da quel momento il nome si usa solo dopo la verifica
+con la passkey, e le sue modifiche compaiono nello storico come «verificato». È facoltativo e vale per il
+singolo membro: gli altri continuano come prima, con gli stessi permessi.
+
+```yaml
+environment:
+  Passkeys__RpId: "count.example.org"
+  # Passkeys__Origins: "https://count.example.org"   # default: https://<RpId>
+```
+
+- Funziona solo su HTTPS (limite dei browser); `http://localhost` è accettato per sviluppo e test se indicato
+  in `Passkeys__Origins`. Ogni origine deve avere come host il `RpId` o un suo sottodominio. Una
+  configurazione non valida ferma l'avvio con un messaggio che la indica.
+- **Il `RpId` non si cambia dopo**: le passkey sono legate a quel dominio e con un dominio diverso non
+  funzionano più (resta solo l'azzeramento dall'amministrazione).
+- La prima passkey di un nome la registra chiunque abbia il link («primo che arriva»). Se un nome è stato
+  protetto dalla persona sbagliata, o il dispositivo è perso, il rimedio è in `/admin`: **Passkey → Azzera le
+  passkey** del membro. Il nome torna libero e si può proteggere di nuovo. Non ci sono altri modi di recupero.
+- Dopo la verifica il browser riceve un cookie di sessione (`HttpOnly`, `Secure`, `SameSite=Strict`) valido
+  `Passkeys__SessionDays` giorni. Azzerare le passkey, rimuovere la passkey usata per entrare o generare un nuovo link del gruppo
+  chiude le sessioni.
+- Se si toglie `Passkeys__RpId` dopo che dei nomi sono stati protetti, quei nomi restano protetti ma nessuno
+  può più verificarsi: vanno azzerati dall'amministrazione.
+- Dietro un reverse proxy non serve altro: il controllo dell'origine usa quella dichiarata dal browser dentro
+  la risposta firmata, non gli header inoltrati.
 
 ### `Proxy__KnownNetworks`
 

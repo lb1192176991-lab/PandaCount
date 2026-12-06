@@ -24,7 +24,8 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | Header | Dove | Significato |
 |---|---|---|
 | `Authorization: Bearer <token del gruppo>` | tutto `/api/*` tranne `/api/admin/*` | Il token del link `https://<host>/g#<token>`. Il gruppo della richiesta si ricava da qui. |
-| `X-PandaCount-Member: <id membro>` | facoltativo | Membro scelto in "Chi sei?": finisce come `actor` nello storico. Se manca, `actor` è `anonimo`. Se non è un membro del gruppo → 400. |
+| `X-PandaCount-Member: <id membro>` | facoltativo | Membro scelto in "Chi sei?": finisce come `actor` nello storico. Se manca, `actor` è `anonimo`. Se non è un membro del gruppo → 400. Se il membro è protetto da una passkey e manca la sua sessione verificata → 403 con `code: "passkey_required"`. |
+| cookie `__Host-pandacount-pk-<id gruppo>` | solo con le passkey | Sessione verificata di un membro protetto (`HttpOnly`, `Secure`, `SameSite=Strict`). La imposta il server dopo la verifica; non sostituisce mai `Authorization`. Vedi [Passkey](#passkey-facoltative). |
 | `Authorization: Bearer <Admin__Token>` | `/api/admin/*` | Token di amministrazione dell'istanza. Mai in `localStorage`. |
 
 - Il token sta nel **fragment** del link: il client lo legge da `location.hash`, lo salva in
@@ -82,6 +83,31 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 |---|---|---|
 | GET | `/api/audit` | `PagedResult<AuditEventDto>` dal più recente; filtri `entityType`, `entityId`, `actor`, `actorMemberId`, `action`, `from`, `to`, `page`, `pageSize` |
 
+### Passkey (facoltative)
+
+Attive solo con `Passkeys__RpId` configurato (vedi README). Un membro con almeno una passkey è **protetto**:
+le richieste con il suo `X-PandaCount-Member` passano solo con la sua sessione verificata (cookie), altrimenti
+`403` con `code: "passkey_required"` nel `ProblemDetails`. Gli altri membri e `anonimo` non cambiano.
+
+| Metodo | Percorso | Corpo | Risposta |
+|---|---|---|---|
+| GET | `/api/passkeys` | | `PasskeyStateDto`. Funziona sempre, anche senza passkey configurate (`enabled: false`). |
+| POST | `/api/passkeys/register/options` | `PasskeyMemberRequest` | `PasskeyOptionsDto`: `options` va a `PublicKeyCredential.parseCreationOptionsFromJSON`. La prima passkey di un membro la registra chiunque abbia il link; per le successive serve la sessione verificata di quel membro (`403`). `409` se le passkey non sono configurate, il membro è archiviato o ha già 10 passkey. |
+| POST | `/api/passkeys/register` | `PasskeyRegisterRequest` | `201 PasskeyDto` e cookie di sessione. `400` se la verifica fallisce o la challenge è scaduta o già usata. |
+| POST | `/api/passkeys/login/options` | `PasskeyMemberRequest` | `PasskeyOptionsDto`: `options` va a `PublicKeyCredential.parseRequestOptionsFromJSON`. `409` se il membro non è protetto. |
+| POST | `/api/passkeys/login` | `PasskeyLoginRequest` | `PasskeySessionDto` e cookie di sessione. `400` se la verifica fallisce o la challenge è scaduta o già usata. |
+| POST | `/api/passkeys/logout` | | `204`: chiude la sessione verificata di questo browser. |
+| DELETE | `/api/passkeys/{id}` | | `204`: il membro verificato rimuove una sua passkey (`404` se non è sua). Tolta l'ultima, il nome non è più protetto. |
+
+- `credential` nelle richieste è `PublicKeyCredential.toJSON()` (campi binari in base64url).
+- Ogni challenge vale una volta sola e scade dopo 5 minuti. `userVerification` è sempre `required`.
+- Le chiamate a `/api/passkeys/*` si fanno senza `X-PandaCount-Member` (il membro è nel corpo o nella sessione).
+- Limite dedicato di richieste al minuto per le cerimonie (`Passkeys__RequestsPerMinute`) → `429`.
+- In un gruppo archiviato le cerimonie rispondono `409` come ogni altra modifica; le sessioni già aperte
+  continuano a valere per la lettura.
+- Con un'origine `http://localhost` configurata (sviluppo e test) il cookie si chiama
+  `pandacount-pk-dev-<id gruppo>` e non ha `Secure`.
+
 ### Import ed export (limite dedicato di richieste al minuto)
 | Metodo | Percorso | Note |
 |---|---|---|
@@ -89,7 +115,7 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | GET | `/api/export/entries.json` | Array nel formato Tricount (reimportabile). Filtri come l'elenco movimenti. I `transfer` escono come `"type": "reimbursement"`; con `includeDeleted=true` i cancellati hanno `"deleted": true`. |
 | GET | `/api/export/entries.csv` | `;`, BOM UTF-8, importi `1234,50`, una colonna per membro. Nell'OpenAPI: `string`/`binary`. |
 | GET | `/api/export/audit.json` | `AuditEventDto[]`, filtri come `/api/audit`. |
-| GET | `/api/export/audit.csv` | Storico in CSV. |
+| GET | `/api/export/audit.csv` | Storico in CSV. L'ultima colonna, `Verificato` (`sì`/`no`), corrisponde a `actorVerified`. |
 
 Nel CSV le celle che iniziano con `=`, `+`, `-`, `@`, tab o a capo sono precedute da `'`.
 
@@ -101,6 +127,10 @@ Nel CSV le celle che iniziano con `=`, `+`, `-`, `@`, tab o a capo sono precedut
 | PUT | `/api/admin/groups/{id}` | `UpdateGroupRequest` | `AdminGroupDto` (rinomina, archivia) |
 | POST | `/api/admin/groups/{id}/rotate-token` | | `GroupLinkDto` — il link vecchio smette di funzionare |
 | DELETE | `/api/admin/groups/{id}` | `DeleteGroupRequest` | `204`; `400` se `confirmName` non è il nome esatto |
+| GET | `/api/admin/groups/{id}/members` | | `AdminMemberDto[]`: membri con il numero di passkey |
+| DELETE | `/api/admin/groups/{id}/members/{memberId}/passkeys` | | `204`: azzera le passkey del membro (dispositivo perso, nome protetto dalla persona sbagliata). Il nome torna non protetto, le sessioni verificate decadono, nello storico resta `passkeysReset` con `actor: admin`. |
+
+`POST .../rotate-token` chiude anche tutte le sessioni verificate del gruppo (le passkey restano).
 
 Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503`.
 
@@ -133,8 +163,10 @@ BalanceDto       { memberId, memberName, isArchived, paidCents, owedCents, balan
 SettlementDto    { fromMemberId, fromName, toMemberId, toName, amountCents }
 
 AuditEventDto    { id, createdAt, actor, actorMemberId|null, action, entityType, entityId|null,
-                   before|null, after|null }   // before/after: snapshot JSON (es. EntryDto)
+                   before|null, after|null, actorVerified }   // before/after: snapshot JSON (es. EntryDto)
+                   // actorVerified: l'attore è un membro protetto e ha agito con la sessione verificata
    action     = created | updated | deleted | restored | imported | tokenRotated
+              | passkeyRegistered | passkeyRemoved | passkeysReset   (entityType member)
    entityType = entry | member | import | group
 
 ImportResultDto  { dryRun, imported, totalRows, entriesToImport, duplicates, newMembers: string[],
@@ -143,6 +175,16 @@ ImportResultDto  { dryRun, imported, totalRows, entriesToImport, duplicates, new
                    // totalRows = entriesToImport + duplicates + skippedDeleted
 
 PagedResult<T>   { items: T[], page, pageSize, totalCount }
+
+PasskeyStateDto  { enabled, protectedMemberIds: string[], verifiedMemberId|null, sessionExpiresAt|null,
+                   passkeys: PasskeyDto[] }     // passkeys: quelle del membro verificato in questo browser
+PasskeyDto       { id, name, createdAt, lastUsedAt|null, isBackedUp }
+PasskeyMemberRequest   { memberId }
+PasskeyOptionsDto      { challengeId, options }               // options: JSON di WebAuthn
+PasskeyRegisterRequest { challengeId, credential, name? }     // name: fino a 60 caratteri
+PasskeyLoginRequest    { challengeId, credential }
+PasskeySessionDto      { memberId, expiresAt }
+AdminMemberDto   { id, name, isArchived, passkeyCount }
 
 AdminGroupDto    { id, name, currency, isArchived, createdAt, tokenRotatedAt, memberCount, entryCount, lastActivityAt|null }
 CreateGroupRequest { name, currency? }          // default EUR

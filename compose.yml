@@ -29,6 +29,11 @@ services:
       Admin__Token: "sviluppo-locale-token-admin-0123456789"
       TZ: Europe/Rome
       Serilog__MinimumLevel__Default: Information
+      # Passkey facoltative per proteggere il proprio nome. In produzione: il dominio pubblico (solo HTTPS), es.
+      #   Passkeys__RpId: "count.example.org"
+      # Qui in locale: localhost, unico caso in cui è accettato http.
+      Passkeys__RpId: localhost
+      Passkeys__Origins: "http://localhost:8080"
     ports:
       - "127.0.0.1:8080:8080"
     # Stesse restrizioni previste in produzione.
