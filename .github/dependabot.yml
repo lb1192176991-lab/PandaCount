@@ -22,6 +22,12 @@ updates:
     directory: /web
     schedule:
       interval: weekly
+    # La major di TypeScript segue quella supportata da Angular (Angular 22 richiede TypeScript 6):
+    # un salto di major di typescript da solo rompe la build. Si aggiorna insieme alla major di Angular.
+    # Minor e patch restano nel gruppo angular.
+    ignore:
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
     groups:
       angular:
         patterns: ["@angular/*", "@angular-devkit/*", "angular-eslint", "@angular-eslint/*", "typescript"]
