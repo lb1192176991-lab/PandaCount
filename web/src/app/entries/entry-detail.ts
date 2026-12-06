@@ -124,16 +124,28 @@ export class EntryDetailPage {
     });
   }
 
-  private async load(id: string): Promise<void> {
+  private request = 0;
+
+  async load(id: string): Promise<void> {
+    // Come entry-list: vale solo la risposta dell'ultima richiesta (id cambiato o ricarica nel frattempo).
+    const request = ++this.request;
     this.error.set('');
+    if (this.entry()?.id !== id) {
+      this.entry.set(null);
+      this.events.set([]);
+    }
     try {
       const [entry, events] = await Promise.all([
         unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } })),
         unwrap(this.api.client.GET('/api/entries/{id}/history', { params: { path: { id } } })),
       ]);
+      if (request !== this.request) return;
       this.entry.set(entry);
       this.events.set(events);
     } catch (e) {
+      if (request !== this.request) return;
+      this.entry.set(null);
+      this.events.set([]);
       this.error.set(e instanceof Error ? e.message : 'Errore.');
     }
   }

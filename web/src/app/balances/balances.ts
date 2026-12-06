@@ -134,15 +134,20 @@ export class BalancesPage {
     });
   }
 
-  protected async load(): Promise<void> {
+  private request = 0;
+
+  async load(): Promise<void> {
+    // Vale solo l'ultima richiesta: dopo un cambio di gruppo una risposta vecchia non sovrascrive i saldi.
+    const request = ++this.request;
     this.error.set('');
     try {
       const [b, s] = await Promise.all([unwrap(this.api.client.GET('/api/balances')), unwrap(this.api.client.GET('/api/settlements'))]);
+      if (request !== this.request) return;
       this.balances.set(b.balances);
       this.settlements.set(s);
       this.loaded.set(true);
     } catch (e) {
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
+      if (request === this.request) this.error.set(e instanceof Error ? e.message : 'Errore.');
     }
   }
 
