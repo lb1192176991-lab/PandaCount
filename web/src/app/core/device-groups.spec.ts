@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { ACTIVE_KEY, DeviceGroups, GROUPS_KEY, LEGACY_TOKEN_KEY, consumeLinkToken, readGroups, watchLinkFragments } from './device-groups';
+import { ACTIVE_KEY, DeviceGroups, GROUPS_KEY, LEGACY_TOKEN_KEY, consumeLinkToken, parsePastedLink, readGroups, watchLinkFragments } from './device-groups';
 
 const TOKEN = 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789_-abcd';
 
@@ -130,5 +130,21 @@ describe('DeviceGroups', () => {
     expect(readGroups(localStorage)).toEqual([]);
     localStorage.setItem(GROUPS_KEY, JSON.stringify([{ groupId: 1 }, { groupId: 'g', token: 't', name: 'N', memberId: null }]));
     expect(readGroups(localStorage).map((g) => g.groupId)).toEqual(['g']);
+  });
+});
+
+describe('parsePastedLink', () => {
+  it("accetta l'URL intero o il solo token", () => {
+    expect(parsePastedLink(` https://conti.example.org/g#${TOKEN} `)).toEqual({ token: TOKEN });
+    expect(parsePastedLink(`conti.example.org/g/#${TOKEN}`)).toEqual({ token: TOKEN });
+    expect(parsePastedLink(`/g#${TOKEN}`)).toEqual({ token: TOKEN });
+    expect(parsePastedLink(TOKEN)).toEqual({ token: TOKEN });
+  });
+
+  it('rifiuta testi che non sono un link di gruppo', () => {
+    expect(parsePastedLink('   ')).toBeNull();
+    expect(parsePastedLink('ciao')).toEqual({ token: null });
+    expect(parsePastedLink(`https://conti.example.org/movimenti#${TOKEN}`)).toEqual({ token: null });
+    expect(parsePastedLink('https://conti.example.org/g#<script>')).toEqual({ token: null });
   });
 });

@@ -165,6 +165,23 @@ export function watchLinkFragments(
   return check;
 }
 
+/**
+ * Link incollato a mano (pagina di benvenuto, utile nella PWA installata su iOS che non vede lo storage di
+ * Safari): l'URL intero (https://host/g#<token>, anche senza schema) o il solo token.
+ * Restituisce null se il testo è vuoto, { token: null } se non è un link di gruppo valido.
+ */
+export function parsePastedLink(text: string): LinkFragment | null {
+  const t = text.trim();
+  if (!t) return null;
+  const hash = t.lastIndexOf('#');
+  if (hash < 0) return { token: isPlausibleToken(t) ? t : null };
+  const before = t.slice(0, hash);
+  const token = t.slice(hash + 1).trim();
+  // Prima del # deve esserci il percorso /g (con o senza host): "…/g#<token>" o "/g/#<token>".
+  const isLink = /(^|\/)g\/?$/i.test(before.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, ''));
+  return { token: isLink && isPlausibleToken(token) ? token : null };
+}
+
 /** Token base64url (il server genera 43 caratteri); scarta valori evidentemente sbagliati. */
 export function isPlausibleToken(token: string): boolean {
   return /^[A-Za-z0-9_-]{16,256}$/.test(token);
