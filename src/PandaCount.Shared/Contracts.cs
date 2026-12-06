@@ -1,58 +1,86 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace PandaCount.Shared;
 
 // Contratti JSON dell'API. Tutti gli importi sono in centesimi interi (long).
 // Le date dei movimenti sono DateOnly ("yyyy-MM-dd"), i timestamp sono UTC.
 
-/// <summary>Tipi di movimento ammessi.</summary>
-public static class EntryTypes
+/// <summary>
+/// Tipo di movimento. Convenzione per i saldi (saldo = quanto il membro deve ricevere):
+/// <list type="bullet">
+/// <item><c>expense</c>: il pagante anticipa il totale (+totale), ogni quota è quanto deve quel membro (-quota).</item>
+/// <item><c>transfer</c>: il pagante dà soldi ai membri delle quote (+totale al pagante, -quota a chi riceve): stesso segno di expense.</item>
+/// <item><c>income</c>: il "pagante" riceve il totale che spetta ai membri delle quote: segno invertito (-totale al pagante, +quota ai membri).</item>
+/// </list>
+/// </summary>
+[JsonConverter(typeof(JsonStringEnumConverter<EntryType>))]
+public enum EntryType
 {
-    /// <summary>Spesa: il pagante anticipa il totale, le quote sono quanto deve ciascun membro.</summary>
-    public const string Expense = "expense";
-
-    /// <summary>Trasferimento: il pagante dà soldi ai membri indicati nelle quote (es. un rimborso).</summary>
-    public const string Transfer = "transfer";
-
-    /// <summary>Entrata: il "pagante" riceve il totale, che spetta ai membri indicati nelle quote.</summary>
-    public const string Income = "income";
-
-    public static readonly IReadOnlyList<string> All = [Expense, Transfer, Income];
-
-    public static bool IsValid(string? type) => type is Expense or Transfer or Income;
+    [JsonStringEnumMemberName("expense")] Expense,
+    [JsonStringEnumMemberName("transfer")] Transfer,
+    [JsonStringEnumMemberName("income")] Income,
 }
 
 /// <summary>Modalità di divisione accettate in creazione/modifica. In database finiscono sempre gli importi.</summary>
-public static class SplitModes
+[JsonConverter(typeof(JsonStringEnumConverter<SplitMode>))]
+public enum SplitMode
 {
-    /// <summary>Importi esatti: ogni quota indica <c>AmountCents</c>.</summary>
-    public const string Exact = "exact";
+    /// <summary>Importi esatti: ogni quota indica <c>amountCents</c>; la somma deve essere uguale al totale.</summary>
+    [JsonStringEnumMemberName("exact")] Exact,
 
-    /// <summary>Parti uguali tra i membri elencati; il resto in centesimi va ai primi in ordine di nome.</summary>
-    public const string Equal = "equal";
+    /// <summary>Parti uguali tra i membri elencati; i centesimi di resto vanno ai primi in ordine di nome (poi id).</summary>
+    [JsonStringEnumMemberName("equal")] Equal,
 
-    /// <summary>Quote/pesi: ogni quota indica <c>Weight</c> (intero positivo).</summary>
-    public const string Weights = "weights";
-
-    public static bool IsValid(string? mode) => mode is Exact or Equal or Weights;
+    /// <summary>Quote/pesi: ogni quota indica <c>weight</c> (intero positivo); resti ai resti più grandi.</summary>
+    [JsonStringEnumMemberName("weights")] Weights,
 }
 
-public static class AuditActions
+[JsonConverter(typeof(JsonStringEnumConverter<AuditAction>))]
+public enum AuditAction
 {
-    public const string Created = "created";
-    public const string Updated = "updated";
-    public const string Deleted = "deleted";
-    public const string Restored = "restored";
-    public const string Imported = "imported";
-    public const string TokenRotated = "token_rotated";
+    [JsonStringEnumMemberName("created")] Created,
+    [JsonStringEnumMemberName("updated")] Updated,
+    [JsonStringEnumMemberName("deleted")] Deleted,
+    [JsonStringEnumMemberName("restored")] Restored,
+    [JsonStringEnumMemberName("imported")] Imported,
+    [JsonStringEnumMemberName("token_rotated")] TokenRotated,
 }
 
-public static class AuditEntityTypes
+[JsonConverter(typeof(JsonStringEnumConverter<AuditEntityType>))]
+public enum AuditEntityType
 {
-    public const string Entry = "entry";
-    public const string Member = "member";
-    public const string Import = "import";
-    public const string Group = "group";
+    [JsonStringEnumMemberName("entry")] Entry,
+    [JsonStringEnumMemberName("member")] Member,
+    [JsonStringEnumMemberName("import")] Import,
+    [JsonStringEnumMemberName("group")] Group,
+}
+
+/// <summary>Conversione tra enum e la stringa usata in JSON, database e file Tricount.</summary>
+public static class EnumStrings
+{
+    public static string ToWire<T>(this T value) where T : struct, Enum =>
+        typeof(T).GetField(value.ToString())!
+            .GetCustomAttributes(typeof(JsonStringEnumMemberNameAttribute), false)
+            .Cast<JsonStringEnumMemberNameAttribute>()
+            .FirstOrDefault()?.Name ?? value.ToString();
+
+    public static bool TryParseWire<T>(string? text, out T value) where T : struct, Enum
+    {
+        foreach (var v in Enum.GetValues<T>())
+        {
+            if (string.Equals(v.ToWire(), text, StringComparison.Ordinal))
+            {
+                value = v;
+                return true;
+            }
+        }
+        value = default;
+        return false;
+    }
+
+    public static T ParseWire<T>(string text) where T : struct, Enum =>
+        TryParseWire<T>(text, out var v) ? v : throw new FormatException($"Valore non valido per {typeof(T).Name}: {text}");
 }
 
 /// <summary>Nomi degli header HTTP usati dal client.</summary>
@@ -82,7 +110,7 @@ public sealed record EntryShareDto(Guid MemberId, string MemberName, long Amount
 public sealed record EntryDto(
     Guid Id,
     DateOnly Date,
-    string Type,
+    EntryType Type,
     string Description,
     string? Category,
     Guid PaidById,
@@ -98,12 +126,12 @@ public sealed record ShareInput(Guid MemberId, long? AmountCents = null, int? We
 
 public sealed record EntryRequest(
     DateOnly Date,
-    string Type,
+    EntryType Type,
     string Description,
     string? Category,
     Guid PaidById,
     long TotalCents,
-    string SplitMode,
+    SplitMode SplitMode,
     IReadOnlyList<ShareInput> Shares);
 
 public sealed record BalanceDto(Guid MemberId, string MemberName, bool IsArchived, long PaidCents, long OwedCents, long BalanceCents);
@@ -117,8 +145,8 @@ public sealed record AuditEventDto(
     DateTimeOffset OccurredAt,
     string Actor,
     Guid? ActorMemberId,
-    string Action,
-    string EntityType,
+    AuditAction Action,
+    AuditEntityType EntityType,
     string? EntityId,
     JsonElement? Before,
     JsonElement? After);

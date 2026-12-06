@@ -1,0 +1,112 @@
+using System.Text;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using PandaCount.Shared;
+
+namespace PandaCount.Api.Data;
+
+public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) : DbContext(options)
+{
+    public DbSet<Group> Groups => Set<Group>();
+    public DbSet<Member> Members => Set<Member>();
+    public DbSet<Entry> Entries => Set<Entry>();
+    public DbSet<EntryShare> EntryShares => Set<EntryShare>();
+    public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        b.Entity<Group>(e =>
+        {
+            e.ToTable("groups");
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            e.Property(x => x.AccessToken).HasMaxLength(200).IsRequired();
+            e.HasIndex(x => x.AccessToken).IsUnique();
+        });
+
+        b.Entity<Member>(e =>
+        {
+            e.ToTable("members");
+            e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.HasIndex(x => new { x.GroupId, x.Name }).IsUnique();
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<Entry>(e =>
+        {
+            e.ToTable("entries", t =>
+            {
+                t.HasCheckConstraint("ck_entries_type", "type IN ('expense', 'transfer', 'income')");
+                t.HasCheckConstraint("ck_entries_total_cents", "total_cents >= 0");
+            });
+            e.Property(x => x.Type).HasMaxLength(20).IsRequired().HasConversion(WireConverter<EntryType>());
+            e.Property(x => x.Description).HasMaxLength(500).IsRequired();
+            e.Property(x => x.Category).HasMaxLength(100);
+            e.HasIndex(x => new { x.GroupId, x.Date });
+            e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.PaidBy).WithMany().HasForeignKey(x => x.PaidById).OnDelete(DeleteBehavior.Restrict);
+            e.HasMany(x => x.Shares).WithOne(x => x.Entry).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<EntryShare>(e =>
+        {
+            e.ToTable("entry_shares", t => t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0"));
+            e.HasKey(x => new { x.EntryId, x.MemberId });
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<AuditEvent>(e =>
+        {
+            e.ToTable("audit_events");
+            e.Property(x => x.Id).UseIdentityAlwaysColumn();
+            e.Property(x => x.Actor).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Action).HasMaxLength(30).IsRequired().HasConversion(WireConverter<AuditAction>());
+            e.Property(x => x.EntityType).HasMaxLength(30).IsRequired().HasConversion(WireConverter<AuditEntityType>());
+            e.Property(x => x.EntityId).HasMaxLength(100);
+            e.Property(x => x.Before).HasColumnType("jsonb");
+            e.Property(x => x.After).HasColumnType("jsonb");
+            e.HasIndex(x => new { x.GroupId, x.OccurredAt });
+            e.HasIndex(x => new { x.EntityType, x.EntityId });
+            e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        ApplySnakeCase(b);
+    }
+
+    /// <summary>Enum salvati come le stesse stringhe usate nel JSON.</summary>
+    private static ValueConverter<T, string> WireConverter<T>() where T : struct, Enum =>
+        new(v => v.ToWire(), v => EnumStrings.ParseWire<T>(v));
+
+    /// <summary>Nomi di tabelle, colonne, chiavi e indici in snake_case.</summary>
+    private static void ApplySnakeCase(ModelBuilder b)
+    {
+        foreach (var entity in b.Model.GetEntityTypes())
+        {
+            foreach (var p in entity.GetProperties())
+                p.SetColumnName(ToSnake(p.Name));
+            foreach (var k in entity.GetKeys())
+                k.SetName(ToSnake(k.GetName() ?? ""));
+            foreach (var fk in entity.GetForeignKeys())
+                fk.SetConstraintName(ToSnake(fk.GetConstraintName() ?? ""));
+            foreach (var ix in entity.GetIndexes())
+                ix.SetDatabaseName(ToSnake(ix.GetDatabaseName() ?? ""));
+        }
+    }
+
+    private static string ToSnake(string name)
+    {
+        var sb = new StringBuilder(name.Length + 8);
+        for (var i = 0; i < name.Length; i++)
+        {
+            var c = name[i];
+            if (char.IsUpper(c))
+            {
+                if (i > 0 && name[i - 1] != '_' && (char.IsLower(name[i - 1]) || (i + 1 < name.Length && char.IsLower(name[i + 1]))))
+                    sb.Append('_');
+                sb.Append(char.ToLowerInvariant(c));
+            }
+            else sb.Append(c);
+        }
+        return sb.ToString();
+    }
+}

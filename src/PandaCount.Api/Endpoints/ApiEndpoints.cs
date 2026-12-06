@@ -1,0 +1,246 @@
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Mvc;
+using PandaCount.Api.Services;
+using PandaCount.Shared;
+
+namespace PandaCount.Api.Endpoints;
+
+/// <summary>
+/// Tutti gli endpoint <c>/api/*</c>. Ogni endpoint ha un operationId stabile (WithName)
+/// perché il client TypeScript del frontend viene generato dall'OpenAPI.
+/// </summary>
+public static class ApiEndpoints
+{
+    private const string Csv = "text/csv";
+
+    public static void MapPandaCountApi(this IEndpointRouteBuilder app)
+    {
+        var api = app.MapGroup("/api")
+            .ProducesProblem(StatusCodes.Status401Unauthorized)
+            .ProducesProblem(StatusCodes.Status429TooManyRequests);
+
+        MapGroup(api.MapGroup("").WithTags("Gruppo"));
+        MapMembers(api.MapGroup("/members").WithTags("Membri"));
+        MapEntries(api.MapGroup("/entries").WithTags("Movimenti"));
+        MapBalances(api.MapGroup("").WithTags("Saldi"));
+        MapAudit(api.MapGroup("/audit").WithTags("Storico"));
+        MapImportExport(api.MapGroup("").WithTags("Import ed export"));
+
+        // Qualsiasi altro /api/* risponde 404 (e non l'index.html del frontend).
+        api.Map("/{**rest}", () => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Endpoint inesistente."))
+            .ExcludeFromDescription();
+    }
+
+    private static void MapGroup(RouteGroupBuilder g)
+    {
+        g.MapGet("/me", (GroupService s, CancellationToken ct) => s.GetMeAsync(ct))
+            .WithName("GetMe")
+            .WithSummary("Gruppo corrente e membro scelto in \"Chi sei?\" (header X-PandaCount-Member).")
+            .ProducesProblem(StatusCodes.Status400BadRequest);
+
+        g.MapPost("/group/rotate-token", (GroupService s, CancellationToken ct) => s.RotateTokenAsync(ct))
+            .WithName("RotateGroupToken")
+            .WithSummary("Rigenera il token del link condiviso; il link vecchio smette di funzionare.")
+            .WithDescription("Risponde 409 se il token è impostato da Group__AccessToken.")
+            .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    private static void MapMembers(RouteGroupBuilder g)
+    {
+        g.MapGet("/", (MemberService s, CancellationToken ct, bool includeArchived = true) => s.ListAsync(includeArchived, ct))
+            .WithName("ListMembers")
+            .WithSummary("Elenco dei membri, ordinati per nome.");
+
+        g.MapGet("/{id:guid}", (Guid id, MemberService s, CancellationToken ct) => s.GetAsync(id, ct))
+            .WithName("GetMember")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        g.MapPost("/", async Task<Created<MemberDto>> (CreateMemberRequest req, MemberService s, CancellationToken ct) =>
+            {
+                var m = await s.CreateAsync(req, ct);
+                return TypedResults.Created($"/api/members/{m.Id}", m);
+            })
+            .WithName("CreateMember")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        g.MapPut("/{id:guid}", (Guid id, UpdateMemberRequest req, MemberService s, CancellationToken ct) => s.UpdateAsync(id, req, ct))
+            .WithName("UpdateMember")
+            .WithSummary("Rinomina e/o archivia un membro (i campi null restano invariati).")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        g.MapDelete("/{id:guid}", async Task<NoContent> (Guid id, MemberService s, CancellationToken ct) =>
+            {
+                await s.DeleteAsync(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("DeleteMember")
+            .WithSummary("Cancella un membro senza movimenti; con movimenti risponde 409 (va archiviato).")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    private static void MapEntries(RouteGroupBuilder g)
+    {
+        g.MapGet("/", ([AsParameters] EntryFilter filter, EntryService s, CancellationToken ct, int page = 1, int pageSize = 50) =>
+                s.ListAsync(filter, page, pageSize, ct))
+            .WithName("ListEntries")
+            .WithSummary("Movimenti più recenti per primi, con filtri e paginazione (pageSize massimo 500).");
+
+        g.MapGet("/categories", (EntryService s, CancellationToken ct) => s.CategoriesAsync(ct))
+            .WithName("ListCategories")
+            .WithSummary("Categorie già usate nei movimenti.");
+
+        g.MapGet("/{id:guid}", (Guid id, EntryService s, CancellationToken ct) => s.GetAsync(id, ct))
+            .WithName("GetEntry")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        g.MapPost("/", async Task<Created<EntryDto>> (EntryRequest req, EntryService s, CancellationToken ct) =>
+            {
+                var e = await s.CreateAsync(req, ct);
+                return TypedResults.Created($"/api/entries/{e.Id}", e);
+            })
+            .WithName("CreateEntry")
+            .ProducesValidationProblem();
+
+        g.MapPut("/{id:guid}", (Guid id, EntryRequest req, EntryService s, CancellationToken ct) => s.UpdateAsync(id, req, ct))
+            .WithName("UpdateEntry")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        g.MapDelete("/{id:guid}", async Task<NoContent> (Guid id, EntryService s, CancellationToken ct) =>
+            {
+                await s.DeleteAsync(id, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("DeleteEntry")
+            .WithSummary("Cancellazione logica (ripristinabile).")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        g.MapPost("/{id:guid}/restore", (Guid id, EntryService s, CancellationToken ct) => s.RestoreAsync(id, ct))
+            .WithName("RestoreEntry")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        g.MapGet("/{id:guid}/history", (Guid id, EntryService s, CancellationToken ct) => s.HistoryAsync(id, ct))
+            .WithName("GetEntryHistory")
+            .WithSummary("Eventi dello storico del movimento, dal più vecchio.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+    }
+
+    private static void MapBalances(RouteGroupBuilder g)
+    {
+        g.MapGet("/balances", (BalanceService s, CancellationToken ct) => s.GetBalancesAsync(ct))
+            .WithName("GetBalances")
+            .WithSummary("Saldo di ogni membro (pagato meno dovuto); la somma è sempre zero.");
+
+        g.MapGet("/settlements", (BalanceService s, CancellationToken ct) => s.GetSettlementsAsync(ct))
+            .WithName("GetSettlements")
+            .WithSummary("Rimborsi suggeriti. Per segnarne uno come pagato crea un movimento transfer: pagante = from, quota = to.");
+    }
+
+    private static void MapAudit(RouteGroupBuilder g)
+    {
+        g.MapGet("/", ([AsParameters] AuditFilter filter, AuditService s, CancellationToken ct, int page = 1, int pageSize = 50) =>
+                s.ListAsync(filter, page, pageSize, ct))
+            .WithName("ListAuditEvents")
+            .WithSummary("Storico delle modifiche, dal più recente.");
+    }
+
+    private static void MapImportExport(RouteGroupBuilder g)
+    {
+        g.MapPost("/import/tricount", ImportTricount)
+            .WithName("ImportTricount")
+            .WithSummary("Importa il JSON esportato da Tricount (corpo JSON o multipart con campo 'file').")
+            .WithDescription("Con dryRun=true non salva nulla e restituisce l'anteprima. Con errori risponde 422 e non importa niente.")
+            .Accepts<List<TricountEntry>>("application/json")
+            .Accepts<ImportFileForm>("multipart/form-data")
+            .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
+            .DisableAntiforgery();
+
+        g.MapGet("/export/entries.json", async ([AsParameters] EntryFilter filter, ExportService s, ILogger<ExportService> log, CancellationToken ct) =>
+            {
+                var bytes = await s.EntriesJsonAsync(filter, ct);
+                log.LogInformation("Export movimenti JSON ({Bytes} byte).", bytes.Length);
+                return TypedResults.File(bytes, "application/json", FileName("movimenti", "json"));
+            })
+            .WithName("ExportEntriesJson")
+            .WithSummary("Movimenti nello stesso formato dell'import Tricount (importi decimali).")
+            .Produces<List<TricountEntry>>(StatusCodes.Status200OK, "application/json");
+
+        g.MapGet("/export/entries.csv", async ([AsParameters] EntryFilter filter, ExportService s, ILogger<ExportService> log, CancellationToken ct) =>
+            {
+                var bytes = await s.EntriesCsvAsync(filter, ct);
+                log.LogInformation("Export movimenti CSV ({Bytes} byte).", bytes.Length);
+                return TypedResults.File(bytes, Csv + "; charset=utf-8", FileName("movimenti", "csv"));
+            })
+            .WithName("ExportEntriesCsv")
+            .WithSummary("Una riga per movimento, una colonna per membro; separatore ';' e BOM UTF-8.")
+            .Produces<FileContentHttpResult>(StatusCodes.Status200OK, Csv);
+
+        g.MapGet("/export/audit.json", async ([AsParameters] AuditFilter filter, ExportService s, ILogger<ExportService> log, CancellationToken ct) =>
+            {
+                var bytes = await s.AuditJsonAsync(filter, ct);
+                log.LogInformation("Export storico JSON ({Bytes} byte).", bytes.Length);
+                return TypedResults.File(bytes, "application/json", FileName("storico", "json"));
+            })
+            .WithName("ExportAuditJson")
+            .Produces<List<AuditEventDto>>(StatusCodes.Status200OK, "application/json");
+
+        g.MapGet("/export/audit.csv", async ([AsParameters] AuditFilter filter, ExportService s, ILogger<ExportService> log, CancellationToken ct) =>
+            {
+                var bytes = await s.AuditCsvAsync(filter, ct);
+                log.LogInformation("Export storico CSV ({Bytes} byte).", bytes.Length);
+                return TypedResults.File(bytes, Csv + "; charset=utf-8", FileName("storico", "csv"));
+            })
+            .WithName("ExportAuditCsv")
+            .Produces<FileContentHttpResult>(StatusCodes.Status200OK, Csv);
+    }
+
+    /// <summary>Form multipart per l'import: il file JSON nel campo <c>file</c>.</summary>
+    public sealed class ImportFileForm
+    {
+        public required IFormFile File { get; init; }
+    }
+
+    private static async Task<Results<Ok<ImportResultDto>, UnprocessableEntity<ImportResultDto>, ProblemHttpResult>> ImportTricount(
+        HttpRequest request, ImportService importer, ILogger<ImportService> log, CancellationToken ct, bool dryRun = false)
+    {
+        ImportResultDto result;
+        if (request.HasFormContentType)
+        {
+            var form = await request.ReadFormAsync(ct);
+            var file = form.Files["file"] ?? form.Files.FirstOrDefault();
+            if (file is null)
+                return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Nessun file nel campo 'file'.");
+            await using var stream = file.OpenReadStream();
+            result = await importer.ImportAsync(stream, dryRun, ct);
+        }
+        else if (request.HasJsonContentType())
+        {
+            result = await importer.ImportAsync(request.Body, dryRun, ct);
+        }
+        else
+        {
+            return TypedResults.Problem(statusCode: StatusCodes.Status415UnsupportedMediaType,
+                title: "Invia il file come application/json o multipart/form-data.");
+        }
+
+        if (result.Errors.Count > 0)
+        {
+            log.LogInformation("Import Tricount rifiutato: {Errors} errori su {Rows} righe.", result.Errors.Count, result.TotalRows);
+            return TypedResults.UnprocessableEntity(result);
+        }
+
+        log.LogInformation(
+            "Import Tricount {Mode}: {Rows} righe, {ToImport} movimenti, {Duplicates} duplicati, {NewMembers} membri nuovi.",
+            dryRun ? "(anteprima)" : "completato", result.TotalRows, result.EntriesToImport, result.Duplicates, result.NewMembers.Count);
+        return TypedResults.Ok(result);
+    }
+
+    private static string FileName(string what, string ext) =>
+        $"pandacount-{what}-{DateTime.Now:yyyyMMdd-HHmm}.{ext}";
+}

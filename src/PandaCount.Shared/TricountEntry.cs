@@ -9,7 +9,7 @@ namespace PandaCount.Shared;
 public sealed class TricountEntry
 {
     [JsonPropertyName("date")] public string Date { get; set; } = "";
-    [JsonPropertyName("type")] public string Type { get; set; } = EntryTypes.Expense;
+    [JsonPropertyName("type")] public string Type { get; set; } = "expense";
     [JsonPropertyName("description")] public string Description { get; set; } = "";
     [JsonPropertyName("category")] public string? Category { get; set; }
     [JsonPropertyName("paid_by")] public string PaidBy { get; set; } = "";

@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex, nofollow">
+  <title>PandaCount</title>
+</head>
+<body>
+  <!-- Segnaposto: verrà sostituito dalla build del frontend Angular (cartella web/). -->
+  <main style="font-family: system-ui, sans-serif; max-width: 32rem; margin: 3rem auto; padding: 0 1rem">
+    <h1>PandaCount</h1>
+    <p id="stato">Il frontend non è ancora stato installato. L'API è disponibile su <code>/api</code>, la documentazione su <code>/openapi/v1.json</code>.</p>
+  </main>
+  <script>
+    // Se si arriva dal link condiviso /g/<token>, salva il token e pulisce l'URL.
+    (function () {
+      var m = location.pathname.match(/^\/g\/([A-Za-z0-9_-]+)\/?$/);
+      if (m) { localStorage.setItem('pandacount.token', m[1]); history.replaceState(null, '', '/'); }
+      var token = localStorage.getItem('pandacount.token');
+      if (!token) return;
+      fetch('/api/me', { headers: { Authorization: 'Bearer ' + token } })
+        .then(function (r) { return r.ok ? r.json() : Promise.reject(r.status); })
+        .then(function (me) { document.getElementById('stato').textContent = 'Collegato al gruppo "' + me.group.name + '".'; })
+        .catch(function (s) { document.getElementById('stato').textContent = 'Link non valido (' + s + ').'; });
+    })();
+  </script>
+</body>
+</html>
