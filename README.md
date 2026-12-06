@@ -196,6 +196,13 @@ importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts
 e verificati dai test del frontend. Lo stesso comando genera `docs/currency-vectors.json`, i vettori della
 conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
 
+**Valuta estera nel client.** `src/app/core/currency.ts` replica `ConvertTotal` e `Proportional` per
+l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un numero in virgola mobile, e i
+test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
+numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
+I movimenti salvati offline prima di queste funzioni non hanno `version` né i campi della valuta: si
+leggono come movimenti nella valuta del gruppo, senza migrazioni di IndexedDB.
+
 **CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
 (tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`
 (`base-uri 'none'`: script e stili hanno URL assoluti con `deployUrl`), Trusted Types con le sole
@@ -225,6 +232,9 @@ nessuna risposta di `/api` in Cache Storage) e nomi protetti (`member-keys.e2e.t
 secondo dispositivo rifiutato, link personale aperto e incollato, link già usato, reset dall'amministrazione,
 gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra la chiave, link personale
 aperto su un dispositivo con una chiave che non vale più).
+`currency-concurrency.e2e.ts` copre le quote «Importi» precompilate, un movimento in valuta estera (creazione,
+dettaglio, elenco, modifica senza perdite), il conflitto di modifica con le due scelte e la valuta del
+gruppo corretta dall'amministrazione.
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -334,6 +344,27 @@ inseriti in quella valuta come valuta estera.
 ripristino. Chi modifica o elimina può dire quale versione aveva letto (`expectedVersion`): se nel frattempo
 il movimento è cambiato la risposta è `409` con `code` `entry_conflict` e nulla viene sovrascritto. Anche
 senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa una sola.
+
+### Nel form del movimento
+
+- **Quote «Importi».** Passando alla modalità «Importi» i campi delle quote non partono vuoti: contengono già la
+  divisione in parti uguali del totale tra le persone selezionate, con gli stessi centesimi (e lo stesso
+  resto) di «In parti uguali». Finché non scrivi una quota a mano, le cifre seguono il totale e le persone
+  selezionate; dalla prima quota scritta a mano non vengono più toccate. «Dividi in parti uguali» le
+  ricalcola da capo. Un movimento salvato con importi esatti si riapre con i valori salvati.
+- **Valuta.** Il campo «Valuta» parte dalla valuta del gruppo. Scrivendo un altro codice di tre lettere
+  (l'elenco propone quelli già usati nel gruppo) compare il campo «Cambio», precompilato con l'ultimo cambio
+  usato per quella valuta, e sotto l'importo l'anteprima del totale convertito («= 46,13 €»). Importo e quote
+  si scrivono nella valuta originale. In modifica il form ripropone importi originali, valuta e cambio
+  salvati: salvare senza cambiare nulla non altera gli importi.
+- **Elenco e dettaglio** mostrano l'importo originale insieme a quello convertito («50,00 USD · 46,13 €»);
+  lo storico elenca valuta originale, importo originale e cambio tra i campi modificati.
+- **Conflitti.** Se qualcun altro modifica il movimento mentre hai il form aperto, al salvataggio compare un
+  avviso con due scelte: «Ricarica (perdi le tue modifiche)» mette nel form il movimento com'è adesso;
+  «Sovrascrivi comunque» salva la tua versione sopra la sua. Nel frattempo quello che hai scritto resta nel
+  form. Dal dettaglio, «Elimina» non elimina un movimento cambiato dopo che l'hai aperto: lo mostra aggiornato.
+- **Amministrazione.** In `/admin`, accanto a «Rinomina», «Valuta» corregge la valuta del gruppo, con l'avviso
+  che gli importi non vengono convertiti.
 
 ## Statistiche
 
