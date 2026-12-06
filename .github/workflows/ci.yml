@@ -53,7 +53,35 @@ jobs:
           path: "**/TestResults/*.trx"
           retention-days: 7
 
-  # Il job del frontend (npm ci, lint, test, npm audit) lo aggiunge chi crea web/.
+  frontend:
+    name: Frontend (Angular) - audit, lint, test e build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    env:
+      NG_CLI_ANALYTICS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # Dipendenze esatte da package-lock.json; fallisce se il lock non corrisponde a package.json.
+      - run: npm ci --no-fund
+      - run: npm audit --audit-level=high
+      # Il client generato deve corrispondere a docs/openapi.json (altrimenti: npm run generate:api).
+      - run: npm run check:api
+      # ESLint (anche accessibilità dei template) + controllo delle API vietate (innerHTML, bypassSecurityTrust...).
+      - run: npm run lint
+      - run: npm run test:ci
+      # Build di produzione con i budget di dimensione di angular.json.
+      - run: npm run build
+
 
   secrets-scan:
     name: Gitleaks

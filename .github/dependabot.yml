@@ -18,8 +18,13 @@ updates:
     schedule:
       interval: weekly
 
-  # npm (web/) si aggiunge insieme al frontend Angular:
-  # - package-ecosystem: npm
-  #   directory: /web
-  #   schedule:
-  #     interval: weekly
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    groups:
+      angular:
+        patterns: ["@angular/*", "@angular-devkit/*", "angular-eslint", "@angular-eslint/*", "typescript"]
+      dev-tools:
+        dependency-type: development
+        patterns: ["*"]

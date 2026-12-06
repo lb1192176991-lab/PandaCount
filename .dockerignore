@@ -13,3 +13,6 @@ docs/
 **/tricount*.json
 **/*_expenses.json
 compose.yml
+web/dist/
+web/.angular/
+web/coverage/

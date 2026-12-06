@@ -6,13 +6,17 @@ ARG SDK_IMAGE=mcr.microsoft.com/dotnet/sdk:10.0-noble@sha256:cf3f65c82e25016f002
 # "chiseled-extra": senza shell né package manager, utente non root, con tzdata e ICU (serve per TZ=Europe/Rome).
 ARG RUNTIME_IMAGE=mcr.microsoft.com/dotnet/aspnet:10.0-noble-chiseled-extra@sha256:34effe1dcde0312696c4d45bcb8782f8b3f8dbc7b05510e4c80b3d7ba23252b6
 
-# --- Frontend Angular (da attivare quando esiste web/) --------------------------------------
-# FROM node:24-alpine@sha256:<digest> AS web
-# WORKDIR /web
-# COPY web/package.json web/package-lock.json ./
-# RUN npm ci --ignore-scripts
-# COPY web/ ./
-# RUN npm run build -- --configuration production
+ARG NODE_IMAGE=node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
+
+# --- Frontend Angular ------------------------------------------------------------------------
+FROM ${NODE_IMAGE} AS web
+WORKDIR /web
+ENV NG_CLI_ANALYTICS=false CI=true
+# Dipendenze esatte da package-lock.json, senza script di installazione.
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --ignore-scripts --no-audit --no-fund
+COPY web/ ./
+RUN npm run build -- --configuration production
 
 # --- Backend -------------------------------------------------------------------------------
 FROM ${SDK_IMAGE} AS build
@@ -26,9 +30,9 @@ COPY src/PandaCount.Api/PandaCount.Api.csproj src/PandaCount.Api/packages.lock.j
 RUN dotnet restore src/PandaCount.Api/PandaCount.Api.csproj --locked-mode
 
 COPY src/ src/
-# Quando c'è il frontend, la sua build sostituisce il segnaposto in wwwroot:
-# RUN rm -rf src/PandaCount.Api/wwwroot/*
-# COPY --from=web /web/dist/pandacount/browser/ src/PandaCount.Api/wwwroot/
+# La build del frontend sostituisce il segnaposto in wwwroot.
+RUN rm -rf src/PandaCount.Api/wwwroot/*
+COPY --from=web /web/dist/pandacount/browser/ src/PandaCount.Api/wwwroot/
 RUN dotnet publish src/PandaCount.Api/PandaCount.Api.csproj -c Release --no-restore -o /app /p:UseAppHost=false
 
 # --- Runtime -------------------------------------------------------------------------------

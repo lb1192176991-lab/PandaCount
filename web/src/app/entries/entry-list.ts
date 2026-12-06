@@ -292,10 +292,11 @@ export class EntryListPage {
 
   protected subtitle(e: Entry): string {
     const me = this.session.memberId();
-    const payer = e.paidById === me ? 'tu' : e.paidByName;
+    const payer = e.paidById === me ? 'te' : e.paidByName;
     if (e.type === 'transfer') {
+      const from = e.paidById === me ? 'tu' : e.paidByName;
       const to = e.shares.map((s) => (s.memberId === me ? 'te' : s.memberName)).join(', ');
-      return `${payer} → ${to}`;
+      return `${from} → ${to}`;
     }
     if (e.type === 'income') return `${ENTRY_TYPE_LABEL['income']} · ricevuta da ${payer}`;
     return `pagato da ${payer}`;

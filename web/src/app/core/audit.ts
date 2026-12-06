@@ -1,6 +1,7 @@
 import type { AuditEvent } from './api';
 import { ENTRY_TYPE_LABEL, formatDay } from './format';
 import { formatCents } from './money';
+import { compareOrdinalIgnoreCase } from './split';
 
 // Descrizione leggibile degli eventi dello storico e confronto prima/dopo. Tutto è testo semplice:
 // i valori finiscono nel template con l'interpolazione di Angular, mai come HTML.
@@ -46,6 +47,7 @@ function sharesText(v: unknown, currency: string): string {
   return v
     .map(obj)
     .filter((s): s is Snapshot => s !== null)
+    .sort((a, b) => compareOrdinalIgnoreCase(str(a['memberName']), str(b['memberName'])))
     .map((s) => `${str(s['memberName'])} ${formatCents(num(s['amountCents']) ?? 0, currency)}`)
     .join(', ');
 }
