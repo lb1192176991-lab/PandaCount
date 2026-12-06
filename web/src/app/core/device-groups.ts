@@ -56,19 +56,35 @@ export class DeviceGroups {
     return groups.find((g) => g.groupId === this.activeIdSig()) ?? null;
   });
 
+  constructor() {
+    // Altre schede dello stesso browser possono aggiungere, aggiornare o togliere gruppi: l'evento
+    // storage riallinea i signal di questa scheda (il gruppo attivo resta quello scelto qui).
+    if (typeof window !== 'undefined') {
+      window.addEventListener('storage', (e) => {
+        if (e.storageArea === this.storage && (e.key === GROUPS_KEY || e.key === null)) this.reload();
+      });
+    }
+  }
+
+  /** Rilegge i gruppi da localStorage (scritti anche da altre schede). */
+  reload(): void {
+    this.groupsSig.set(readGroups(this.storage));
+  }
+
   /** Aggiunge o aggiorna un gruppo (stesso id: nuovo token dopo una rotazione) e lo rende attivo. */
   save(group: Pick<SavedGroup, 'groupId' | 'token' | 'name' | 'isArchived'>): SavedGroup {
-    const existing = this.groupsSig().find((g) => g.groupId === group.groupId);
-    const saved: SavedGroup = existing
-      ? { ...existing, ...group, invalid: false }
-      : { ...group, memberId: null, whoChosen: false };
-    this.write([saved, ...this.groupsSig().filter((g) => g.groupId !== group.groupId)]);
+    let saved!: SavedGroup;
+    this.mutate((groups) => {
+      const existing = groups.find((g) => g.groupId === group.groupId);
+      saved = existing ? { ...existing, ...group, invalid: false } : { ...group, memberId: null, whoChosen: false };
+      return [saved, ...groups.filter((g) => g.groupId !== group.groupId)];
+    });
     this.activate(group.groupId);
     return saved;
   }
 
   update(groupId: string, patch: Partial<Omit<SavedGroup, 'groupId' | 'token'>>): void {
-    this.write(this.groupsSig().map((g) => (g.groupId === groupId ? { ...g, ...patch } : g)));
+    this.mutate((groups) => groups.map((g) => (g.groupId === groupId ? { ...g, ...patch } : g)));
   }
 
   activate(groupId: string): void {
@@ -77,8 +93,7 @@ export class DeviceGroups {
   }
 
   remove(groupId: string): void {
-    const rest = this.groupsSig().filter((g) => g.groupId !== groupId);
-    this.write(rest);
+    const rest = this.mutate((groups) => groups.filter((g) => g.groupId !== groupId));
     if (this.activeIdSig() === groupId) {
       const next = rest.find((g) => !g.invalid) ?? rest[0] ?? null;
       if (next) this.activate(next.groupId);
@@ -89,18 +104,30 @@ export class DeviceGroups {
     }
   }
 
-  private write(groups: SavedGroup[]): void {
-    this.groupsSig.set(groups);
+  /**
+   * Modifica la lista partendo da quella attualmente in localStorage, non dalla copia in memoria:
+   * un'altra scheda può aver salvato un gruppo nel frattempo e non va sovrascritto.
+   */
+  private mutate(change: (groups: SavedGroup[]) => SavedGroup[]): SavedGroup[] {
+    const groups = change(readGroups(this.storage));
     this.storage.setItem(GROUPS_KEY, JSON.stringify(groups));
+    this.groupsSig.set(groups);
+    return groups;
   }
+}
+
+/** Fragment di un link di gruppo: token plausibile, oppure null se il fragment c'era ma non è un token. */
+export interface LinkFragment {
+  token: string | null;
 }
 
 /**
  * Legge il token dal fragment del link (/g#<token>) e lo toglie subito dalla barra degli indirizzi
- * con history.replaceState, prima che parta il router. Migra anche il token della pagina segnaposto.
- * Restituisce il token, o null se l'URL non è un link di gruppo.
+ * con history.replaceState. Si chiama all'avvio (prima del router) e a ogni navigazione o hashchange
+ * (link incollato nella stessa scheda). Migra anche il token della pagina segnaposto.
+ * Restituisce null se l'URL non è un link di gruppo.
  */
-export function consumeLinkToken(loc: Pick<Location, 'pathname' | 'hash'>, history: Pick<History, 'replaceState'>, storage: Storage): string | null {
+export function consumeLinkToken(loc: Pick<Location, 'pathname' | 'hash'>, history: Pick<History, 'replaceState'>, storage: Storage): LinkFragment | null {
   const legacy = storage.getItem(LEGACY_TOKEN_KEY);
   if (legacy !== null) storage.removeItem(LEGACY_TOKEN_KEY);
 
@@ -109,13 +136,33 @@ export function consumeLinkToken(loc: Pick<Location, 'pathname' | 'hash'>, histo
     const token = loc.hash.slice(1).trim();
     // Il fragment sparisce dalla cronologia: resta /g, la pagina che completa l'ingresso.
     history.replaceState(null, '', '/g');
-    return isPlausibleToken(token) ? token : null;
+    return { token: isPlausibleToken(token) ? token : null };
   }
   if (legacy && isPlausibleToken(legacy)) {
     history.replaceState(null, '', '/g');
-    return legacy;
+    return { token: legacy };
   }
   return null;
+}
+
+/**
+ * Consuma il fragment a ogni hashchange (link /g#<token> incollato nella scheda già aperta su /g:
+ * il browser non ricarica la pagina) e quando lo chiede il chiamante (fine di una navigazione).
+ * Restituisce la funzione di controllo, da chiamare anche dopo ogni navigazione del router.
+ */
+export function watchLinkFragments(
+  target: Pick<EventTarget, 'addEventListener'>,
+  loc: Pick<Location, 'pathname' | 'hash'>,
+  history: Pick<History, 'replaceState'>,
+  storage: Storage,
+  onLink: (link: LinkFragment) => void,
+): () => void {
+  const check = () => {
+    const link = consumeLinkToken(loc, history, storage);
+    if (link) onLink(link);
+  };
+  target.addEventListener('hashchange', check);
+  return check;
 }
 
 /** Token base64url (il server genera 43 caratteri); scarta valori evidentemente sbagliati. */

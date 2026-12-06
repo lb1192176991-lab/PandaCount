@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { PENDING_LINK } from '../app.config';
 import { ApiError, GroupApi, unwrap } from '../core/api';
@@ -8,8 +8,9 @@ import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 
 /**
- * Ingresso da /g#<token>. Il token è già stato tolto dalla barra in main.ts e tenuto in memoria:
- * qui si verifica con /api/me e solo se è valido si salva (con il nome del gruppo) in localStorage.
+ * Ingresso da /g#<token>. Il token è già stato tolto dalla barra (main.ts all'avvio, linkWatcher dopo) e
+ * tenuto in memoria: qui si verifica con /api/me e solo se è valido si salva (con il nome del gruppo) in
+ * localStorage. Un link incollato mentre questa pagina è aperta arriva da PendingLink.arrivals.
  */
 @Component({
   selector: 'app-link-entry',
@@ -24,7 +25,14 @@ import { Logo } from '../shared/logo';
         @case ('loading') {
           <p class="card center" role="status">Apertura del gruppo…</p>
         }
-        @case ('invalid') {
+        @case ('missing') {
+          <section class="card stack" role="alert">
+            <h1 class="card__title"><app-icon name="alert" /> Manca il link del gruppo</h1>
+            <p>Questa pagina si apre dal link completo del gruppo (quello che finisce con # e una lunga sequenza di caratteri).</p>
+            <a class="btn btn--primary" routerLink="/">Torna all'inizio</a>
+          </section>
+        }
+        @case ('rejected') {
           <section class="card stack" role="alert">
             <h1 class="card__title"><app-icon name="alert" /> Link non valido o revocato</h1>
             <p>Questo link non apre nessun gruppo. Forse è stato rigenerato: chiedi il link nuovo a chi gestisce il gruppo.</p>
@@ -48,20 +56,34 @@ export class LinkEntryPage {
   private readonly devices = inject(DeviceGroups);
   private readonly session = inject(GroupSession);
   private readonly router = inject(Router);
-  private readonly token = this.pending.token;
+  private token: string | null = null;
+  private first = true;
 
-  protected readonly state = signal<'loading' | 'invalid' | 'error'>('loading');
+  protected readonly state = signal<'loading' | 'missing' | 'rejected' | 'error'>('loading');
   protected readonly message = signal('');
 
   constructor() {
-    // Il token non resta nemmeno nella memoria condivisa: lo tiene solo questa pagina.
-    this.pending.token = null;
-    if (!this.token) {
-      if (this.devices.groups().length) void this.router.navigateByUrl('/', { replaceUrl: true });
-      else this.state.set('invalid');
+    // A ogni link nuovo (anche incollato con questa pagina già aperta) si rilegge PendingLink.
+    effect(() => {
+      this.pending.arrivals();
+      untracked(() => this.receive());
+    });
+  }
+
+  private receive(): void {
+    // Il token non resta nella memoria condivisa: lo tiene solo questa pagina.
+    const link = this.pending.take();
+    const first = this.first;
+    this.first = false;
+    if (link) {
+      this.token = link.token;
+      if (link.token) void this.open();
+      else this.state.set('rejected');
       return;
     }
-    void this.open();
+    if (!first) return;
+    if (this.devices.groups().length) void this.router.navigateByUrl('/', { replaceUrl: true });
+    else this.state.set('missing');
   }
 
   protected async open(): Promise<void> {
@@ -70,11 +92,14 @@ export class LinkEntryPage {
     this.state.set('loading');
     try {
       const me = await unwrap(this.api.client.GET('/api/me', { headers: { Authorization: `Bearer ${token}` } }));
+      if (this.token !== token) return; // nel frattempo è arrivato un altro link
       const saved = this.devices.save({ groupId: me.group.id, token, name: me.group.name, isArchived: me.group.isArchived });
       this.session.switchTo(saved.groupId);
       await this.router.navigateByUrl(saved.whoChosen ? '/movimenti' : '/chi-sei', { replaceUrl: true });
     } catch (e) {
-      if (e instanceof ApiError && e.status === 401) this.state.set('invalid');
+      if (this.token !== token) return;
+      // Solo un 401 vuol dire link rifiutato; rete assente o server giù: errore con "Riprova".
+      if (e instanceof ApiError && e.status === 401) this.state.set('rejected');
       else {
         this.message.set(e instanceof Error ? e.message : 'Errore sconosciuto.');
         this.state.set('error');
