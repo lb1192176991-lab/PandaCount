@@ -26,12 +26,14 @@ public sealed class ExportService(EntryService entries, AuditService audit)
         return list.Select(e => new TricountEntry
         {
             Date = e.Date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
-            Type = e.Type.ToWire(),
+            // I transfer escono come "reimbursement", come nel file rimborsi di Tricount.
+            Type = e.Type == EntryType.Transfer ? ImportService.ReimbursementType : e.Type.ToWire(),
             Description = e.Description,
             Category = e.Category,
             PaidBy = e.PaidBy!.Name,
             Total = Money.ToDecimal(e.TotalCents),
             Shares = e.Shares.ToDictionary(s => s.Member!.Name, s => Money.ToDecimal(s.AmountCents)),
+            Deleted = e.DeletedAt is not null,
         }).ToList();
     }
 

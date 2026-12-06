@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -83,6 +84,46 @@ public static class EnumStrings
         TryParseWire<T>(text, out var v) ? v : throw new FormatException($"Valore non valido per {typeof(T).Name}: {text}");
 }
 
+/// <summary>Limiti di validazione comuni ad API e import.</summary>
+public static class Limits
+{
+    /// <summary>
+    /// Importo massimo di un movimento: 10^11 centesimi (1 miliardo di euro). Sta ampiamente nei
+    /// Number di JavaScript (2^53) e rende impossibili gli overflow nelle somme.
+    /// </summary>
+    public const long MaxAmountCents = 100_000_000_000;
+
+    /// <summary>Peso massimo di una quota nella divisione per pesi.</summary>
+    public const int MaxWeight = 1_000_000;
+
+    /// <summary>Quote massime per movimento (API e import).</summary>
+    public const int MaxSharesPerEntry = 200;
+
+    /// <summary>Membri nuovi massimi creati da un import.</summary>
+    public const int MaxNewMembersPerImport = 500;
+
+    /// <summary>
+    /// Testo ammesso nei campi a riga singola (nomi, descrizioni, categorie, filtri): niente caratteri
+    /// di controllo (es. NUL) e niente surrogati UTF-16 isolati.
+    /// </summary>
+    public static bool IsCleanText(string? text)
+    {
+        if (text is null) return true;
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            if (char.IsControl(c)) return false;
+            if (char.IsHighSurrogate(c))
+            {
+                if (i + 1 >= text.Length || !char.IsLowSurrogate(text[i + 1])) return false;
+                i++;
+            }
+            else if (char.IsLowSurrogate(c)) return false;
+        }
+        return true;
+    }
+}
+
 /// <summary>Nomi degli header HTTP usati dal client.</summary>
 public static class PandaCountHeaders
 {
@@ -151,14 +192,17 @@ public sealed record EntryDto(
     DateTimeOffset? DeletedAt);
 
 /// <summary>Quota in ingresso: per <c>exact</c> serve <c>AmountCents</c>, per <c>weights</c> serve <c>Weight</c>, per <c>equal</c> basta <c>MemberId</c>.</summary>
-public sealed record ShareInput(Guid MemberId, long? AmountCents = null, int? Weight = null);
+public sealed record ShareInput(
+    Guid MemberId,
+    [property: Range(0, Limits.MaxAmountCents)] long? AmountCents = null,
+    [property: Range(1, Limits.MaxWeight)] int? Weight = null);
 
 public sealed record EntryRequest(
     DateOnly Date,
     EntryType Type,
     string Description,
     Guid PaidById,
-    long TotalCents,
+    [property: Range(0, Limits.MaxAmountCents)] long TotalCents,
     SplitMode SplitMode,
     IReadOnlyList<ShareInput> Shares,
     string? Category = null);
@@ -180,7 +224,8 @@ public sealed record AuditEventDto(
     JsonElement? Before,
     JsonElement? After);
 
-public sealed record ImportRowError(int Row, string Message);
+/// <summary>Errore di una riga dell'import. <c>Row</c> parte da 1 (0 = errore sul file intero); <c>File</c> è il nome del file nel multipart.</summary>
+public sealed record ImportRowError(int Row, string Message, string? File = null);
 
 public sealed record ImportResultDto(
     bool DryRun,
@@ -189,4 +234,5 @@ public sealed record ImportResultDto(
     int EntriesToImport,
     int Duplicates,
     IReadOnlyList<string> NewMembers,
-    IReadOnlyList<ImportRowError> Errors);
+    IReadOnlyList<ImportRowError> Errors,
+    int SkippedDeleted);

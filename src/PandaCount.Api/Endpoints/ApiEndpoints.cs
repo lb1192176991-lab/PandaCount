@@ -20,18 +20,36 @@ public static class ApiEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
-        MapGroup(api.MapGroup("").WithTags("Gruppo"));
-        MapMembers(api.MapGroup("/members").WithTags("Membri"));
-        MapEntries(api.MapGroup("/entries").WithTags("Movimenti"));
-        MapBalances(api.MapGroup("").WithTags("Saldi"));
-        MapAudit(api.MapGroup("/audit").WithTags("Storico"));
-        MapImportExport(api.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
+        // Endpoint del gruppo (token del link): 400 se l'header X-PandaCount-Member non è valido,
+        // 409 sulle scritture se il gruppo è archiviato. Li risponde AccessTokenMiddleware.
+        var tenant = api.MapGroup("");
+        DeclareGroupProblems(tenant);
+
+        MapGroup(tenant.MapGroup("").WithTags("Gruppo"));
+        MapMembers(tenant.MapGroup("/members").WithTags("Membri"));
+        MapEntries(tenant.MapGroup("/entries").WithTags("Movimenti"));
+        MapBalances(tenant.MapGroup("").WithTags("Saldi"));
+        MapAudit(tenant.MapGroup("/audit").WithTags("Storico"));
+        MapImportExport(tenant.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
         MapAdmin(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
 
         // Qualsiasi altro /api/* risponde 404 (e non l'index.html del frontend).
         api.Map("/{**rest}", () => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Endpoint inesistente."))
             .ExcludeFromDescription();
     }
+
+    /// <summary>Dichiara nell'OpenAPI le risposte comuni a tutti gli endpoint del gruppo (dopo le dichiarazioni dei singoli endpoint).</summary>
+    private static void DeclareGroupProblems(IEndpointConventionBuilder g) => g.Finally(b =>
+    {
+        bool Has(int status) => b.Metadata.OfType<Microsoft.AspNetCore.Http.Metadata.IProducesResponseTypeMetadata>().Any(m => m.StatusCode == status);
+        string[] problemJson = ["application/problem+json"];
+        if (!Has(StatusCodes.Status400BadRequest))
+            b.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status400BadRequest, typeof(ProblemDetails), problemJson));
+        var writes = b.Metadata.OfType<HttpMethodMetadata>().SelectMany(m => m.HttpMethods)
+            .Any(m => !HttpMethods.IsGet(m) && !HttpMethods.IsHead(m));
+        if (writes && !Has(StatusCodes.Status409Conflict))
+            b.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status409Conflict, typeof(ProblemDetails), problemJson));
+    });
 
     private static void MapGroup(RouteGroupBuilder g)
     {
@@ -151,8 +169,11 @@ public static class ApiEndpoints
     {
         g.MapPost("/import/tricount", ImportTricount)
             .WithName("ImportTricount")
-            .WithSummary("Importa il JSON esportato da Tricount (corpo JSON o multipart con campo 'file').")
-            .WithDescription("Con dryRun=true non salva nulla e restituisce l'anteprima. Con errori risponde 422 e non importa niente.")
+            .WithSummary("Importa il JSON esportato da Tricount (corpo JSON, oppure multipart con uno o più file nel campo 'file').")
+            .WithDescription("Si possono inviare insieme il file delle spese e quello dei rimborsi (type \"reimbursement\", salvati come transfer): " +
+                             "anteprima e transazione sono uniche, il limite di 5 MB vale per la somma dei file. " +
+                             "Con dryRun=true non salva nulla e restituisce l'anteprima. Con errori risponde 422 e non importa niente. " +
+                             "Le righe con \"deleted\": true si saltano e si contano in skippedDeleted.")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
@@ -178,7 +199,7 @@ public static class ApiEndpoints
             })
             .WithName("ExportEntriesCsv")
             .WithSummary("Una riga per movimento, una colonna per membro; separatore ';' e BOM UTF-8.")
-            .Produces<FileContentHttpResult>(StatusCodes.Status200OK, Csv);
+            .Produces(StatusCodes.Status200OK, contentType: Csv); // schema string/binary: vedi OpenApiSetup
 
         g.MapGet("/export/audit.json", async ([AsParameters] AuditFilter filter, ExportService s, ILogger<ExportService> log, CancellationToken ct) =>
             {
@@ -196,7 +217,7 @@ public static class ApiEndpoints
                 return TypedResults.File(bytes, Csv + "; charset=utf-8", FileName("storico", "csv"));
             })
             .WithName("ExportAuditCsv")
-            .Produces<FileContentHttpResult>(StatusCodes.Status200OK, Csv);
+            .Produces(StatusCodes.Status200OK, contentType: Csv); // schema string/binary: vedi OpenApiSetup
     }
 
     private static void MapAdmin(RouteGroupBuilder g)
@@ -247,12 +268,27 @@ public static class ApiEndpoints
         ImportResultDto result;
         if (request.HasFormContentType)
         {
+            // Uno o più file (es. spese + rimborsi di Tricount): un'unica anteprima e un'unica transazione.
+            // Il limite di 5 MB vale per l'intera richiesta, cioè per la somma dei file.
             var form = await request.ReadFormAsync(ct);
-            var file = form.Files["file"] ?? form.Files.FirstOrDefault();
-            if (file is null)
-                return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Nessun file nel campo 'file'.");
-            await using var stream = file.OpenReadStream();
-            result = await importer.ImportAsync(stream, dryRun, ct);
+            if (form.Files.Count == 0)
+                return TypedResults.Problem(statusCode: StatusCodes.Status400BadRequest, title: "Nessun file nella richiesta (campo 'file').");
+            var streams = new List<Stream>();
+            try
+            {
+                var files = new List<ImportFile>();
+                foreach (var f in form.Files)
+                {
+                    var stream = f.OpenReadStream();
+                    streams.Add(stream);
+                    files.Add(new ImportFile(string.IsNullOrEmpty(f.FileName) ? f.Name : f.FileName, stream));
+                }
+                result = await importer.ImportAsync(files, dryRun, ct);
+            }
+            finally
+            {
+                foreach (var st in streams) await st.DisposeAsync();
+            }
         }
         else if (request.HasJsonContentType())
         {

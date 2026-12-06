@@ -1,0 +1,35 @@
+[
+  {
+    "date": "2026-12-06",
+    "type": "reimbursement",
+    "description": "Rimborso pizza",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Bruno",
+    "total": 40,
+    "shares": {
+      "Anna": 40
+    }
+  },
+  {
+    "date": "2026-12-06",
+    "type": "reimbursement",
+    "description": "Rimborso spesa 🛒",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Elena",
+    "total": 12.34,
+    "shares": {
+      "Carla": 12.34
+    }
+  },
+  {
+    "date": "2026-12-07",
+    "type": "reimbursement",
+    "description": "Rimborso caffè",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Dario",
+    "total": 5.5,
+    "shares": {
+      "Elena": 5.5
+    }
+  }
+]
