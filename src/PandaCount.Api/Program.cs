@@ -80,8 +80,8 @@ app.UseStaticFiles(new StaticFileOptions
 {
     OnPrepareResponse = ctx =>
     {
-        // index.html sempre rivalidato, così un nuovo deploy del frontend si vede subito.
-        if (ctx.File.Name == "index.html") ctx.Context.Response.Headers.CacheControl = "no-cache";
+        // index.html e i file del service worker sempre rivalidati, così un nuovo deploy del frontend si vede subito.
+        if (StaticFileCaching.MustRevalidate(ctx.File.Name)) ctx.Context.Response.Headers.CacheControl = "no-cache";
     },
 });
 

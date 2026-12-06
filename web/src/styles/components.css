@@ -647,3 +647,48 @@ section + .card {
   font-weight: var(--font-weight-medium);
   box-shadow: var(--shadow-md);
 }
+
+/* --- Avviso di versione nuova --- */
+.update {
+  position: fixed;
+  inset-inline: var(--space-3);
+  inset-block-start: calc(var(--space-3) + env(safe-area-inset-top));
+  z-index: 65;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  padding: var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-weight: var(--font-weight-medium);
+  box-shadow: var(--shadow-md);
+}
+
+/* --- Offline --- */
+.banner[role='status'].banner--offline {
+  justify-content: flex-start;
+  align-items: flex-start;
+}
+
+.banner--offline > span {
+  flex: 1;
+}
+
+.install {
+  margin-block-end: var(--space-3);
+}
+
+.fab:disabled {
+  border: 0;
+  opacity: 0.5;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
+button.list__button:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}

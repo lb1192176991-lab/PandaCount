@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { Router, RouterLink } from '@angular/router';
 import { DeviceGroups } from '../core/device-groups';
 import { type ExportKind, Exports } from '../core/exports';
+import { Connectivity } from '../core/connectivity';
 import { GroupSession } from '../core/session';
 import { Confirm, Toasts, copyText } from '../core/ui';
 import { Avatar } from '../shared/avatar';
@@ -64,11 +65,19 @@ import { ThemePicker } from '../shared/theme-picker';
         </li>
         @if (!session.readOnly()) {
           <li>
-            <a class="list__item list__button" routerLink="/importa">
-              <app-icon name="upload" />
-              <span class="list__main">Importa da Tricount</span>
-              <app-icon name="chevronRight" />
-            </a>
+            @if (offline()) {
+              <button type="button" class="list__item list__button" disabled>
+                <app-icon name="upload" />
+                <span class="list__main">Importa da Tricount</span>
+                <span class="list__aside">serve la rete</span>
+              </button>
+            } @else {
+              <a class="list__item list__button" routerLink="/importa">
+                <app-icon name="upload" />
+                <span class="list__main">Importa da Tricount</span>
+                <app-icon name="chevronRight" />
+              </a>
+            }
           </li>
         }
       </ul>
@@ -85,7 +94,7 @@ import { ThemePicker } from '../shared/theme-picker';
               type="button"
               class="btn btn--small btn--ghost"
               [attr.aria-label]="row.label + ' ' + k.format"
-              [disabled]="!!exports.busy()"
+              [disabled]="!!exports.busy() || offline()"
               (click)="exports.download(k.kind)"
             >
               <app-icon name="download" /> {{ k.format }}
@@ -93,6 +102,9 @@ import { ThemePicker } from '../shared/theme-picker';
           }
         }
       </div>
+      @if (offline()) {
+        <p class="muted small" role="note">Sei offline: per esportare serve la rete.</p>
+      }
     </section>
 
     <section class="card stack">
@@ -121,6 +133,9 @@ import { ThemePicker } from '../shared/theme-picker';
         }
       </ul>
       <p class="muted small">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
+      <p class="muted small">
+        I dati dell'ultimo aggiornamento restano su questo dispositivo, per vederli anche senza rete, finché non rimuovi il gruppo.
+      </p>
       <button type="button" class="btn btn--danger-ghost" (click)="removeCurrent()">
         <app-icon name="trash" /> Rimuovi questo gruppo dal dispositivo
       </button>
@@ -134,6 +149,7 @@ export class GroupPage {
   private readonly toasts = inject(Toasts);
   private readonly confirm = inject(Confirm);
   private readonly router = inject(Router);
+  protected readonly offline = inject(Connectivity).offline;
 
   protected readonly exportRows: { label: string; kinds: { kind: ExportKind; format: string }[] }[] = [
     { label: 'Movimenti', kinds: [{ kind: 'entries.json', format: 'JSON' }, { kind: 'entries.csv', format: 'CSV' }] },
@@ -178,7 +194,7 @@ export class GroupPage {
     if (!g) return;
     const ok = await this.confirm.ask({
       title: `Rimuovere «${g.name}» da questo dispositivo?`,
-      message: 'Il gruppo e i suoi dati restano sul server. Per rientrare servirà di nuovo il link.',
+      message: 'I dati salvati su questo dispositivo vengono eliminati. Il gruppo e i suoi dati restano sul server: per rientrare servirà di nuovo il link.',
       confirmLabel: 'Rimuovi',
       danger: true,
     });

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { RouterLink } from '@angular/router';
 import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/api';
 import { plural } from '../core/format';
+import { Connectivity } from '../core/connectivity';
 import { GroupSession } from '../core/session';
 import { Toasts } from '../core/ui';
 import { Icon } from '../shared/icon';
@@ -31,6 +32,8 @@ interface Analysis {
 
     @if (session.readOnly()) {
       <p class="card" role="alert">Il gruppo è archiviato: non si può importare.</p>
+    } @else if (offline()) {
+      <p class="card" role="alert">Sei offline: per importare serve la rete.</p>
     } @else {
       <label class="dropzone" [class.dropzone--filled]="files().length">
         <input
@@ -105,6 +108,7 @@ export class ImportPage {
   protected readonly session = inject(GroupSession);
   private readonly api = inject(GroupApi);
   private readonly toasts = inject(Toasts);
+  protected readonly offline = inject(Connectivity).offline;
   protected readonly files = signal<File[]>([]);
   private readonly analysis = signal<Analysis | null>(null);
   /** Mostrata solo se riguarda i file selezionati adesso. */

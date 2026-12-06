@@ -1,16 +1,19 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Connectivity } from '../core/connectivity';
 import { DeviceGroups } from '../core/device-groups';
+import { OfflineSync } from '../core/offline-sync';
 import { GroupSession } from '../core/session';
 import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
 import { Logo } from '../shared/logo';
+import { DateTimePipe } from '../shared/pipes';
 
 /** Cornice delle pagine di un gruppo: intestazione con selettore dei gruppi, navigazione in basso. */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe],
   template: `
     <a class="skip-link" href="#contenuto">Vai al contenuto</a>
     <header class="topbar">
@@ -72,6 +75,22 @@ import { Logo } from '../shared/logo';
       </div>
     }
 
+    @if (session.offline()) {
+      <div id="offline-banner" class="banner banner--warning banner--offline" role="status">
+        <app-icon name="offline" />
+        <span>
+          <strong>Sei offline</strong>:
+          @if (sync.syncedAt(); as at) {
+            vedi i dati salvati su questo dispositivo. Aggiornato il {{ at | dateTime }}.
+          } @else {
+            su questo dispositivo non ci sono ancora dati salvati.
+          }
+          Le modifiche si possono fare quando torna la rete.
+        </span>
+        <button type="button" class="btn btn--small btn--ghost" (click)="connectivity.askRetry()">Aggiorna</button>
+      </div>
+    }
+
     <main id="contenuto" class="page" tabindex="-1">
       <router-outlet />
     </main>
@@ -90,6 +109,9 @@ export class GroupShell {
   protected readonly session = inject(GroupSession);
   protected readonly devices = inject(DeviceGroups);
   private readonly router = inject(Router);
+  protected readonly connectivity = inject(Connectivity);
+  /** Tiene aggiornati i dati per l'uso offline finché si è dentro un gruppo. */
+  protected readonly sync = inject(OfflineSync);
 
   protected readonly nav: { path: string; label: string; icon: IconName }[] = [
     { path: '/movimenti', label: 'Movimenti', icon: 'receipt' },

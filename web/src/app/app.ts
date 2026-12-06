@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
 import { ApiStatus } from './core/api';
+import { AppUpdate } from './core/app-update';
 import { Toasts } from './core/ui';
 import { ConfirmDialog } from './shared/confirm-dialog';
 import { Icon } from './shared/icon';
@@ -15,6 +16,12 @@ import { Icon } from './shared/icon';
       <div class="rate-limit" role="status">
         <app-icon name="clock" />
         <span>Troppe richieste. Riprova tra {{ waitSeconds() === 1 ? '1 secondo' : waitSeconds() + ' secondi' }}.</span>
+      </div>
+    }
+    @if (update.available()) {
+      <div class="update" role="status">
+        <span>È disponibile una versione nuova.</span>
+        <button type="button" class="btn btn--small btn--primary" (click)="update.reload()">Ricarica</button>
       </div>
     }
     <div class="toasts" aria-live="polite" aria-atomic="false">
@@ -35,6 +42,7 @@ import { Icon } from './shared/icon';
 })
 export class App {
   protected readonly toasts = inject(Toasts);
+  protected readonly update = inject(AppUpdate);
   private readonly status = inject(ApiStatus);
   private readonly now = signal(Date.now());
   protected readonly waitSeconds = computed(() => {

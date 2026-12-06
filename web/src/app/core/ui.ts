@@ -1,5 +1,8 @@
 import { Injectable, signal } from '@angular/core';
 
+/** Spiegazione accanto ai pulsanti di modifica disattivati quando manca la rete. */
+export const OFFLINE_HINT = 'Sei offline: le modifiche si possono fare quando torna la rete.';
+
 export interface Toast {
   id: number;
   text: string;

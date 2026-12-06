@@ -20,6 +20,7 @@
     "@angular/core": "^22.3.0",
     "@angular/platform-browser": "^22.3.0",
     "@angular/router": "^22.3.0",
+    "@angular/service-worker": "^22.3.2",
     "openapi-fetch": "^0.17.0",
     "rxjs": "~7.8.0",
     "tslib": "^2.3.0"
@@ -32,6 +33,7 @@
     "@playwright/test": "1.63.0",
     "angular-eslint": "22.8.0",
     "eslint": "^10.14.0",
+    "fake-indexeddb": "^6.2.9",
     "jsdom": "^31.0.0",
     "openapi-typescript": "^7.13.0",
     "prettier": "^3.8.1",

@@ -1,6 +1,7 @@
 import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import createClient, { type Client, type Middleware } from 'openapi-fetch';
 import type { components, paths } from '../api/schema';
+import { Connectivity } from './connectivity';
 
 // Client generato da docs/openapi.json (openapi-typescript) + openapi-fetch (wrapper tipizzato di fetch).
 // L'"interceptor" è un middleware di openapi-fetch: aggiunge gli header e intercetta 401/429.
@@ -19,6 +20,12 @@ export type Me = Schemas['MeDto'];
 export type ApiClient = Client<paths>;
 
 export const MEMBER_HEADER = 'X-PandaCount-Member';
+/**
+ * Con questo header il service worker di Angular ignora la richiesta: le chiamate a /api (con il token)
+ * vanno dritte alla rete, non passano dal worker e non possono finire in Cache Storage. Senza rete
+ * falliscono come sempre, invece di ricevere il 504 che il worker fabbrica al posto dell'errore.
+ */
+export const SW_BYPASS_HEADER = 'ngsw-bypass';
 
 /** Origine dell'API (in produzione la stessa della pagina). Sostituibile nei test. */
 export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', {
@@ -45,6 +52,7 @@ export interface ApiStatusHandlers {
 export function groupAuthMiddleware(credentials: () => GroupCredentials | null, handlers: ApiStatusHandlers): Middleware {
   return {
     onRequest({ request }) {
+      request.headers.set(SW_BYPASS_HEADER, 'true');
       const c = credentials();
       if (c && !request.headers.has('Authorization')) {
         request.headers.set('Authorization', `Bearer ${c.token}`);
@@ -68,6 +76,7 @@ export function groupAuthMiddleware(credentials: () => GroupCredentials | null, 
 export function adminAuthMiddleware(token: () => string | null, handlers: Pick<ApiStatusHandlers, 'rateLimited'>): Middleware {
   return {
     onRequest({ request }) {
+      request.headers.set(SW_BYPASS_HEADER, 'true');
       const t = token();
       if (t) request.headers.set('Authorization', `Bearer ${t}`);
       return request;
@@ -129,6 +138,24 @@ export function errorMessage(status: number, body: unknown): string {
 
 export const NETWORK_ERROR_MESSAGE = 'Connessione non riuscita. Controlla la rete e riprova.';
 
+/** La richiesta non è arrivata al server (rete assente o server irraggiungibile). */
+export function isNetworkError(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 0;
+}
+
+/** Segnala a Connectivity l'esito di ogni chiamata: risposta arrivata, oppure errore di rete. */
+export function connectivityMiddleware(connectivity: Pick<Connectivity, 'reached' | 'failed'>): Middleware {
+  return {
+    onResponse({ response }) {
+      connectivity.reached();
+      return response;
+    },
+    onError() {
+      connectivity.failed();
+    },
+  };
+}
+
 /** Risultato di openapi-fetch → dati, oppure ApiError. */
 export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; response: Response }>): Promise<T> {
   let result: { data?: T; error?: unknown; response: Response };
@@ -165,6 +192,7 @@ export class GroupApi {
   readonly client: ApiClient = createClient<paths>({ baseUrl: inject(API_BASE_URL) });
 
   constructor() {
+    this.client.use(connectivityMiddleware(inject(Connectivity)));
     this.client.use(
       groupAuthMiddleware(
         () => this.credentials(),
@@ -184,7 +212,7 @@ export class GroupApi {
   authHeaders(): Record<string, string> {
     const c = this.credentials();
     if (!c) return {};
-    const h: Record<string, string> = { Authorization: `Bearer ${c.token}` };
+    const h: Record<string, string> = { Authorization: `Bearer ${c.token}`, [SW_BYPASS_HEADER]: 'true' };
     if (c.memberId) h[MEMBER_HEADER] = c.memberId;
     return h;
   }

@@ -1,4 +1,5 @@
-import { Injectable, computed, signal } from '@angular/core';
+import { Injectable, computed, inject, signal } from '@angular/core';
+import { OfflineStore } from './offline-store';
 
 // Gruppi salvati su questo dispositivo. Il token di un gruppo vive SOLO in localStorage (mai in URL
 // dopo il primo caricamento, mai nei log). Il token di amministrazione non passa mai da qui.
@@ -47,6 +48,7 @@ export function readGroups(storage: Storage): SavedGroup[] {
 @Injectable({ providedIn: 'root' })
 export class DeviceGroups {
   private readonly storage: Storage = localStorage;
+  private readonly offline = inject(OfflineStore);
   private readonly groupsSig = signal<SavedGroup[]>(readGroups(this.storage));
   private readonly activeIdSig = signal<string | null>(this.storage.getItem(ACTIVE_KEY));
 
@@ -92,7 +94,9 @@ export class DeviceGroups {
     this.storage.setItem(ACTIVE_KEY, groupId);
   }
 
+  /** Toglie il gruppo dal dispositivo, compresi i dati salvati per l'uso offline (IndexedDB). */
   remove(groupId: string): void {
+    void this.offline.clear(groupId);
     const rest = this.mutate((groups) => groups.filter((g) => g.groupId !== groupId));
     if (this.activeIdSig() === groupId) {
       const next = rest.find((g) => !g.invalid) ?? rest[0] ?? null;

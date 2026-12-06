@@ -11,6 +11,40 @@ stesso processo. Un solo container, porta 8080.
 Documentazione dell'API: [`docs/api.md`](docs/api.md) e [`docs/openapi.json`](docs/openapi.json).
 Sicurezza: [`SECURITY.md`](SECURITY.md).
 
+## Installazione e uso offline
+
+PandaCount è una PWA: si usa dal browser e si può installare come app, senza passare da uno store.
+Serve HTTPS (o `localhost`): senza, il browser non attiva il service worker.
+
+- **Android (Chrome, Edge)**: apri il link del gruppo; nella pagina dei movimenti compare il riquadro
+  «Installa PandaCount» con il pulsante **Installa**. In alternativa: menu ⋮ → «Installa app» (o «Aggiungi a
+  schermata Home»).
+- **iPhone e iPad**: apri il link in Safari, tocca **Condividi**, poi **Aggiungi alla schermata Home**.
+  L'app installata non vede i dati di Safari: al primo avvio incolla il link del gruppo nella pagina di
+  benvenuto («Incolla il link del gruppo»).
+- **Desktop (Chrome, Edge)**: icona di installazione nella barra degli indirizzi, oppure il pulsante
+  **Installa** nel riquadro. Firefox e Safari su Mac non installano il sito come app (Safari: File →
+  «Aggiungi al Dock»), ma l'uso offline funziona lo stesso.
+
+Il riquadro di invito si chiude con «Non ora» e non viene riproposto su quel dispositivo; non compare se
+l'app è già installata.
+
+**Senza rete** l'app si apre lo stesso e mostra i dati dell'ultimo aggiornamento: movimenti (tutti, con
+ricerca e filtri), saldi, rimborsi suggeriti, membri e le ultime 500 attività. In alto compare «Sei offline»
+con data e ora dell'ultimo aggiornamento. Offline l'app è in sola lettura: i pulsanti di modifica sono
+disattivati e tornano attivi quando torna la rete (le modifiche offline non sono previste, per ora). I saldi
+mostrati offline sono quelli calcolati dal server all'ultimo aggiornamento.
+
+**I dati restano sul dispositivo** (IndexedDB del browser, separati per gruppo) finché il gruppo non viene
+rimosso con «Rimuovi questo gruppo dal dispositivo» nella pagina Gruppo, oppure finché il server non rifiuta
+il link perché è stato rigenerato: in quel caso vengono eliminati alla prima connessione. Chi ha in mano il
+dispositivo sbloccato li può leggere, anche se nel frattempo il link è stato revocato e il dispositivo non si
+è più collegato. Il browser può svuotarli da solo se lo spazio scarseggia o, su iOS, dopo un lungo periodo
+senza usare l'app.
+
+Quando esce una versione nuova compare l'avviso «È disponibile una versione nuova» con il pulsante
+**Ricarica**: l'app non si ricarica da sola, per non far perdere un form compilato a metà.
+
 ## Struttura
 
 ```text
@@ -122,12 +156,29 @@ e verificati dai test del frontend.
 **CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
 (tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`
 (`base-uri 'none'`: script e stili hanno URL assoluti con `deployUrl`), Trusted Types con le sole
-policy `angular` e `angular#bundler`.
+policy `angular`, `angular#bundler` e `pandacount#sw` (quest'ultima serve a registrare il service worker e
+restituisce solo l'URL costante `/ngsw-worker.js`).
+
+**PWA.** Il service worker è quello di Angular (`@angular/service-worker`, `ngsw-config.json`): c'è solo
+nella build di produzione (non con `npm start`) e mette in cache i file dell'app, mai le risposte di `/api`
+(le chiamate hanno l'header `ngsw-bypass` e non passano dal worker). L'API serve `index.html`,
+`ngsw-worker.js`, `ngsw.json` e `safety-worker.js` con `Cache-Control: no-cache`. La registrazione è in
+`src/app/core/sw-register.ts` e non usa quella di Angular, che passa una stringa a
+`navigator.serviceWorker.register`: con `require-trusted-types-for 'script'` il browser la rifiuta. I dati
+offline stanno in IndexedDB (`src/app/core/offline-store.ts`, database `pandacount-offline`: `groups` con un
+record per gruppo, `entries` con un record per movimento e chiave `[groupId, id]`) e li scrive
+`src/app/core/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. Lo stato
+offline (`src/app/core/connectivity.ts`) viene da `navigator.onLine` e dall'esito dell'ultima chiamata
+all'API. Per togliere il service worker da un'installazione: servire `safety-worker.js` al posto di
+`ngsw-worker.js`.
 
 **Test end-to-end.** `web/e2e/` contiene una suite Playwright con dati sintetici (Anna, Bruno, Carla):
 percorso principale (admin crea il gruppo → link → "Chi sei?" → import di spese e rimborsi → saldi →
 nuovo movimento con resto → modifica → elimina/ripristina → export) e regressioni (più schede, import con
-file cambiati, form senza membri o con errore, link incollato nella stessa scheda, link incollato a mano).
+file cambiati, form senza membri o con errore, link incollato nella stessa scheda, link incollato a mano) e
+PWA (`offline.e2e.ts`: app aperta senza rete con movimenti e saldi dell'ultima sincronizzazione, modifiche
+disattivate, ritorno online, gruppi separati e pulizia alla rimozione e al 401, avviso di versione nuova,
+nessuna risposta di `/api` in Cache Storage).
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 

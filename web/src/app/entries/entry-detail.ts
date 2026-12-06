@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { serverOrder } from '../core/split';
-import { type AuditEvent, type Entry, GroupApi, unwrap } from '../core/api';
+import { type AuditEvent, type Entry, GroupApi, isNetworkError, unwrap } from '../core/api';
+import { Connectivity } from '../core/connectivity';
 import { describeEvent } from '../core/audit';
 import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/format';
+import { DeviceGroups } from '../core/device-groups';
+import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
-import { Confirm, Toasts } from '../core/ui';
+import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
@@ -69,20 +72,30 @@ import { MoneyPipe } from '../shared/pipes';
         @if (!session.readOnly()) {
           <div class="actions">
             @if (e.deletedAt) {
-              <button type="button" class="btn btn--primary" [disabled]="busy()" (click)="restore(e)">
+              <button type="button" class="btn btn--primary" [disabled]="busy() || offline()" (click)="restore(e)">
                 <app-icon name="restore" /> Ripristina
               </button>
             } @else {
-              <a class="btn btn--primary" [routerLink]="['/movimenti', e.id, 'modifica']"><app-icon name="edit" /> Modifica</a>
-              <button type="button" class="btn btn--danger-ghost" [disabled]="busy()" (click)="remove(e)">
+              @if (offline()) {
+                <button type="button" class="btn btn--primary" disabled><app-icon name="edit" /> Modifica</button>
+              } @else {
+                <a class="btn btn--primary" [routerLink]="['/movimenti', e.id, 'modifica']"><app-icon name="edit" /> Modifica</a>
+              }
+              <button type="button" class="btn btn--danger-ghost" [disabled]="busy() || offline()" (click)="remove(e)">
                 <app-icon name="trash" /> Elimina
               </button>
             }
           </div>
+          @if (offline()) {
+            <p class="muted small" role="note">{{ offlineHint }}</p>
+          }
         }
 
         <section class="card">
           <h2 class="card__title">Storico delle modifiche</h2>
+          @if (savedHistory()) {
+            <p class="muted small">Senza rete si vedono solo le modifiche salvate su questo dispositivo.</p>
+          }
           @if (history().length) {
             <ol class="events">
               @for (ev of history(); track ev.id) {
@@ -105,8 +118,14 @@ export class EntryDetailPage {
   private readonly api = inject(GroupApi);
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
+  private readonly store = inject(OfflineStore);
+  private readonly devices = inject(DeviceGroups);
+  protected readonly offline = inject(Connectivity).offline;
+  protected readonly offlineHint = OFFLINE_HINT;
 
   protected readonly entry = signal<Entry | null>(null);
+  /** Lo storico mostrato viene dalle attività salvate sul dispositivo (può essere parziale). */
+  protected readonly savedHistory = signal(false);
   private readonly events = signal<AuditEvent[]>([]);
   protected readonly history = computed(() =>
     this.events()
@@ -130,9 +149,12 @@ export class EntryDetailPage {
     // Come entry-list: vale solo la risposta dell'ultima richiesta (id cambiato o ricarica nel frattempo).
     const request = ++this.request;
     this.error.set('');
+    const groupId = this.devices.active()?.groupId ?? '';
     if (this.entry()?.id !== id) {
       this.entry.set(null);
       this.events.set([]);
+      // Prima il movimento salvato sul dispositivo, poi la rete lo aggiorna.
+      void this.showSaved(request, groupId, id, false);
     }
     try {
       const [entry, events] = await Promise.all([
@@ -142,12 +164,31 @@ export class EntryDetailPage {
       if (request !== this.request) return;
       this.entry.set(entry);
       this.events.set(events);
+      this.savedHistory.set(false);
+      this.fromNetwork = request;
     } catch (e) {
+      if (request !== this.request) return;
+      if (isNetworkError(e) && (await this.showSaved(request, groupId, id, true))) return;
       if (request !== this.request) return;
       this.entry.set(null);
       this.events.set([]);
       this.error.set(e instanceof Error ? e.message : 'Errore.');
     }
+  }
+
+  private fromNetwork = 0;
+
+  /** Movimento e storico dell'ultima sincronizzazione. false se sul dispositivo non c'è. */
+  private async showSaved(request: number, groupId: string, id: string, fallback: boolean): Promise<boolean> {
+    const [entry, saved] = await Promise.all([this.store.entry(groupId, id), this.store.group(groupId)]);
+    if (!entry || request !== this.request) return false;
+    // L'anteprima non sostituisce la risposta della rete, se è già arrivata.
+    if (!fallback && this.fromNetwork === request) return false;
+    this.entry.set(entry);
+    // /api/audit è dal più recente; lo storico del movimento è in ordine di tempo.
+    this.events.set((saved?.audit ?? []).filter((ev) => ev.entityType === 'entry' && ev.entityId === id).reverse());
+    this.savedHistory.set(true);
+    return true;
   }
 
   /** Quote nell'ordine con cui il server distribuisce i resti (nome, poi id). */

@@ -3,14 +3,19 @@ import {
   DestroyRef,
   InjectionToken,
   inject,
+  isDevMode,
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
   signal,
 } from '@angular/core';
 import { APP_BASE_HREF } from '@angular/common';
 import { NavigationEnd, Router, provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
+import { provideServiceWorker } from '@angular/service-worker';
+import { NEVER } from 'rxjs';
 import { routes } from './app.routes';
 import { type LinkFragment, watchLinkFragments } from './core/device-groups';
+import { InstallPrompt } from './core/install-prompt';
+import { SW_SCRIPT, registerServiceWorker } from './core/sw-register';
 
 /**
  * Link aperto (/g#<token>) in attesa di verifica: letto all'avvio in main.ts o dopo, a ogni hashchange o
@@ -57,6 +62,12 @@ function linkWatcher(): void {
   inject(DestroyRef).onDestroy(() => sub.unsubscribe());
 }
 
+/** PWA: ascolta subito `beforeinstallprompt` (arriva presto) e, solo in produzione, registra il service worker. */
+function pwaSetup(): void {
+  inject(InstallPrompt);
+  if (!isDevMode()) registerServiceWorker();
+}
+
 export function appConfig(pending: PendingLink): ApplicationConfig {
   return {
     providers: [
@@ -66,6 +77,11 @@ export function appConfig(pending: PendingLink): ApplicationConfig {
       { provide: APP_BASE_HREF, useValue: '/' },
       { provide: PENDING_LINK, useValue: pending },
       provideAppInitializer(linkWatcher),
+      // Service worker di Angular (cache dei file dell'app, avviso di versione nuova) solo in produzione.
+      // La registrazione la fa registerServiceWorker con un URL Trusted Types: quella di Angular passa una
+      // stringa, che la CSP (require-trusted-types-for 'script') rifiuta. NEVER = Angular non registra.
+      provideServiceWorker(SW_SCRIPT, { enabled: !isDevMode(), registrationStrategy: () => NEVER }),
+      provideAppInitializer(pwaSetup),
     ],
   };
 }

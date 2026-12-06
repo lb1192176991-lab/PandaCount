@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GroupApi, type Member, unwrap } from '../core/api';
+import { Connectivity } from '../core/connectivity';
 import { GroupSession } from '../core/session';
-import { Toasts, inputValue } from '../core/ui';
+import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 
@@ -21,8 +22,11 @@ import { Icon } from '../shared/icon';
           <span class="field__label">Nuovo membro</span>
           <input class="input" maxlength="100" [value]="newName()" (input)="newName.set(value($event))" />
         </label>
-        <button type="submit" class="btn btn--primary" [disabled]="!newName().trim() || busy()"><app-icon name="plus" /> Aggiungi</button>
+        <button type="submit" class="btn btn--primary" [disabled]="!newName().trim() || busy() || offline()"><app-icon name="plus" /> Aggiungi</button>
       </form>
+      @if (offline()) {
+        <p class="muted small" role="note">{{ offlineHint }}</p>
+      }
     }
 
     <ul class="card list">
@@ -34,7 +38,7 @@ import { Icon } from '../shared/icon';
                 <span class="visually-hidden">Nuovo nome di {{ m.name }}</span>
                 <input class="input" maxlength="100" [value]="editName()" (input)="editName.set(value($event))" />
               </label>
-              <button type="submit" class="btn btn--small btn--primary" [disabled]="!editName().trim() || busy()">Salva</button>
+              <button type="submit" class="btn btn--small btn--primary" [disabled]="!editName().trim() || busy() || offline()">Salva</button>
               <button type="button" class="btn btn--small btn--ghost" (click)="editing.set(null)">Annulla</button>
             </form>
           } @else {
@@ -49,14 +53,14 @@ import { Icon } from '../shared/icon';
               }
             </span>
             @if (!session.readOnly()) {
-              <button type="button" class="btn btn--small btn--ghost" [attr.aria-label]="'Rinomina ' + m.name" (click)="startEdit(m)">
+              <button type="button" class="btn btn--small btn--ghost" [attr.aria-label]="'Rinomina ' + m.name" [disabled]="offline()" (click)="startEdit(m)">
                 <app-icon name="edit" />
               </button>
               <button
                 type="button"
                 class="btn btn--small btn--ghost"
                 [attr.aria-label]="(m.isArchived ? 'Riattiva ' : 'Archivia ') + m.name"
-                [disabled]="busy()"
+                [disabled]="busy() || offline()"
                 (click)="toggleArchive(m)"
               >
                 <app-icon [name]="m.isArchived ? 'restore' : 'archive'" />
@@ -76,6 +80,8 @@ export class MembersPage {
   private readonly api = inject(GroupApi);
   private readonly toasts = inject(Toasts);
   protected readonly value = inputValue;
+  protected readonly offlineHint = OFFLINE_HINT;
+  protected readonly offline = inject(Connectivity).offline;
   protected readonly newName = signal('');
   protected readonly editName = signal('');
   protected readonly editing = signal<string | null>(null);

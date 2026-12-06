@@ -1,7 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { type AuditEvent, GroupApi, unwrap } from '../core/api';
+import { type AuditEvent, GroupApi, isNetworkError, unwrap } from '../core/api';
+import { Connectivity } from '../core/connectivity';
 import { type EventView, describeEvent } from '../core/audit';
 import { Exports } from '../core/exports';
+import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
@@ -39,6 +41,10 @@ interface Row {
       </div>
     }
 
+    @if (saved()) {
+      <p class="muted small" role="note">Senza rete si vedono le attività salvate su questo dispositivo (le più recenti).</p>
+    }
+
     <ol class="card events">
       @for (r of rows(); track r.key) {
         <li>
@@ -70,14 +76,16 @@ interface Row {
     <section class="card stack">
       <h2 class="card__title">Esporta lo storico</h2>
       <div class="row">
-        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy()" (click)="exports.download('audit.json')"><app-icon name="download" /> JSON</button>
-        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy()" (click)="exports.download('audit.csv')"><app-icon name="download" /> CSV</button>
+        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy() || offline()" (click)="exports.download('audit.json')"><app-icon name="download" /> JSON</button>
+        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy() || offline()" (click)="exports.download('audit.csv')"><app-icon name="download" /> CSV</button>
       </div>
     </section>
   `,
 })
 export class ActivityPage {
   private readonly session = inject(GroupSession);
+  private readonly store = inject(OfflineStore);
+  protected readonly offline = inject(Connectivity).offline;
   private readonly api = inject(GroupApi);
   protected readonly exports = inject(Exports);
   protected readonly filters: { value: Filter; label: string }[] = [
@@ -92,6 +100,10 @@ export class ActivityPage {
   protected readonly loading = signal(false);
   protected readonly loaded = signal(false);
   protected readonly error = signal('');
+  /** Le attività mostrate vengono dal dispositivo (manca la rete). */
+  protected readonly saved = signal(false);
+  /** Gruppo a cui appartengono le attività mostrate. */
+  private shownFor: string | null = null;
   private page = 1;
   private request = 0;
 
@@ -129,6 +141,10 @@ export class ActivityPage {
     if (reset) this.page = 1;
     this.loading.set(true);
     this.error.set('');
+    const groupId = this.session.group()?.groupId ?? '';
+    const filter = this.filter();
+    // Prima le attività salvate sul dispositivo (all'apertura e al cambio di gruppo), poi la rete le aggiorna.
+    if (reset && this.shownFor !== groupId) void this.showSaved(id, groupId, filter, false);
     try {
       const result = await unwrap(
         this.api.client.GET('/api/audit', {
@@ -140,10 +156,34 @@ export class ActivityPage {
       this.total.set(result.totalCount);
       this.page += 1;
       this.loaded.set(true);
+      this.saved.set(false);
+      this.shownFor = groupId;
     } catch (e) {
-      if (id === this.request) this.error.set(e instanceof Error ? e.message : 'Errore.');
+      if (id !== this.request) return;
+      if (isNetworkError(e) && (await this.showSaved(id, groupId, filter, true))) return;
+      if (id !== this.request) return;
+      if (this.shownFor !== groupId) {
+        this.events.set([]);
+        this.total.set(0);
+        this.loaded.set(false);
+      }
+      this.error.set(e instanceof Error ? e.message : 'Errore.');
     } finally {
       if (id === this.request) this.loading.set(false);
     }
+  }
+
+  /** Attività dell'ultima sincronizzazione, con il filtro applicato sul dispositivo. */
+  private async showSaved(id: number, groupId: string, filter: Filter, fallback: boolean): Promise<boolean> {
+    const saved = await this.store.group(groupId);
+    if (!saved || id !== this.request) return false;
+    if (!fallback && this.shownFor === groupId) return false;
+    const events = filter ? saved.audit.filter((ev) => ev.entityType === filter) : saved.audit;
+    this.events.set(events);
+    this.total.set(events.length);
+    this.loaded.set(true);
+    this.saved.set(fallback);
+    this.shownFor = groupId;
+    return true;
   }
 }

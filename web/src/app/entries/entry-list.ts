@@ -1,10 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type Balance, type Entry, type EntryType, GroupApi, unwrap } from '../core/api';
+import { type Balance, type Entry, type EntryType, GroupApi, isNetworkError, unwrap } from '../core/api';
+import { Connectivity } from '../core/connectivity';
+import { type EntryFilters, filterEntries } from '../core/entry-filter';
 import { ENTRY_TYPE_LABEL } from '../core/format';
+import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
 import { inputChecked, inputValue } from '../core/ui';
 import { Icon, type IconName } from '../shared/icon';
+import { InstallCard } from '../shared/install-card';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
 
 const PAGE_SIZE = 100;
@@ -40,8 +44,9 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
 @Component({
   selector: 'app-entry-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe],
+  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe, InstallCard],
   template: `
+    <app-install-card />
     @if (selfBalance(); as b) {
       <a class="summary" routerLink="/saldi" [class.summary--positive]="b.balanceCents > 0" [class.summary--negative]="b.balanceCents < 0">
         <span class="summary__label">Il tuo saldo</span>
@@ -182,17 +187,24 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
       <p class="muted center" role="status">Caricamento…</p>
     }
 
-    @if (!session.readOnly()) {
+    @if (!session.readOnly() && !offline()) {
       <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento">
         <app-icon name="plus" />
         <span class="fab__label">Nuovo</span>
       </a>
+    } @else if (!session.readOnly()) {
+      <button type="button" class="fab" disabled aria-label="Nuovo movimento" aria-describedby="offline-banner">
+        <app-icon name="plus" />
+        <span class="fab__label">Nuovo</span>
+      </button>
     }
   `,
 })
 export class EntryListPage {
   protected readonly session = inject(GroupSession);
   private readonly api = inject(GroupApi);
+  private readonly store = inject(OfflineStore);
+  protected readonly offline = inject(Connectivity).offline;
   protected readonly value = inputValue;
   protected readonly checked = inputChecked;
 
@@ -213,6 +225,8 @@ export class EntryListPage {
   private readonly balances = signal<Balance[]>([]);
   private page = 1;
   private request = 0;
+  /** Gruppo a cui appartengono i movimenti mostrati. */
+  private shownFor: string | null = null;
   private debounce: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly hasMore = computed(() => this.entries().length < this.total());
@@ -266,7 +280,8 @@ export class EntryListPage {
     if (reset) this.page = 1;
     this.loading.set(true);
     this.error.set('');
-    const filters = {
+    const groupId = this.session.group()?.groupId ?? '';
+    const filters: EntryFilters = {
       q: this.debouncedQ() || undefined,
       memberId: this.memberId() || undefined,
       type: this.type() || undefined,
@@ -274,6 +289,8 @@ export class EntryListPage {
       to: this.to() || undefined,
       includeDeleted: this.includeDeleted() || undefined,
     };
+    // Prima i dati salvati sul dispositivo (all'apertura e al cambio di gruppo), poi la rete li aggiorna.
+    if (reset && this.shownFor !== groupId) void this.showSaved(id, groupId, filters, false);
     try {
       const [result, balances, totals] = await Promise.all([
         unwrap(this.api.client.GET('/api/entries', { params: { query: { ...filters, page: this.page, pageSize: PAGE_SIZE } } })),
@@ -293,11 +310,41 @@ export class EntryListPage {
       if (balances) this.balances.set(balances);
       this.page += 1;
       this.loaded.set(true);
+      this.shownFor = groupId;
     } catch (e) {
-      if (id === this.request) this.error.set(e instanceof Error ? e.message : 'Errore.');
+      if (id !== this.request) return;
+      // Senza rete: movimenti dell'ultima sincronizzazione, con ricerca e filtri applicati sul dispositivo.
+      if (isNetworkError(e) && (await this.showSaved(id, groupId, filters, true))) return;
+      if (id !== this.request) return;
+      if (this.shownFor !== groupId) {
+        this.entries.set([]);
+        this.total.set(0);
+        this.balances.set([]);
+        this.loaded.set(false);
+      }
+      this.error.set(e instanceof Error ? e.message : 'Errore.');
     } finally {
       if (id === this.request) this.loading.set(false);
     }
+  }
+
+  /**
+   * Mostra i movimenti salvati sul dispositivo. `fallback` = la rete non c'è; altrimenti è l'anteprima in
+   * attesa della risposta e non sostituisce dati già arrivati. false se il gruppo non è mai stato sincronizzato.
+   */
+  private async showSaved(id: number, groupId: string, filters: EntryFilters, fallback: boolean): Promise<boolean> {
+    const [saved, entries] = await Promise.all([this.store.group(groupId), this.store.entries(groupId)]);
+    if (!saved || id !== this.request) return false;
+    if (!fallback && this.shownFor === groupId) return false;
+    const list = filterEntries(entries, filters);
+    this.entries.set(list);
+    this.total.set(list.length);
+    // Tutti i movimenti sono sul dispositivo: i totali del mese si sommano qui.
+    this.monthlyTotals.set(null);
+    this.balances.set(saved.balances);
+    this.loaded.set(true);
+    this.shownFor = groupId;
+    return true;
   }
 
   protected typeIcon(type: EntryType): IconName {

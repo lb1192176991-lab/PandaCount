@@ -26,9 +26,16 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   amministrazione resta solo nella memoria della pagina `/admin` (mai `localStorage`/`sessionStorage`).
   Nessun `innerHTML` né `bypassSecurityTrust*`: i dati sono sempre testo. `scripts/check-security.mjs` (lint in CI) vieta anche attributi `style`, URL con binding (`[href]`, `[attr.href]`...), `setAttribute`, `window.open` e navigazioni con `location`, con eccezioni esplicite e motivate.
 - Header: CSP stretta senza `unsafe-inline`/`unsafe-eval`, Trusted Types limitati alle policy di
-  Angular (`trusted-types angular angular#bundler`), HSTS, `nosniff`, `Referrer-Policy:
+  Angular e a quella che registra il service worker (`trusted-types angular angular#bundler pandacount#sw`;
+  `pandacount#sw` restituisce solo l'URL costante `/ngsw-worker.js`), HSTS, `nosniff`, `Referrer-Policy:
   no-referrer`, `Permissions-Policy`, COOP/CORP `same-origin`, `X-Robots-Tag: noindex`, niente `Server`.
   Nessun cookie e nessun CORS.
+- Uso offline (PWA): il service worker mette in cache solo i file dell'app; le chiamate a `/api` hanno
+  l'header `ngsw-bypass` e non passano dal worker, quindi nessuna risposta con dati del gruppo finisce in
+  Cache Storage. I dati dell'ultima sincronizzazione stanno in IndexedDB, separati per gruppo, e vengono
+  eliminati con "Rimuovi dal dispositivo" e quando il server rifiuta il link (401). Chi ha in mano il
+  dispositivo sbloccato li vede anche se il link è stato revocato mentre era offline: è lo stesso livello
+  di fiducia del token, che è già in `localStorage`.
 - Storico `audit_events` append-only anche in database (trigger).
 - Nei log non finiscono token, header `Authorization` né corpi delle richieste.
 - Pipeline: `npm ci` con `package-lock.json`, `npm audit` (soglia high), CodeQL per C# e TypeScript,

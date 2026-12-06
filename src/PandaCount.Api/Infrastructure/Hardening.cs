@@ -134,6 +134,19 @@ public static class ProxySetup
     }
 }
 
+/// <summary>File statici del frontend che il browser deve rivalidare a ogni richiesta (<c>Cache-Control: no-cache</c>).</summary>
+public static class StaticFileCaching
+{
+    /// <summary>
+    /// <c>index.html</c> e i file del service worker di Angular: lo script (<c>ngsw-worker.js</c>), l'elenco dei
+    /// file della versione (<c>ngsw.json</c>) e il worker che disinstalla il service worker
+    /// (<c>safety-worker.js</c>). Hanno un nome fisso, senza hash: con una copia vecchia in cache HTTP
+    /// l'app installata resterebbe ferma alla versione precedente. Gli altri file hanno l'hash nel nome.
+    /// </summary>
+    public static bool MustRevalidate(string fileName) =>
+        fileName is "index.html" or "ngsw-worker.js" or "ngsw.json" or "safety-worker.js";
+}
+
 /// <summary>Header di sicurezza su tutte le risposte (OWASP Secure Headers).</summary>
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
@@ -141,12 +154,16 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
     /// CSP stretta, senza 'unsafe-inline' né 'unsafe-eval'. Il frontend Angular la rispetta così: script e
     /// stili solo da file (nessuno stile nei componenti, niente critical CSS inline), nessun &lt;base&gt;
     /// (base-uri 'none'), Trusted Types con le sole policy di Angular: "angular" (sanitizzazione interna)
-    /// e "angular#bundler" (caricamento dei chunk lazy). Qualsiasi altra policy viene rifiutata.
+    /// e "angular#bundler" (caricamento dei chunk lazy), più "pandacount#sw": con require-trusted-types-for
+    /// 'script' il browser accetta in navigator.serviceWorker.register solo un TrustedScriptURL, e Angular
+    /// passa una stringa. La policy del frontend (web/src/app/core/sw-register.ts) ignora l'argomento e
+    /// restituisce sempre l'URL costante /ngsw-worker.js. Qualsiasi altra policy viene rifiutata.
+    /// Il service worker è coperto da worker-src 'self'.
     /// </summary>
     public const string ContentSecurityPolicy =
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
         "connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; " +
-        "form-action 'self'; require-trusted-types-for 'script'; trusted-types angular angular#bundler";
+        "form-action 'self'; require-trusted-types-for 'script'; trusted-types angular angular#bundler pandacount#sw";
 
     public const string PermissionsPolicy =
         "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), " +

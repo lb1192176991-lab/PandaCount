@@ -1,10 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type Balance, GroupApi, type Settlement, unwrap } from '../core/api';
+import { type Balance, GroupApi, type Settlement, isNetworkError, unwrap } from '../core/api';
+import { Connectivity } from '../core/connectivity';
 import { formatCents } from '../core/money';
 import { today } from '../core/format';
+import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
-import { Confirm, Toasts } from '../core/ui';
+import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
@@ -91,13 +93,16 @@ import { MoneyPipe } from '../shared/pipes';
                 a <strong>{{ name(s.toMemberId, s.toName) }}</strong>
               </span>
               @if (!session.readOnly()) {
-                <button type="button" class="btn btn--small btn--primary" [disabled]="busy()" (click)="markPaid(s)">
+                <button type="button" class="btn btn--small btn--primary" [disabled]="busy() || offline()" (click)="markPaid(s)">
                   <app-icon name="check" /> Segna come pagato
                 </button>
               }
             </li>
           }
         </ul>
+        @if (offline() && !session.readOnly()) {
+          <p class="muted small" role="note">{{ offlineHint }}</p>
+        }
       } @else if (loaded()) {
         <p class="empty-inline"><app-icon name="check" /> Tutti in pari, niente da rimborsare.</p>
       }
@@ -109,6 +114,9 @@ export class BalancesPage {
   private readonly api = inject(GroupApi);
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
+  private readonly store = inject(OfflineStore);
+  protected readonly offline = inject(Connectivity).offline;
+  protected readonly offlineHint = OFFLINE_HINT;
 
   private readonly balances = signal<Balance[]>([]);
   protected readonly settlements = signal<Settlement[]>([]);
@@ -135,20 +143,46 @@ export class BalancesPage {
   }
 
   private request = 0;
+  /** Gruppo a cui appartengono i saldi mostrati. */
+  private shownFor: string | null = null;
 
   async load(): Promise<void> {
     // Vale solo l'ultima richiesta: dopo un cambio di gruppo una risposta vecchia non sovrascrive i saldi.
     const request = ++this.request;
+    const groupId = this.session.group()?.groupId ?? '';
     this.error.set('');
+    // Prima i saldi salvati sul dispositivo (all'apertura e al cambio di gruppo), poi la rete li aggiorna.
+    if (this.shownFor !== groupId) void this.showSaved(request, groupId, false);
     try {
       const [b, s] = await Promise.all([unwrap(this.api.client.GET('/api/balances')), unwrap(this.api.client.GET('/api/settlements'))]);
       if (request !== this.request) return;
       this.balances.set(b.balances);
       this.settlements.set(s);
       this.loaded.set(true);
+      this.shownFor = groupId;
     } catch (e) {
-      if (request === this.request) this.error.set(e instanceof Error ? e.message : 'Errore.');
+      if (request !== this.request) return;
+      // Senza rete: saldi e rimborsi calcolati dal server all'ultima sincronizzazione.
+      if (isNetworkError(e) && (await this.showSaved(request, groupId, true))) return;
+      if (request !== this.request) return;
+      if (this.shownFor !== groupId) {
+        this.balances.set([]);
+        this.settlements.set([]);
+        this.loaded.set(false);
+      }
+      this.error.set(e instanceof Error ? e.message : 'Errore.');
     }
+  }
+
+  private async showSaved(request: number, groupId: string, fallback: boolean): Promise<boolean> {
+    const saved = await this.store.group(groupId);
+    if (!saved || request !== this.request) return false;
+    if (!fallback && this.shownFor === groupId) return false;
+    this.balances.set(saved.balances);
+    this.settlements.set(saved.settlements);
+    this.loaded.set(true);
+    this.shownFor = groupId;
+    return true;
   }
 
   protected name(id: string, fallback: string): string {

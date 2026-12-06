@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
 import { GroupApi, unwrap } from '../core/api';
+import { Connectivity } from '../core/connectivity';
 import { GroupSession } from '../core/session';
-import { Toasts, inputValue } from '../core/ui';
+import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 
@@ -46,10 +47,13 @@ import { Icon } from '../shared/icon';
           <span class="field__label">Non ci sei? Aggiungi il tuo nome</span>
           <input class="input" maxlength="100" autocomplete="given-name" [value]="newName()" (input)="newName.set(value($event))" />
         </label>
-        <button type="submit" class="btn btn--primary" [disabled]="!newName().trim() || busy()">
+        <button type="submit" class="btn btn--primary" [disabled]="!newName().trim() || busy() || offline()">
           <app-icon name="plus" /> Aggiungi
         </button>
       </form>
+      @if (offline()) {
+        <p class="muted small" role="note">{{ offlineHint }}</p>
+      }
     }
 
     <button type="button" class="btn btn--ghost btn--block" [attr.aria-pressed]="session.group()?.whoChosen && !session.memberId()" (click)="choose(null)">
@@ -65,6 +69,8 @@ export class WhoPage {
   protected readonly newName = signal('');
   protected readonly busy = signal(false);
   protected readonly value = inputValue;
+  protected readonly offline = inject(Connectivity).offline;
+  protected readonly offlineHint = OFFLINE_HINT;
 
   protected choose(memberId: string | null): void {
     this.session.chooseMember(memberId);

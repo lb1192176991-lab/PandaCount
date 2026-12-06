@@ -3,9 +3,10 @@ import { Router, RouterLink } from '@angular/router';
 import { type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
 import { plural, today } from '../core/format';
 import { centsToInput, formatCents, parseAmount, parseCents } from '../core/money';
+import { Connectivity } from '../core/connectivity';
 import { GroupSession } from '../core/session';
 import { type SplitMode, previewSplit, serverOrder } from '../core/split';
-import { Toasts, inputChecked, inputValue } from '../core/ui';
+import { OFFLINE_HINT, Toasts, inputChecked, inputValue } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 
@@ -200,9 +201,12 @@ const MAX_WEIGHT = 1_000_000;
               <span class="remainder__sub">{{ remainder().sub }}</span>
             }
           </div>
-          <button type="submit" class="btn btn--primary btn--large" [disabled]="saving()">
+          <button type="submit" class="btn btn--primary btn--large" [disabled]="saving() || offline()">
             {{ saving() ? 'Salvataggio…' : id() ? 'Salva modifiche' : 'Aggiungi' }}
           </button>
+          @if (offline()) {
+            <p class="muted small" role="note">{{ offlineHint }} Quello che hai scritto resta qui.</p>
+          }
         </div>
       </form>
     } @else {
@@ -248,6 +252,8 @@ export class EntryFormPage {
 
   protected readonly ready = signal(false);
   protected readonly loadError = signal('');
+  protected readonly offline = inject(Connectivity).offline;
+  protected readonly offlineHint = OFFLINE_HINT;
   protected readonly serverError = signal('');
   protected readonly saving = signal(false);
   protected readonly touched = signal(false);

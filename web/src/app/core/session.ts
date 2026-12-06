@@ -1,8 +1,13 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, ApiStatus, GroupApi, type Me, type Member, unwrap } from './api';
+import { ApiError, ApiStatus, GroupApi, type Me, type Member, isNetworkError, unwrap } from './api';
+import { Connectivity } from './connectivity';
 import { DeviceGroups } from './device-groups';
+import { OfflineStore } from './offline-store';
 import { Toasts } from './ui';
+
+/** Attesa massima della rete all'apertura quando sul dispositivo ci sono già i dati salvati. */
+const SAVED_FIRST_AFTER_MS = 800;
 
 /** Gruppo attivo: dati di /api/me, membri, stato di sola lettura. */
 @Injectable({ providedIn: 'root' })
@@ -12,6 +17,8 @@ export class GroupSession {
   private readonly status = inject(ApiStatus);
   private readonly router = inject(Router);
   private readonly toasts = inject(Toasts);
+  private readonly connectivity = inject(Connectivity);
+  private readonly store = inject(OfflineStore);
 
   readonly group = this.devices.active;
   readonly me = signal<Me | null>(null);
@@ -22,6 +29,10 @@ export class GroupSession {
   readonly currency = computed(() => this.me()?.group.currency ?? 'EUR');
   readonly groupName = computed(() => this.me()?.group.name ?? this.group()?.name ?? '');
   readonly readOnly = computed(() => this.me()?.group.isArchived ?? this.group()?.isArchived ?? false);
+  /** Senza rete: si vedono i dati salvati sul dispositivo e non si possono fare modifiche. */
+  readonly offline = this.connectivity.offline;
+  /** Le modifiche sono possibili: gruppo non archiviato e rete presente. */
+  readonly canEdit = computed(() => !this.readOnly() && !this.offline());
   /** Stato del caricamento di /api/me e dei membri del gruppo attivo. */
   readonly loadState = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
   readonly loadError = signal('');
@@ -46,18 +57,64 @@ export class GroupSession {
         const g = this.devices.groups().find((x) => x.token === token);
         if (g) {
           this.devices.update(g.groupId, { invalid: true });
+          // Link revocato: i dati salvati per l'uso offline non devono restare sul dispositivo.
+          void this.store.clear(g.groupId);
           if (this.devices.active()?.groupId === g.groupId) void this.router.navigateByUrl('/link-non-valido');
         }
         this.status.rejectedToken.set(null);
       });
     });
+
+    // Rete tornata (o richiesta di riprovare): si ricarica il gruppo e, se il server risponde, le pagine.
+    effect(() => {
+      if (!this.connectivity.retry()) return;
+      untracked(() => {
+        const g = this.group();
+        if (!g || g.invalid) return;
+        this.refresh().then(
+          () => {
+            if (!this.connectivity.offline()) this.changed();
+          },
+          () => undefined,
+        );
+      });
+    });
+
+    // Rete di sicurezza: via i dati offline di gruppi tolti dal dispositivo o con il link revocato.
+    void this.store.prune(this.devices.groups().filter((g) => !g.invalid).map((g) => g.groupId));
   }
 
-  /** Carica /api/me e i membri del gruppo attivo (una volta per gruppo, poi su richiesta). */
-  ensureLoaded(): Promise<void> {
-    const id = this.group()?.groupId ?? null;
-    if (id && this.loadedFor === id && this.me()) return Promise.resolve();
+  /**
+   * Carica /api/me e i membri del gruppo attivo (una volta per gruppo, poi su richiesta). Se sul dispositivo
+   * ci sono i dati dell'ultima sincronizzazione si parte subito da quelli e la rete aggiorna dopo.
+   */
+  async ensureLoaded(): Promise<void> {
+    const g = this.group();
+    if (g && this.loadedFor === g.groupId && this.me()) return;
+    if (g && !g.invalid && (await this.showSaved(g.groupId))) {
+      // Con una rete veloce si aspetta la risposta: niente dati vecchi per un attimo e, se il link è stato
+      // revocato, le pagine non partono nemmeno (una sola richiesta rifiutata). Oltre l'attesa, o senza
+      // rete, si va avanti con i dati salvati e l'aggiornamento arriva dopo.
+      const refreshed = this.refresh().catch(() => undefined);
+      await Promise.race([refreshed, new Promise((resolve) => setTimeout(resolve, SAVED_FIRST_AFTER_MS))]);
+      return;
+    }
     return this.refresh();
+  }
+
+  /** Mostra i dati salvati del gruppo, se non c'è già qualcosa di più recente. true se il gruppo ha dei dati. */
+  private async showSaved(groupId: string): Promise<boolean> {
+    if (this.loadedFor === groupId && this.me()) return true;
+    const saved = await this.store.group(groupId);
+    if (this.group()?.groupId !== groupId) return false;
+    if (this.loadedFor === groupId && this.me()) return true;
+    if (!saved) return false;
+    this.me.set(saved.me);
+    this.members.set(saved.members);
+    this.loadedFor = groupId;
+    this.loadState.set('loaded');
+    this.loadError.set('');
+    return true;
   }
 
   refresh(): Promise<void> {
@@ -93,18 +150,27 @@ export class GroupSession {
     if (this.loadedFor !== g.groupId) {
       this.me.set(null);
       this.members.set([]);
+      await this.showSaved(g.groupId);
+      if (this.group()?.groupId !== g.groupId) return;
     }
     let me: Me;
+    let members: Member[];
     try {
-      me = await unwrap(this.api.client.GET('/api/me'));
-    } catch (e) {
-      // Il membro salvato non esiste più nel gruppo: si torna a "Chi sei?".
-      if (e instanceof ApiError && e.status === 400 && g.memberId) {
-        this.devices.update(g.groupId, { memberId: null, whoChosen: false });
+      try {
         me = await unwrap(this.api.client.GET('/api/me'));
-      } else throw e;
+      } catch (e) {
+        // Il membro salvato non esiste più nel gruppo: si torna a "Chi sei?".
+        if (e instanceof ApiError && e.status === 400 && g.memberId) {
+          this.devices.update(g.groupId, { memberId: null, whoChosen: false });
+          me = await unwrap(this.api.client.GET('/api/me'));
+        } else throw e;
+      }
+      members = await unwrap(this.api.client.GET('/api/members', { params: { query: { includeArchived: true } } }));
+    } catch (e) {
+      // Senza rete restano i dati salvati sul dispositivo (se ci sono): non è un errore da mostrare.
+      if (isNetworkError(e) && this.loadedFor === g.groupId && this.me() && this.group()?.groupId === g.groupId) return;
+      throw e;
     }
-    const members = await unwrap(this.api.client.GET('/api/members', { params: { query: { includeArchived: true } } }));
     if (this.group()?.groupId !== g.groupId) return; // nel frattempo è stato scelto un altro gruppo
     this.me.set(me);
     this.members.set(members);
