@@ -138,13 +138,15 @@ public static class ProxySetup
 public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 {
     /// <summary>
-    /// CSP stretta, senza 'unsafe-inline' né 'unsafe-eval'. Il frontend Angular dovrà usare
-    /// autoCsp/nonce e Trusted Types per rispettarla.
+    /// CSP stretta, senza 'unsafe-inline' né 'unsafe-eval'. Il frontend Angular la rispetta così: script e
+    /// stili solo da file (nessuno stile nei componenti, niente critical CSS inline), nessun &lt;base&gt;
+    /// (base-uri 'none'), Trusted Types con le sole policy di Angular: "angular" (sanitizzazione interna)
+    /// e "angular#bundler" (caricamento dei chunk lazy). Qualsiasi altra policy viene rifiutata.
     /// </summary>
     public const string ContentSecurityPolicy =
         "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; " +
         "connect-src 'self'; manifest-src 'self'; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; " +
-        "form-action 'self'; require-trusted-types-for 'script'";
+        "form-action 'self'; require-trusted-types-for 'script'; trusted-types angular angular#bundler";
 
     public const string PermissionsPolicy =
         "accelerometer=(), autoplay=(), camera=(), display-capture=(), encrypted-media=(), fullscreen=(), " +

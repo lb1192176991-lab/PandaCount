@@ -247,6 +247,9 @@ public class AccessTests
             Assert.Contains("default-src 'none'", csp);
             Assert.Contains("frame-ancestors 'none'", csp);
             Assert.Contains("require-trusted-types-for 'script'", csp);
+            // Solo le policy Trusted Types di Angular (niente 'angular#unsafe-bypass', niente policy arbitrarie).
+            Assert.Contains("trusted-types angular angular#bundler", csp);
+            Assert.DoesNotContain("unsafe-bypass", csp);
             Assert.DoesNotContain("unsafe-inline", csp);
             Assert.DoesNotContain("unsafe-eval", csp);
             Assert.Equal("no-referrer", H("Referrer-Policy"));
