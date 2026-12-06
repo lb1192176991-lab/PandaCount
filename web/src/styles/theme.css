@@ -71,7 +71,9 @@
   --color-surface-2: light-dark(#eef0ea, #232824);
   --color-surface-3: light-dark(#e3e6de, #2d332e);
   --color-border: light-dark(#dfe2d9, #313732);
-  --color-border-strong: light-dark(#b9bfb2, #4a524b);
+  /* Bordo dei controlli (campi, chip, pulsanti ghost): almeno 3:1 (WCAG 1.4.11) su superficie e sfondo.
+     Chiaro: 3,43:1 su surface, 3,13:1 su bg. Scuro: 3,34:1 su surface, 3,70:1 su bg. */
+  --color-border-strong: light-dark(#868d7f, #68716a);
   --color-text: light-dark(#191c19, #eef1ec);
   --color-text-muted: light-dark(#5b625a, #a5ada4);
   --color-text-inverse: light-dark(#ffffff, #101311);
