@@ -105,3 +105,47 @@ niente account, niente cookie.
   modificare i movimenti di chiunque. «Verificato» dice chi ha fatto una modifica, non la impedisce.
 - Non è un'autenticazione forte: non c'è verifica dell'utente (PIN, impronta) e la chiave non è legata
   all'hardware. Per un gruppo di amici è il compromesso scelto al posto delle passkey.
+
+## Backup e ripristino di un gruppo
+
+Solo dall'amministrazione (`Admin__Token`): `GET /api/admin/groups/{id}/backup` e `POST /api/admin/groups/restore`.
+
+**Cosa contiene il file di backup**
+
+- Gruppo (id, nome, valuta, date), membri, movimenti (anche eliminati) con quote e importi, tutto lo storico con
+  gli snapshot prima/dopo: cioè **tutti i dati del gruppo, nomi compresi**. Va trattato come un dump del
+  database: chi lo legge sa tutto del gruppo. Non va committato né lasciato in cartelle condivise.
+- Per i nomi protetti: solo l'hash SHA-256 (base64) delle chiavi dei dispositivi, con l'etichetta e le date.
+  Le chiavi sono 256 bit casuali: dall'hash non si risale alla chiave.
+- **Mai** il token del gruppo né il suo hash, mai le chiavi dei link personali, mai il token di amministrazione.
+  Il file da solo non dà accesso a nessuna istanza: per usarlo serve `Admin__Token`.
+
+**Cosa garantisce il ripristino**
+
+- Il gruppo ripristinato ha sempre un token nuovo, generato dal server e mostrato una volta: un hash di token
+  scritto nel file viene ignorato, quindi chi prepara un file non può scegliersi il link.
+- Il file è trattato come input non fidato, anche se arriva con il token di amministrazione: 25 MB al massimo
+  (anche senza `Content-Length`), limiti sul numero di membri, movimenti, eventi, chiavi e quote, annidamento
+  del JSON limitato, e ogni campo validato con le regole dell'API (lunghezze, caratteri di controllo, importi,
+  somma delle quote uguale al totale, coerenza della valuta estera). Tutto o niente, in una transazione.
+- Nessuna riga può finire in un altro gruppo: l'id del gruppo di ogni riga è quello del gruppo creato dal
+  ripristino (un `groupId` nel file non conta), pagante, quote e chiavi devono citare membri presenti nel file, e
+  il ripristino non sovrascrive mai nulla (solo `INSERT`). Con gli id del file, il ripristino è rifiutato (`409`)
+  se un qualsiasi id esiste già nell'istanza, compresi gli id di membri e movimenti che lo storico cita in
+  `entityId` e `actorMemberId`; con `newIds=true` ogni id viene rigenerato dal server, anche dentro gli snapshot
+  dello storico.
+- Lo storico resta append-only: il ripristino inserisce gli eventi (con le date originali) e non usa la deroga
+  del trigger riservata alla cancellazione di un gruppo.
+
+**Cosa non garantisce**
+
+- Lo storico ripristinato è quello scritto nel file: chi ha il token di amministrazione e modifica il file a mano
+  può ripristinare uno storico diverso da quello vero (date, attori, «verificato»). L'evento finale dello storico
+  dice che il gruppo arriva da un backup; l'amministrazione è comunque già fidata (può anche eliminare un gruppo).
+- Le chiavi dei nomi protetti ripristinate sono quelle del file: valgono per i dispositivi che avevano già la
+  chiave. Un file modificato potrebbe contenere l'hash di una chiave nota a chi l'ha scritto: riguarda solo il
+  gruppo che quel file crea. In caso di dubbio si ripristina «come copia» (le chiavi si scartano) o si azzerano
+  le protezioni da `/admin`.
+- Con gli id del file, gli snapshot `before`/`after` dello storico sono conservati così come sono (ne viene
+  controllata solo la forma): sono dati storici, non riferimenti. Chi in futuro riapplica uno snapshot deve
+  verificare che i membri citati appartengano al gruppo, come fa ogni altra scrittura.

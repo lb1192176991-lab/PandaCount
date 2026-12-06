@@ -9,6 +9,7 @@ import { Logo } from '../shared/logo';
 import { plural } from '../core/format';
 import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
+import { AdminBackup } from './admin-backup';
 
 /**
  * Amministrazione dell'istanza. Il token admin vive SOLO in questo componente (memoria della scheda):
@@ -17,7 +18,7 @@ import { ThemePicker } from '../shared/theme-picker';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker],
+  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker, AdminBackup],
   template: `
     <main class="admin">
       <header class="admin__head">
@@ -165,6 +166,7 @@ import { ThemePicker } from '../shared/theme-picker';
             <li class="card muted">Nessun gruppo. Creane uno qui sopra.</li>
           }
         </ul>
+        <app-admin-backup [token]="token()" [groups]="groups()" (restored)="reload()" />
       }
       <div class="center-page__footer">
         <app-theme-picker />
@@ -270,7 +272,7 @@ export class AdminPage {
     }
   }
 
-  private async reload(): Promise<void> {
+  protected async reload(): Promise<void> {
     const list = await this.act(() => unwrap(this.client.GET('/api/admin/groups')));
     if (list) this.groups.set(list);
   }

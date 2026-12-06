@@ -371,3 +371,53 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 - I membri mancanti vengono creati per nome. Emoji e caratteri non ASCII restano come sono.
 - **Non committare i file esportati da Tricount**: contengono dati personali (il `.gitignore`
   esclude `tricount*.json` e `*_expenses.json`).
+
+## Backup e ripristino
+
+Dalla pagina `/admin` (sezione «Backup e ripristino») oppure con l'API, con il token di amministrazione:
+
+```bash
+ADMIN=...   # Admin__Token
+# backup completo di un gruppo in un file JSON
+curl -s -H "Authorization: Bearer $ADMIN" -o backup.json \
+  "http://localhost:8080/api/admin/groups/<id del gruppo>/backup"
+# ripristino: crea un gruppo NUOVO e risponde con il suo link nuovo (si vede solo qui)
+curl -s -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
+  --data-binary @backup.json "http://localhost:8080/api/admin/groups/restore"
+# lo stesso gruppo esiste già in questa istanza? se ne fa una copia con id nuovi
+curl -s -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
+  --data-binary @backup.json "http://localhost:8080/api/admin/groups/restore?newIds=true"
+```
+
+**Cosa contiene il file** (`"format": "pandacount-backup"`, `"formatVersion": 1`): il gruppo (id, nome, valuta,
+data di creazione, archiviazione), i membri (anche archiviati), i movimenti (anche quelli eliminati, con quote,
+versione, valuta originale, importi originali e cambio), tutto lo storico (con `revertsEventId` e `batchId`) e,
+per i nomi protetti, l'hash SHA-256 delle chiavi dei dispositivi.
+
+**Cosa non contiene**: il link del gruppo (né il token né il suo hash), le chiavi in chiaro dei nomi protetti
+(esistono solo sui dispositivi) e i link personali non ancora usati. Contiene però tutti i dati del gruppo, nomi
+compresi: va custodito come un dump del database e non va committato.
+
+**Come funziona il ripristino**
+
+- Crea sempre un gruppo nuovo, con un **link nuovo** mostrato una volta sola come alla creazione: il link vecchio
+  non torna a funzionare. Nulla viene mai sovrascritto o unito a un gruppo esistente.
+- Se nell'istanza quel gruppo non c'è (istanza nuova, oppure gruppo eliminato) il ripristino mantiene tutti gli id:
+  i saldi, i movimenti e lo storico sono identici, e i **nomi protetti continuano a funzionare** con le chiavi che i
+  dispositivi hanno già (basta dare ai membri il link nuovo).
+- Se il gruppo esiste già la risposta è `409`. Con «Ripristina come copia» (`newIds=true`) tutti gli id vengono
+  rigenerati e i riferimenti rimappati (pagante, quote, storico e i suoi snapshot); il nome prende il suffisso
+  «(copia)» e le chiavi dei nomi protetti si scartano: nella copia i nomi tornano liberi.
+- Lo storico viene reinserito con le date e l'ordine originali (gli id degli eventi sono nuovi) e si chiude con
+  un evento dell'amministrazione «gruppo ripristinato da un backup». Resta append-only: il ripristino fa solo `INSERT`.
+- Tutto o niente, in una sola transazione. Il file viene controllato campo per campo con le stesse regole
+  dell'API (testi, importi, somma delle quote, valuta estera, riferimenti tra membri, movimenti e storico): con un
+  solo errore non si ripristina nulla e la risposta (`400`) elenca i problemi.
+- Limiti: file di 25 MB al massimo, 5.000 membri, 100.000 movimenti, 500.000 eventi dello storico. Un gruppo più
+  grande di così si salva e si ripristina con gli strumenti di Postgres (`pg_dump`).
+- Un backup scritto con una versione del formato diversa (`formatVersion`) viene rifiutato con un messaggio chiaro.
+
+Il backup di un gruppo non sostituisce il backup del database (`pg_dump`): serve a spostare un gruppo su un'altra
+istanza, a tenerne una copia prima di un'operazione rischiosa o a recuperarlo dopo averlo eliminato per errore.
+I test end-to-end della funzione sono in `web/e2e/backup.e2e.ts`. Dettagli dell'API in
+[`docs/api.md`](docs/api.md#backup-e-ripristino-amministrazione-admin__token), cosa protegge e cosa no in [`SECURITY.md`](SECURITY.md).

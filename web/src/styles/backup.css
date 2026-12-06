@@ -1,0 +1,23 @@
+/* Backup e ripristino in /admin. Solo variabili del tema. */
+app-admin-backup {
+  display: block;
+  margin-block-start: var(--space-4);
+}
+
+.admin-backup__file {
+  padding-block: var(--space-2);
+  cursor: pointer;
+}
+
+.admin-backup__error {
+  display: block;
+}
+
+.admin-backup__error .errors {
+  margin-block-start: var(--space-2);
+}
+
+.admin-backup__result {
+  border-block-start: 1px solid var(--color-border);
+  padding-block-start: var(--space-4);
+}
