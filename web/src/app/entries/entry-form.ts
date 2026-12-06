@@ -29,6 +29,18 @@ const MAX_WEIGHT = 1_000_000;
       <p class="card" role="alert">Il gruppo è archiviato: non si possono aggiungere o modificare movimenti.</p>
     } @else if (loadError()) {
       <p class="card" role="alert">{{ loadError() }}</p>
+    } @else if (!ready() && session.loadState() === 'error') {
+      <div class="card stack" role="alert">
+        <p>{{ session.loadError() }}</p>
+        <button type="button" class="btn btn--ghost" (click)="retry()">Riprova</button>
+      </div>
+    } @else if (!ready() && session.loadState() === 'loaded' && !session.activeMembers().length) {
+      <div class="empty">
+        <app-icon name="group" />
+        <p>Il gruppo non ha ancora membri.</p>
+        <p class="muted">Aggiungi prima un membro, poi potrai inserire i movimenti.</p>
+        <a class="btn btn--primary" routerLink="/membri">Aggiungi un membro</a>
+      </div>
     } @else if (ready()) {
       <form class="form" novalidate (submit)="save($event)">
         <div class="segmented segmented--full" role="radiogroup" aria-label="Tipo di movimento">
@@ -160,7 +172,7 @@ const MAX_WEIGHT = 1_000_000;
                             inputmode="numeric"
                             [attr.aria-label]="'Numero di quote di ' + m.name"
                             [value]="p.weight"
-                            (change)="setWeight(m.id, toInt(value($event)))"
+                            (change)="weightInput(m.id, $event)"
                           />
                           <button type="button" class="stepper__btn" aria-label="Una quota in più" (click)="setWeight(m.id, p.weight + 1)">+</button>
                         </span>
@@ -299,9 +311,13 @@ export class EntryFormPage {
     effect(() => {
       const id = this.id();
       const members = this.session.members();
-      if (!members.length || untracked(() => this.ready())) return;
+      if (this.session.loadState() !== 'loaded' || !members.length || untracked(() => this.ready())) return;
       untracked(() => void this.init(id));
     });
+  }
+
+  protected retry(): void {
+    this.session.refresh().catch(() => undefined);
   }
 
   private async init(id: string | undefined): Promise<void> {
@@ -390,6 +406,17 @@ export class EntryFormPage {
 
   protected toInt(v: string): number {
     return /^\d+$/.test(v.trim()) ? Number(v.trim()) : 1;
+  }
+
+  /**
+   * Quote scritte a mano: si normalizzano (minimo 1) e il campo mostra il valore usato davvero. Serve
+   * riscriverlo: se il valore normalizzato è uguale al precedente (es. 1 → "0" → 1) il binding [value] non
+   * cambia e il campo resterebbe "0".
+   */
+  protected weightInput(memberId: string, e: Event): void {
+    const input = e.target as HTMLInputElement;
+    this.setWeight(memberId, this.toInt(input.value));
+    input.value = String(this.state()[memberId]?.weight ?? 1);
   }
 
   /** Corpo della richiesta, o il primo errore da mostrare. */

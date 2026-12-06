@@ -2,6 +2,7 @@ import { Injectable, computed, effect, inject, signal, untracked } from '@angula
 import { Router } from '@angular/router';
 import { ApiError, ApiStatus, GroupApi, type Me, type Member, unwrap } from './api';
 import { DeviceGroups } from './device-groups';
+import { Toasts } from './ui';
 
 /** Gruppo attivo: dati di /api/me, membri, stato di sola lettura. */
 @Injectable({ providedIn: 'root' })
@@ -10,6 +11,7 @@ export class GroupSession {
   private readonly api = inject(GroupApi);
   private readonly status = inject(ApiStatus);
   private readonly router = inject(Router);
+  private readonly toasts = inject(Toasts);
 
   readonly group = this.devices.active;
   readonly me = signal<Me | null>(null);
@@ -20,6 +22,9 @@ export class GroupSession {
   readonly currency = computed(() => this.me()?.group.currency ?? 'EUR');
   readonly groupName = computed(() => this.me()?.group.name ?? this.group()?.name ?? '');
   readonly readOnly = computed(() => this.me()?.group.isArchived ?? this.group()?.isArchived ?? false);
+  /** Stato del caricamento di /api/me e dei membri del gruppo attivo. */
+  readonly loadState = signal<'idle' | 'loading' | 'loaded' | 'error'>('idle');
+  readonly loadError = signal('');
   /** Incrementato dopo ogni modifica: le pagine lo leggono per ricaricare i dati. */
   readonly version = signal(0);
 
@@ -59,11 +64,27 @@ export class GroupSession {
     const id = this.group()?.groupId ?? null;
     if (this.loading && this.loadingFor === id) return this.loading;
     this.loadingFor = id;
-    const p: Promise<void> = this.load().finally(() => {
-      if (this.loading === p) this.loading = null;
+    if (this.loadState() !== 'loaded' || this.loadedFor !== id) this.loadState.set('loading');
+    const p: Promise<void> = this.load().then(
+      () => {
+        if (this.loadedFor === id && this.group()?.groupId === id) {
+          this.loadState.set('loaded');
+          this.loadError.set('');
+        }
+      },
+      (e: unknown) => {
+        if (this.group()?.groupId === id) {
+          this.loadError.set(e instanceof Error ? e.message : 'Errore sconosciuto.');
+          this.loadState.set('error');
+        }
+        throw e;
+      },
+    );
+    const done: Promise<void> = p.finally(() => {
+      if (this.loading === done) this.loading = null;
     });
-    this.loading = p;
-    return p;
+    this.loading = done;
+    return done;
   }
 
   private async load(): Promise<void> {
@@ -101,7 +122,8 @@ export class GroupSession {
     const g = this.group();
     if (!g) return;
     this.devices.update(g.groupId, { memberId, whoChosen: true });
-    void this.refresh();
+    // Un errore (rete) resta in loadState/loadError e le pagine lo mostrano con "Riprova"; qui solo un avviso.
+    this.refresh().catch((e: unknown) => this.toasts.error(e));
   }
 
   /** Dopo una modifica: le pagine aperte ricaricano. */
@@ -114,6 +136,7 @@ export class GroupSession {
     this.loadedFor = null;
     this.me.set(null);
     this.members.set([]);
+    this.loadState.set('idle');
     this.changed();
     this.refresh().catch(() => undefined);
   }
