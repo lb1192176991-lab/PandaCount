@@ -1,0 +1,42 @@
+# Ambiente di sviluppo: Postgres + l'immagine dell'app costruita in locale.
+#   docker compose up --build
+# L'app è su http://localhost:8080. Il token di amministrazione qui sotto vale SOLO in locale.
+services:
+  db:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    environment:
+      POSTGRES_DB: pandacount
+      POSTGRES_USER: pandacount
+      POSTGRES_PASSWORD: pandacount
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - pandacount-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pandacount -d pandacount"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  app:
+    build: .
+    image: ghcr.io/mcauzzi/pandacount:dev
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      ConnectionStrings__PandaCount: "Host=db;Database=pandacount;Username=pandacount;Password=pandacount"
+      Admin__Token: "sviluppo-locale-token-admin-0123456789"
+      TZ: Europe/Rome
+      Serilog__MinimumLevel__Default: Information
+    ports:
+      - "127.0.0.1:8080:8080"
+    # Stesse restrizioni previste in produzione.
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    tmpfs:
+      - /tmp:size=16m
+
+volumes:
+  pandacount-db:

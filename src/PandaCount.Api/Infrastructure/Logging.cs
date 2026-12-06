@@ -52,7 +52,7 @@ public static class Logging
         {
             // Logger dell'app (non quello statico globale), così anche più istanze nello stesso processo (test) restano separate.
             o.Logger = app.ApplicationServices.GetService<Serilog.ILogger>();
-            o.MessageTemplate = "HTTP {RequestMethod} {RequestPath} risposto {StatusCode} in {Elapsed:0.0} ms";
+            o.MessageTemplate = "HTTP {RequestMethod:l} {RequestPath:l} risposto {StatusCode} in {Elapsed:0.0} ms";
             o.GetLevel = (http, _, ex) =>
                 http.Request.Path.StartsWithSegments("/healthz") ? LogEventLevel.Verbose // fuori dal log: lo chiama Prometheus di continuo
                 : ex is not null || http.Response.StatusCode >= 500 ? LogEventLevel.Error

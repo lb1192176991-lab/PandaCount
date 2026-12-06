@@ -163,7 +163,8 @@ public class EntryTests
         Assert.Equal(HttpStatusCode.OK, (await asAnna.PostAsync($"/api/entries/{e.Id}/restore", null)).StatusCode);
 
         var history = await g.Client().GetFromJsonAsync<List<AuditEventDto>>($"/api/entries/{e.Id}/history");
-        Assert.Equal([AuditAction.Created, AuditAction.Updated, AuditAction.Deleted, AuditAction.Restored], history!.Select(h => h.Action));
+        Assert.NotNull(history);
+        Assert.Equal([AuditAction.Created, AuditAction.Updated, AuditAction.Deleted, AuditAction.Restored], history.Select(h => h.Action));
         Assert.Equal("Anna", history[0].Actor);
         Assert.Equal(anna.Id, history[0].ActorMemberId);
         Assert.Equal(RequestActorAnonymous, history[2].Actor);

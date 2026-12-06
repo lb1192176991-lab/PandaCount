@@ -1,0 +1,15 @@
+**/bin/
+**/obj/
+**/TestResults/
+**/node_modules/
+.git/
+.github/
+.vs/
+.vscode/
+.idea/
+tests/
+docs/
+*.md
+**/tricount*.json
+**/*_expenses.json
+compose.yml
