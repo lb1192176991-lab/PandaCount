@@ -1,6 +1,9 @@
-using System.Collections.Concurrent;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using PandaCount.Api.Data;
 using PandaCount.Shared;
 
@@ -10,6 +13,7 @@ namespace PandaCount.Api.Infrastructure;
 public sealed class RequestActor
 {
     public const string Anonymous = "anonimo";
+    public const string Admin = "admin";
 
     public string Name { get; set; } = Anonymous;
     public Guid? MemberId { get; set; }
@@ -17,74 +21,68 @@ public sealed class RequestActor
 
 public sealed class AccessOptions
 {
-    /// <summary>Tentativi falliti ammessi per IP in un minuto prima di rispondere 429.</summary>
-    public int MaxFailedAttemptsPerMinute { get; set; } = 10;
+    /// <summary>Tentativi con token sbagliato (gruppo o admin) ammessi per IP ogni minuto; poi 429.</summary>
+    public int FailedAttemptsPerMinute { get; set; } = 10;
 
-    /// <summary>Tetto globale ai tentativi falliti al minuto (tutti gli IP insieme).</summary>
-    public int MaxFailedAttemptsPerMinuteGlobal { get; set; } = 200;
-}
+    /// <summary>Richieste al minuto per singolo token (limite generale).</summary>
+    public int RequestsPerMinutePerToken { get; set; } = 600;
 
-/// <summary>Limita i tentativi con token sbagliato, per IP e in totale, su finestre di un minuto.</summary>
-public sealed class FailedAccessLimiter(TimeProvider time)
-{
-    private const string GlobalKey = "*";
-    private readonly ConcurrentDictionary<string, Window> _windows = new();
-
-    private sealed class Window
-    {
-        public long Minute;
-        public int Count;
-    }
-
-    public bool IsBlocked(string ip, AccessOptions options) =>
-        Count(ip) >= options.MaxFailedAttemptsPerMinute || Count(GlobalKey) >= options.MaxFailedAttemptsPerMinuteGlobal;
-
-    public void RegisterFailure(string ip)
-    {
-        Increment(ip);
-        Increment(GlobalKey);
-        if (_windows.Count > 10_000) Cleanup();
-    }
-
-    private long CurrentMinute => time.GetUtcNow().ToUnixTimeSeconds() / 60;
-
-    private int Count(string key) =>
-        _windows.TryGetValue(key, out var w) && Volatile.Read(ref w.Minute) == CurrentMinute ? Volatile.Read(ref w.Count) : 0;
-
-    private void Increment(string key)
-    {
-        var w = _windows.GetOrAdd(key, _ => new Window());
-        var minute = CurrentMinute;
-        lock (w)
-        {
-            if (w.Minute != minute)
-            {
-                w.Minute = minute;
-                w.Count = 0;
-            }
-            w.Count++;
-        }
-    }
-
-    private void Cleanup()
-    {
-        var minute = CurrentMinute;
-        foreach (var (key, w) in _windows)
-            if (w.Minute != minute) _windows.TryRemove(key, out _);
-    }
+    /// <summary>Import ed export al minuto per singolo token.</summary>
+    public int ImportExportPerMinute { get; set; } = 20;
 }
 
 /// <summary>
-/// Protegge <c>/api/*</c>: serve <c>Authorization: Bearer &lt;token del gruppo&gt;</c>.
+/// Limite stretto sui tentativi falliti, per IP, con il rate limiter di System.Threading.RateLimiting
+/// (lo stesso usato dal middleware di ASP.NET Core). Si consuma un permesso solo quando il token è sbagliato.
+/// </summary>
+public sealed class FailedAccessLimiter : IDisposable
+{
+    private readonly PartitionedRateLimiter<string> _limiter;
+
+    public FailedAccessLimiter(IOptions<AccessOptions> options)
+    {
+        var permits = Math.Max(1, options.Value.FailedAttemptsPerMinute);
+        _limiter = PartitionedRateLimiter.Create<string, string>(ip =>
+            RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = permits,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0,
+                AutoReplenishment = true,
+            }));
+    }
+
+    /// <summary>Registra un tentativo fallito. Restituisce false (con i secondi di attesa) se il limite è superato.</summary>
+    public bool TryRegisterFailure(string ip, out TimeSpan retryAfter)
+    {
+        using var lease = _limiter.AttemptAcquire(ip);
+        retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var r) ? r : TimeSpan.FromMinutes(1);
+        return lease.IsAcquired;
+    }
+
+    /// <summary>True se l'IP ha già esaurito i tentativi (senza consumarne altri).</summary>
+    public bool IsBlocked(string ip) =>
+        _limiter.GetStatistics(ip) is { CurrentAvailablePermits: <= 0 };
+
+    public void Dispose() => _limiter.Dispose();
+}
+
+/// <summary>
+/// Protegge <c>/api/*</c>:
+/// <list type="bullet">
+/// <item><c>/api/admin/*</c> richiede <c>Authorization: Bearer &lt;Admin__Token&gt;</c>;</item>
+/// <item>il resto richiede il token di un gruppo: il gruppo si ricava dall'hash SHA-256 del token
+///   e da lì in poi ogni query è filtrata su quel gruppo.</item>
+/// </list>
 /// L'header facoltativo <c>X-PandaCount-Member</c> indica il membro scelto in "Chi sei?".
 /// </summary>
 public sealed class AccessTokenMiddleware(RequestDelegate next)
 {
     public async Task InvokeAsync(
         HttpContext http,
-        GroupState group,
         FailedAccessLimiter limiter,
-        Microsoft.Extensions.Options.IOptions<AccessOptions> options,
+        IOptions<AdminOptions> adminOptions,
+        GroupContext group,
         RequestActor actor,
         IProblemDetailsService problems,
         ILogger<AccessTokenMiddleware> logger)
@@ -95,8 +93,11 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
             return;
         }
 
+        // Le risposte dell'API non vanno mai in cache (contengono dati del gruppo).
+        http.Response.Headers.CacheControl = "no-store";
+
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "sconosciuto";
-        if (limiter.IsBlocked(ip, options.Value))
+        if (limiter.IsBlocked(ip))
         {
             logger.LogWarning("Richiesta bloccata da {RemoteIp}: troppi tentativi con token non valido.", ip);
             http.Response.Headers.RetryAfter = "60";
@@ -105,15 +106,39 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
             return;
         }
 
-        var token = ReadBearer(http.Request.Headers.Authorization.ToString());
-        if (!group.IsValid(token))
+        var token = Secrets.ReadBearer(http.Request);
+
+        if (http.Request.Path.StartsWithSegments("/api/admin"))
         {
-            limiter.RegisterFailure(ip);
-            // Il token ricevuto non si registra mai, nemmeno se sbagliato.
-            logger.LogWarning("Accesso negato a {RemoteIp}: token {TokenState}.", ip, token is null ? "mancante" : "non valido");
-            http.Response.Headers.WWWAuthenticate = "Bearer";
-            await WriteProblem(http, problems, StatusCodes.Status401Unauthorized,
-                "Link del gruppo mancante o non valido.");
+            var adminToken = adminOptions.Value.Token;
+            if (string.IsNullOrEmpty(adminToken))
+            {
+                await WriteProblem(http, problems, StatusCodes.Status503ServiceUnavailable,
+                    "Amministrazione non configurata: imposta Admin__Token.");
+                return;
+            }
+            if (!Secrets.FixedTimeEquals(token, adminToken))
+            {
+                await Reject(http, problems, limiter, logger, ip, token, "admin");
+                return;
+            }
+            actor.Name = RequestActor.Admin;
+            await next(http);
+            return;
+        }
+
+        var found = await FindGroupAsync(http, token);
+        if (found is null)
+        {
+            await Reject(http, problems, limiter, logger, ip, token, "gruppo");
+            return;
+        }
+        group.Set(found.Id, found.Name, found.ArchivedAt is not null);
+
+        if (group.IsArchived && !HttpMethods.IsGet(http.Request.Method) && !HttpMethods.IsHead(http.Request.Method))
+        {
+            await WriteProblem(http, problems, StatusCodes.Status409Conflict,
+                "Il gruppo è archiviato: è in sola lettura.");
             return;
         }
 
@@ -121,9 +146,10 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
         if (!string.IsNullOrWhiteSpace(memberHeader))
         {
             var db = http.RequestServices.GetRequiredService<PandaCountDbContext>();
+            // Il filtro globale limita già la ricerca al gruppo del token.
             var member = Guid.TryParse(memberHeader, out var memberId)
                 ? await db.Members.AsNoTracking()
-                    .Where(m => m.Id == memberId && m.GroupId == group.GroupId)
+                    .Where(m => m.Id == memberId)
                     .Select(m => new { m.Id, m.Name })
                     .FirstOrDefaultAsync(http.RequestAborted)
                 : null;
@@ -140,13 +166,41 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
         await next(http);
     }
 
-    private static string? ReadBearer(string header)
+    private sealed record FoundGroup(Guid Id, string Name, DateTimeOffset? ArchivedAt, byte[] Hash);
+
+    private static async Task<FoundGroup?> FindGroupAsync(HttpContext http, string? token)
     {
-        const string prefix = "Bearer ";
-        return header.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ? header[prefix.Length..].Trim() : null;
+        if (!Secrets.LooksLikeGroupToken(token)) return null;
+        var hash = Secrets.Hash(token!);
+        var db = http.RequestServices.GetRequiredService<PandaCountDbContext>();
+        // Ricerca per hash (indice unico), poi confronto a tempo costante dell'hash trovato.
+        var found = await db.Groups.AsNoTracking()
+            .Where(g => g.AccessTokenHash == hash)
+            .Select(g => new FoundGroup(g.Id, g.Name, g.ArchivedAt, g.AccessTokenHash))
+            .FirstOrDefaultAsync(http.RequestAborted);
+        return found is not null && CryptographicOperations.FixedTimeEquals(found.Hash, hash) ? found : null;
     }
 
-    private static async Task WriteProblem(HttpContext http, IProblemDetailsService problems, int status, string title)
+    private static async Task Reject(
+        HttpContext http, IProblemDetailsService problems, FailedAccessLimiter limiter,
+        ILogger logger, string ip, string? token, string kind)
+    {
+        // Il token ricevuto non si registra mai, nemmeno se sbagliato.
+        logger.LogWarning("Accesso {Kind} negato a {RemoteIp}: token {TokenState}.",
+            kind, ip, token is null ? "mancante" : "non valido");
+        if (!limiter.TryRegisterFailure(ip, out var retryAfter))
+        {
+            http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
+            await WriteProblem(http, problems, StatusCodes.Status429TooManyRequests,
+                "Troppi tentativi con un link non valido. Riprova tra un minuto.");
+            return;
+        }
+        http.Response.Headers.WWWAuthenticate = "Bearer";
+        await WriteProblem(http, problems, StatusCodes.Status401Unauthorized,
+            kind == "admin" ? "Token di amministrazione mancante o non valido." : "Link del gruppo mancante o non valido.");
+    }
+
+    internal static async Task WriteProblem(HttpContext http, IProblemDetailsService problems, int status, string title)
     {
         http.Response.StatusCode = status;
         await problems.WriteAsync(new ProblemDetailsContext
@@ -155,4 +209,10 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
             ProblemDetails = new ProblemDetails { Status = status, Title = title },
         });
     }
+}
+
+public sealed class AdminOptions
+{
+    /// <summary>Segreto dell'istanza per /api/admin/* (almeno 32 caratteri). Obbligatorio fuori da Development.</summary>
+    public string? Token { get; set; }
 }

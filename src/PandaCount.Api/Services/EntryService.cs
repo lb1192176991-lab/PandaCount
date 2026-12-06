@@ -21,7 +21,7 @@ public sealed class EntryFilter
     public bool IncludeDeleted { get; set; }
 }
 
-public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupState group, TimeProvider time)
+public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
 {
     public const int MaxPageSize = 500;
 

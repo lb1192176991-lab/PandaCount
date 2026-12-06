@@ -1,5 +1,4 @@
-using System.Net;
-using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using PandaCount.Api.Data;
 using PandaCount.Api.Endpoints;
@@ -9,12 +8,27 @@ using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Configurazione solo da appsettings e variabili d'ambiente; i controlli bloccanti partono subito.
+StartupInitializer.ValidateConfiguration(builder.Configuration, builder.Environment);
+
 // Log: Serilog configurato da appsettings/variabili d'ambiente (Serilog__MinimumLevel__Default, ...).
 builder.Services.AddSerilog((services, lc) => Logging.Configure(lc, builder.Configuration, builder.Environment, services));
 
-var connectionString = builder.Configuration.GetConnectionString("PandaCount")
-    ?? throw new InvalidOperationException("Manca la stringa di connessione ConnectionStrings__PandaCount.");
-builder.Services.AddDbContext<PandaCountDbContext>(o => o.UseNpgsql(connectionString));
+builder.WebHost.ConfigureKestrel(k =>
+{
+    k.AddServerHeader = false;
+    k.Limits.MaxRequestBodySize = 1024 * 1024; // 1 MB; l'import ha un limite dedicato di 5 MB
+});
+builder.Services.Configure<FormOptions>(o =>
+{
+    o.MultipartBodyLengthLimit = ImportService.MaxFileBytes;
+    // Il file dell'import resta in memoria: niente file temporanei (filesystem in sola lettura).
+    o.MemoryBufferThreshold = (int)ImportService.MaxFileBytes + 64 * 1024;
+});
+
+builder.Services.AddDbContext<PandaCountDbContext>(o => o.UseNpgsql(
+    builder.Configuration.GetConnectionString("PandaCount"),
+    npgsql => npgsql.MigrationsHistoryTable(PandaCountDbContext.MigrationsHistoryTable, "public")));
 
 builder.Services.ConfigureHttpJsonOptions(o =>
 {
@@ -25,11 +39,15 @@ builder.Services.ConfigureHttpJsonOptions(o =>
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiProblemExceptionHandler>();
 builder.Services.AddPandaCountOpenApi();
+builder.Services.AddPandaCountRateLimiting();
+builder.Services.AddPandaCountRequestTimeouts();
+builder.Services.AddPandaCountForwardedHeaders(builder.Configuration);
 
 builder.Services.Configure<AccessOptions>(builder.Configuration.GetSection("Access"));
+builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection("Admin"));
 builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<GroupState>();
 builder.Services.AddSingleton<FailedAccessLimiter>();
+builder.Services.AddScoped<GroupContext>();
 builder.Services.AddScoped<RequestActor>();
 builder.Services.AddScoped<AuditWriter>();
 builder.Services.AddScoped<EntryService>();
@@ -39,29 +57,19 @@ builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<ImportService>();
 builder.Services.AddScoped<ExportService>();
 builder.Services.AddScoped<GroupService>();
-
-// Dietro Caddy: si fidano gli X-Forwarded-* solo da loopback e reti private (rete Docker del homelab).
-builder.Services.Configure<ForwardedHeadersOptions>(o =>
-{
-    o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-    o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("10.0.0.0/8"));
-    o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("172.16.0.0/12"));
-    o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("192.168.0.0/16"));
-    o.KnownIPNetworks.Add(System.Net.IPNetwork.Parse("fc00::/7"));
-});
+builder.Services.AddScoped<AdminService>();
 
 var app = builder.Build();
 
-await StartupInitializer.InitializeAsync(app.Services);
+await StartupInitializer.MigrateAsync(app.Services);
 
 app.UseForwardedHeaders();
-// Prima di tutto il resto: il token in /g/<token> non deve arrivare ai log né ad altri middleware.
+// Prima di tutto il resto: un eventuale token nel percorso non deve arrivare ai log.
 app.UseMiddleware<SecretPathMaskingMiddleware>();
 app.UseMiddleware<SecurityHeadersMiddleware>();
 app.UsePandaCountRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();
-app.UseMiddleware<AccessTokenMiddleware>();
 
 app.UseDefaultFiles();
 app.UseStaticFiles(new StaticFileOptions
@@ -73,8 +81,15 @@ app.UseStaticFiles(new StaticFileOptions
     },
 });
 
-app.MapOpenApi();
-app.MapGet("/openapi/{**rest}", () => Results.NotFound()).ExcludeFromDescription();
+app.UseRouting();
+app.UseRateLimiter();
+app.UseRequestTimeouts();
+app.UseMiddleware<AccessTokenMiddleware>();
+
+// OpenAPI solo in sviluppo (o con OpenApi__Enabled=true); la copia di riferimento è docs/openapi.json.
+if (app.Configuration.GetValue<bool?>("OpenApi:Enabled") ?? app.Environment.IsDevelopment())
+    app.MapOpenApi();
+app.Map("/openapi/{**rest}", () => Results.NotFound()).ExcludeFromDescription();
 
 app.MapGet("/healthz", async (PandaCountDbContext db, CancellationToken ct) =>
     {
@@ -91,13 +106,13 @@ app.MapGet("/healthz", async (PandaCountDbContext db, CancellationToken ct) =>
     })
     .WithName("Health")
     .WithTags("Sistema")
-    .WithSummary("200 se il database risponde, 503 altrimenti. Non richiede il token.")
+    .WithSummary("200 se il database risponde, 503 altrimenti. Non richiede token.")
     .Produces<string>(StatusCodes.Status200OK, "text/plain")
     .Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
 
 app.MapPandaCountApi();
 
-// Fallback SPA: tutto ciò che non è /api, /healthz, /openapi o un file serve index.html (anche /g/{token}).
+// Fallback SPA: tutto ciò che non è /api, /healthz, /openapi o un file serve index.html (anche /g).
 app.MapFallbackToFile("index.html", new StaticFileOptions
 {
     OnPrepareResponse = ctx => ctx.Context.Response.Headers.CacheControl = "no-cache",

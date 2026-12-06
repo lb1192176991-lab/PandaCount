@@ -92,11 +92,40 @@ public static class PandaCountHeaders
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
 
-public sealed record GroupDto(Guid Id, string Name, string Currency, bool TokenFromEnvironment);
+public sealed record GroupDto(Guid Id, string Name, string Currency, bool IsArchived);
 
 public sealed record MeDto(GroupDto Group, MemberDto? Member);
 
-public sealed record RotateTokenResponse(string AccessToken, string LinkPath);
+// --- Amministrazione (/api/admin/*, protetta da Admin__Token) ---
+
+/// <summary>Gruppo visto dall'amministrazione, con qualche statistica.</summary>
+public sealed record AdminGroupDto(
+    Guid Id,
+    string Name,
+    string Currency,
+    bool IsArchived,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset TokenRotatedAt,
+    int MemberCount,
+    int EntryCount,
+    DateTimeOffset? LastActivityAt);
+
+/// <summary>Creazione di un gruppo. Valuta ISO 4217 (default EUR).</summary>
+public sealed record CreateGroupRequest(string Name, string? Currency = null);
+
+/// <summary>Modifica di un gruppo: i campi null restano invariati. Un gruppo archiviato è in sola lettura.</summary>
+public sealed record UpdateGroupRequest(string? Name, bool? IsArchived);
+
+/// <summary>Cancellazione definitiva: va ripetuto il nome esatto del gruppo.</summary>
+public sealed record DeleteGroupRequest(string ConfirmName);
+
+/// <summary>
+/// Link d'accesso di un gruppo. Il token in chiaro compare solo in questa risposta
+/// (creazione o rotazione): in database c'è solo il suo hash. Il link è <c>/g#&lt;token&gt;</c>.
+/// </summary>
+public sealed record GroupLinkDto(string AccessToken, string LinkPath);
+
+public sealed record CreatedGroupDto(AdminGroupDto Group, GroupLinkDto Link);
 
 public sealed record MemberDto(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt);
 
@@ -142,7 +171,7 @@ public sealed record SettlementDto(Guid FromMemberId, string FromName, Guid ToMe
 
 public sealed record AuditEventDto(
     long Id,
-    DateTimeOffset OccurredAt,
+    DateTimeOffset CreatedAt,
     string Actor,
     Guid? ActorMemberId,
     AuditAction Action,

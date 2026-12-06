@@ -18,7 +18,7 @@ namespace PandaCount.Api.Services;
 /// </list>
 /// saldo = pagato - dovuto. Poiché la somma delle quote è uguale al totale, la somma dei saldi è sempre zero.
 /// </summary>
-public sealed class BalanceService(PandaCountDbContext db, GroupState group)
+public sealed class BalanceService(PandaCountDbContext db, GroupContext group)
 {
     public async Task<BalancesResponse> GetBalancesAsync(CancellationToken ct)
     {

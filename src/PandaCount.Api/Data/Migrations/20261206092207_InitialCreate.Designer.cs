@@ -12,7 +12,7 @@ using PandaCount.Api.Data;
 namespace PandaCount.Api.Data.Migrations
 {
     [DbContext(typeof(PandaCountDbContext))]
-    [Migration("20261206091532_InitialCreate")]
+    [Migration("20261206092207_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -58,6 +58,10 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("jsonb")
                         .HasColumnName("before");
 
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
                     b.Property<string>("EntityId")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")
@@ -73,18 +77,14 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
 
-                    b.Property<DateTimeOffset>("OccurredAt")
-                        .HasColumnType("timestamp with time zone")
-                        .HasColumnName("occurred_at");
-
                     b.HasKey("Id")
                         .HasName("pk_audit_events");
 
                     b.HasIndex("EntityType", "EntityId")
                         .HasDatabaseName("ix_audit_events_entity_type_entity_id");
 
-                    b.HasIndex("GroupId", "OccurredAt")
-                        .HasDatabaseName("ix_audit_events_group_id_occurred_at");
+                    b.HasIndex("GroupId", "CreatedAt")
+                        .HasDatabaseName("ix_audit_events_group_id_created_at");
 
                     b.ToTable("audit_events", (string)null);
                 });
@@ -191,11 +191,14 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("id");
 
-                    b.Property<string>("AccessToken")
+                    b.Property<byte[]>("AccessTokenHash")
                         .IsRequired()
-                        .HasMaxLength(200)
-                        .HasColumnType("character varying(200)")
-                        .HasColumnName("access_token");
+                        .HasColumnType("bytea")
+                        .HasColumnName("access_token_hash");
+
+                    b.Property<DateTimeOffset?>("ArchivedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("archived_at");
 
                     b.Property<DateTimeOffset>("CreatedAt")
                         .HasColumnType("timestamp with time zone")
@@ -213,12 +216,16 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("character varying(100)")
                         .HasColumnName("name");
 
+                    b.Property<DateTimeOffset>("TokenRotatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("token_rotated_at");
+
                     b.HasKey("Id")
                         .HasName("pk_groups");
 
-                    b.HasIndex("AccessToken")
+                    b.HasIndex("AccessTokenHash")
                         .IsUnique()
-                        .HasDatabaseName("ix_groups_access_token");
+                        .HasDatabaseName("ix_groups_access_token_hash");
 
                     b.ToTable("groups", (string)null);
                 });

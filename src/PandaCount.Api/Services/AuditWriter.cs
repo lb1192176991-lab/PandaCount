@@ -9,16 +9,21 @@ namespace PandaCount.Api.Services;
 /// Aggiunge eventi di audit al DbContext corrente: vengono salvati con lo stesso
 /// SaveChanges (e quindi nella stessa transazione) della modifica che descrivono.
 /// </summary>
-public sealed class AuditWriter(PandaCountDbContext db, RequestActor actor, GroupState group, TimeProvider time)
+public sealed class AuditWriter(PandaCountDbContext db, RequestActor actor, GroupContext group, TimeProvider time)
 {
     public static readonly JsonSerializerOptions SnapshotJson = new(JsonSerializerDefaults.Web);
 
-    public AuditEvent Add(AuditAction action, AuditEntityType entityType, string? entityId, object? before, object? after)
+    /// <summary>Evento nel gruppo della richiesta, con l'attore della richiesta.</summary>
+    public AuditEvent Add(AuditAction action, AuditEntityType entityType, string? entityId, object? before, object? after) =>
+        AddFor(group.GroupId, action, entityType, entityId, before, after);
+
+    /// <summary>Evento in un gruppo indicato esplicitamente (amministrazione).</summary>
+    public AuditEvent AddFor(Guid groupId, AuditAction action, AuditEntityType entityType, string? entityId, object? before, object? after)
     {
         var ev = new AuditEvent
         {
-            GroupId = group.GroupId,
-            OccurredAt = time.GetUtcNow(),
+            GroupId = groupId,
+            CreatedAt = time.GetUtcNow(),
             Actor = actor.Name,
             ActorMemberId = actor.MemberId,
             Action = action,
@@ -33,7 +38,7 @@ public sealed class AuditWriter(PandaCountDbContext db, RequestActor actor, Grou
 
     public static AuditEventDto ToDto(AuditEvent e) => new(
         e.Id,
-        e.OccurredAt,
+        e.CreatedAt,
         e.Actor,
         e.ActorMemberId,
         e.Action,

@@ -1,12 +1,24 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using PandaCount.Api.Infrastructure;
 using PandaCount.Shared;
 
 namespace PandaCount.Api.Data;
 
-public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) : DbContext(options)
+/// <summary>
+/// DbContext di PandaCount. Membri, movimenti, quote e storico hanno un filtro globale sul gruppo
+/// della richiesta (ricavato dal token): senza gruppo non si vede nulla. Solo l'amministrazione
+/// usa IgnoreQueryFilters, in modo esplicito.
+/// </summary>
+public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, GroupContext? groupContext = null)
+    : DbContext(options)
 {
+    public const string MigrationsHistoryTable = "ef_migrations";
+
+    /// <summary>Gruppo della richiesta corrente; Guid.Empty se non c'è (nessuna riga visibile).</summary>
+    private Guid CurrentGroupId => groupContext?.GroupId ?? Guid.Empty;
+
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<Member> Members => Set<Member>();
     public DbSet<Entry> Entries => Set<Entry>();
@@ -20,8 +32,8 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) 
             e.ToTable("groups");
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.Property(x => x.Currency).HasMaxLength(3).IsRequired();
-            e.Property(x => x.AccessToken).HasMaxLength(200).IsRequired();
-            e.HasIndex(x => x.AccessToken).IsUnique();
+            e.Property(x => x.AccessTokenHash).HasColumnType("bytea").IsRequired();
+            e.HasIndex(x => x.AccessTokenHash).IsUnique();
         });
 
         b.Entity<Member>(e =>
@@ -30,6 +42,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) 
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.HasIndex(x => new { x.GroupId, x.Name }).IsUnique();
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
         });
 
         b.Entity<Entry>(e =>
@@ -46,6 +59,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) 
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.PaidBy).WithMany().HasForeignKey(x => x.PaidById).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Shares).WithOne(x => x.Entry).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
         });
 
         b.Entity<EntryShare>(e =>
@@ -53,6 +67,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) 
             e.ToTable("entry_shares", t => t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0"));
             e.HasKey(x => new { x.EntryId, x.MemberId });
             e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
+            e.HasQueryFilter(x => x.Entry!.GroupId == CurrentGroupId);
         });
 
         b.Entity<AuditEvent>(e =>
@@ -65,9 +80,10 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options) 
             e.Property(x => x.EntityId).HasMaxLength(100);
             e.Property(x => x.Before).HasColumnType("jsonb");
             e.Property(x => x.After).HasColumnType("jsonb");
-            e.HasIndex(x => new { x.GroupId, x.OccurredAt });
+            e.HasIndex(x => new { x.GroupId, x.CreatedAt });
             e.HasIndex(x => new { x.EntityType, x.EntityId });
             e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
         });
 
         ApplySnakeCase(b);

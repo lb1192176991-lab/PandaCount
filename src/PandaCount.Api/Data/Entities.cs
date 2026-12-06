@@ -10,8 +10,16 @@ public class Group
     public string Name { get; set; } = "";
     public string Currency { get; set; } = "EUR";
 
-    /// <summary>Token del link condiviso (>= 128 bit, base64url).</summary>
-    public string AccessToken { get; set; } = "";
+    /// <summary>
+    /// Hash SHA-256 del token del link (32 byte). Il token in chiaro non si salva mai:
+    /// esiste solo nella risposta di creazione o rotazione.
+    /// </summary>
+    public byte[] AccessTokenHash { get; set; } = [];
+
+    public DateTimeOffset TokenRotatedAt { get; set; }
+
+    /// <summary>Un gruppo archiviato è in sola lettura.</summary>
+    public DateTimeOffset? ArchivedAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
 }
@@ -78,9 +86,11 @@ public class AuditEvent
 {
     public long Id { get; set; }
     public Guid GroupId { get; set; }
-    public DateTimeOffset OccurredAt { get; set; }
 
-    /// <summary>Nome del membro scelto in "Chi sei?" al momento della modifica, oppure "anonimo".</summary>
+    /// <summary>Quando è successo (colonna created_at, usata anche dagli script di backup).</summary>
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Nome del membro scelto in "Chi sei?" al momento della modifica, oppure "anonimo" (o "admin" per le azioni di amministrazione).</summary>
     public string Actor { get; set; } = "";
 
     public Guid? ActorMemberId { get; set; }

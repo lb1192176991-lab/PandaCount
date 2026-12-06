@@ -15,9 +15,15 @@ public sealed class ImportService(
     PandaCountDbContext db,
     AuditWriter audit,
     MemberService members,
-    GroupState group,
+    GroupContext group,
     TimeProvider time)
 {
+    /// <summary>Dimensione massima del file da importare (5 MB).</summary>
+    public const long MaxFileBytes = 5 * 1024 * 1024;
+
+    /// <summary>Numero massimo di movimenti in un import.</summary>
+    public const int MaxRows = 10_000;
+
     public const int MaxDescriptionLength = 500;
     public const int MaxCategoryLength = 100;
 
@@ -47,6 +53,10 @@ public sealed class ImportService(
         {
             if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 return Failed(dryRun, 0, [new ImportRowError(0, "Il file deve contenere un array di movimenti, come l'export di Tricount.")]);
+
+            var count = doc.RootElement.GetArrayLength();
+            if (count > MaxRows)
+                return Failed(dryRun, count, [new ImportRowError(0, $"Troppi movimenti: {count} (massimo {MaxRows} per import).")]);
 
             var rows = new List<ParsedRow>();
             var errors = new List<ImportRowError>();

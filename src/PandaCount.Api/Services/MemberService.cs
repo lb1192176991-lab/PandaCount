@@ -5,7 +5,7 @@ using PandaCount.Shared;
 
 namespace PandaCount.Api.Services;
 
-public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, GroupState group, TimeProvider time)
+public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
 {
     public const int MaxNameLength = 100;
 

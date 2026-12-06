@@ -24,7 +24,7 @@ public sealed class AuditFilter
 }
 
 /// <summary>Lettura dello storico modifiche. Non esistono operazioni di modifica o cancellazione.</summary>
-public sealed class AuditService(PandaCountDbContext db, GroupState group)
+public sealed class AuditService(PandaCountDbContext db, GroupContext group)
 {
     public IQueryable<AuditEvent> Query(AuditFilter f)
     {
@@ -34,8 +34,8 @@ public sealed class AuditService(PandaCountDbContext db, GroupState group)
         if (!string.IsNullOrWhiteSpace(f.Actor)) q = q.Where(a => a.Actor == f.Actor);
         if (f.ActorMemberId is { } mid) q = q.Where(a => a.ActorMemberId == mid);
         if (f.Action is { } action) q = q.Where(a => a.Action == action);
-        if (f.From is { } from) q = q.Where(a => a.OccurredAt >= from.ToUniversalTime());
-        if (f.To is { } to) q = q.Where(a => a.OccurredAt < to.ToUniversalTime());
+        if (f.From is { } from) q = q.Where(a => a.CreatedAt >= from.ToUniversalTime());
+        if (f.To is { } to) q = q.Where(a => a.CreatedAt < to.ToUniversalTime());
         return q.OrderByDescending(a => a.Id);
     }
 

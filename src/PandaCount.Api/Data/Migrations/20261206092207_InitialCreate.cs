@@ -19,7 +19,9 @@ namespace PandaCount.Api.Data.Migrations
                     id = table.Column<Guid>(type: "uuid", nullable: false),
                     name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
                     currency = table.Column<string>(type: "character varying(3)", maxLength: 3, nullable: false),
-                    access_token = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
+                    access_token_hash = table.Column<byte[]>(type: "bytea", nullable: false),
+                    token_rotated_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    archived_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true),
                     created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
                 },
                 constraints: table =>
@@ -34,7 +36,7 @@ namespace PandaCount.Api.Data.Migrations
                     id = table.Column<long>(type: "bigint", nullable: false)
                         .Annotation("Npgsql:ValueGenerationStrategy", NpgsqlValueGenerationStrategy.IdentityAlwaysColumn),
                     group_id = table.Column<Guid>(type: "uuid", nullable: false),
-                    occurred_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
+                    created_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                     actor = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
                     actor_member_id = table.Column<Guid>(type: "uuid", nullable: true),
                     action = table.Column<string>(type: "character varying(30)", maxLength: 30, nullable: false),
@@ -142,9 +144,9 @@ namespace PandaCount.Api.Data.Migrations
                 columns: new[] { "entity_type", "entity_id" });
 
             migrationBuilder.CreateIndex(
-                name: "ix_audit_events_group_id_occurred_at",
+                name: "ix_audit_events_group_id_created_at",
                 table: "audit_events",
-                columns: new[] { "group_id", "occurred_at" });
+                columns: new[] { "group_id", "created_at" });
 
             migrationBuilder.CreateIndex(
                 name: "ix_entries_group_id_date",
@@ -162,9 +164,9 @@ namespace PandaCount.Api.Data.Migrations
                 column: "member_id");
 
             migrationBuilder.CreateIndex(
-                name: "ix_groups_access_token",
+                name: "ix_groups_access_token_hash",
                 table: "groups",
-                column: "access_token",
+                column: "access_token_hash",
                 unique: true);
 
             migrationBuilder.CreateIndex(
@@ -173,12 +175,17 @@ namespace PandaCount.Api.Data.Migrations
                 columns: new[] { "group_id", "name" },
                 unique: true);
 
-            // Storico append-only: il database rifiuta UPDATE, DELETE e TRUNCATE su audit_events.
+            // Storico append-only anche a livello di database: UPDATE e TRUNCATE sempre rifiutati,
+            // DELETE solo durante la cancellazione di un intero gruppo dall'amministrazione
+            // (che imposta SET LOCAL pandacount.group_delete = 'on' nella sua transazione).
             migrationBuilder.Sql("""
                 CREATE FUNCTION audit_events_append_only() RETURNS trigger
                 LANGUAGE plpgsql AS $$
                 BEGIN
-                    RAISE EXCEPTION 'audit_events è append-only: modifiche e cancellazioni non sono ammesse';
+                    IF TG_OP = 'DELETE' AND current_setting('pandacount.group_delete', true) = 'on' THEN
+                        RETURN OLD;
+                    END IF;
+                    RAISE EXCEPTION 'audit_events è append-only: % non ammesso', TG_OP;
                 END;
                 $$;
 

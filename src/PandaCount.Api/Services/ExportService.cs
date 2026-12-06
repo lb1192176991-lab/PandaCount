@@ -92,7 +92,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
         {
             AppendRow(sb,
             [
-                FormatLocal(a.OccurredAt),
+                FormatLocal(a.CreatedAt),
                 Text(a.Actor),
                 a.Action.ToWire(),
                 a.EntityType.ToWire(),
