@@ -18,7 +18,10 @@ import { MoneyPipe } from '../shared/pipes';
   template: `
     <div class="page__head page__head--row">
       <h1 class="page__title">Saldi</h1>
-      <a class="btn btn--ghost btn--small" routerLink="/membri"><app-icon name="group" /> Membri</a>
+      <span class="row">
+        <a class="btn btn--ghost btn--small" routerLink="/statistiche"><app-icon name="filter" /> Statistiche</a>
+        <a class="btn btn--ghost btn--small" routerLink="/membri"><app-icon name="group" /> Membri</a>
+      </span>
     </div>
 
     @if (error()) {

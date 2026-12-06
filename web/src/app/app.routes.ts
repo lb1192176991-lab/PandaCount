@@ -81,6 +81,7 @@ export const routes: Routes = [
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
       { path: 'saldi', title: 'Saldi · PandaCount', loadComponent: () => import('./balances/balances').then((m) => m.BalancesPage) },
+      { path: 'statistiche', title: 'Statistiche · PandaCount', loadComponent: () => import('./stats/stats').then((m) => m.StatsPage) },
       { path: 'membri', title: 'Membri · PandaCount', loadComponent: () => import('./balances/members').then((m) => m.MembersPage) },
       { path: 'attivita', title: 'Attività · PandaCount', loadComponent: () => import('./activity/activity').then((m) => m.ActivityPage) },
       { path: 'importa', title: 'Importa · PandaCount', loadComponent: () => import('./activity/import').then((m) => m.ImportPage) },

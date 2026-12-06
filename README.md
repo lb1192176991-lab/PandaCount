@@ -335,6 +335,32 @@ ripristino. Chi modifica o elimina può dire quale versione aveva letto (`expect
 il movimento è cambiato la risposta è `409` con `code` `entry_conflict` e nulla viene sovrascritto. Anche
 senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa una sola.
 
+## Statistiche
+
+La pagina **Statistiche** (`/statistiche`, si apre dal pulsante «Statistiche» nella pagina Saldi) riassume le
+spese del gruppo in un periodo a scelta: tutto, quest'anno, questo mese o un intervallo di date.
+
+- **Riepilogo**: spese totali, numero di spese, media per spesa, spesa più grande (con il link al movimento),
+  entrate a parte e, se ci sono, le spese in valuta estera con il totale nella valuta originale.
+- **Per categoria** e **per membro** (quanto ha pagato e quanto è la sua parte): barre orizzontali.
+- **Andamento per mese**: una colonna per mese, più la tabella con spese ed entrate.
+
+Contano solo le spese non eliminate; i rimborsi (trasferimenti) non sono spese e non entrano nei totali. Gli
+importi sono sempre nella valuta del gruppo. I numeri arrivano da `GET /api/stats`
+([`docs/api.md`](docs/api.md#statistiche)), che li calcola in SQL.
+
+Ogni numero è scritto anche come testo: la pagina si legge tutta senza i grafici (lettori di schermo compresi).
+I grafici non usano librerie: sono elementi normali con le misure applicate via CSSOM (`[style.width.%]`), quindi
+senza attributi `style` nel markup e dentro la CSP; i colori sono le variabili di `theme.css` (tema chiaro e
+scuro), gli stili stanno in `web/src/styles/stats.css`.
+
+**Senza rete** la pagina mostra le stesse statistiche calcolate sul dispositivo dai movimenti dell'ultima
+sincronizzazione (`web/src/app/core/stats.ts`, stesse regole del server), con una nota che lo dice; se sul
+dispositivo non c'è ancora nulla di salvato, avvisa che serve la rete.
+
+Test: `tests/PandaCount.Tests/StatsTests.cs`, `web/src/app/core/stats.spec.ts`,
+`web/src/app/stats/stats.spec.ts` e l'end-to-end `web/e2e/stats.e2e.ts`.
+
 ## Import da Tricount
 
 Dall'interfaccia (pagina Import) oppure con l'API, nel gruppo del token usato:
