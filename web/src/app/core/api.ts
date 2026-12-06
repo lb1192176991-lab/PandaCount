@@ -115,7 +115,7 @@ export function errorMessage(status: number, body: unknown): string {
     case 401:
       return 'Link non valido o revocato.';
     case 404:
-      return 'Non trovato: forse è stato cancellato.';
+      return 'Elemento non trovato: forse è stato eliminato.';
     case 409:
       return p.title ?? 'Operazione non possibile: il gruppo è archiviato o i dati sono cambiati.';
     case 413:

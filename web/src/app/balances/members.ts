@@ -100,7 +100,7 @@ export class MembersPage {
   protected async add(e: Event): Promise<void> {
     e.preventDefault();
     const name = this.newName().trim();
-    if (name && (await this.run(() => unwrap(this.api.client.POST('/api/members', { body: { name } })), `Aggiunto ${name}.`))) {
+    if (name && (await this.run(() => unwrap(this.api.client.POST('/api/members', { body: { name } })), `Membro aggiunto: ${name}.`))) {
       this.newName.set('');
     }
   }
@@ -124,7 +124,7 @@ export class MembersPage {
   protected toggleArchive(m: Member): void {
     void this.run(
       () => unwrap(this.api.client.PUT('/api/members/{id}', { params: { path: { id: m.id } }, body: { isArchived: !m.isArchived } })),
-      m.isArchived ? `${m.name} è di nuovo attivo.` : `${m.name} archiviato.`,
+      m.isArchived ? `Membro riattivato: ${m.name}.` : `Membro archiviato: ${m.name}.`,
     );
   }
 }

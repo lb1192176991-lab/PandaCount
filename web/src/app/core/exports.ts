@@ -31,7 +31,7 @@ export class Exports {
         }),
       );
       saveBlob(blob, fileNameFrom(response?.headers.get('Content-Disposition') ?? null, FALLBACK[kind]));
-      this.toasts.show(`Scaricato ${FALLBACK[kind]}.`, 'success');
+      this.toasts.show(`File scaricato: ${FALLBACK[kind]}.`, 'success');
     } catch (e) {
       this.toasts.error(e);
     } finally {

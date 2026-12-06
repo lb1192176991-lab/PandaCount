@@ -53,7 +53,7 @@ import { Icon } from '../shared/icon';
     }
 
     <button type="button" class="btn btn--ghost btn--block" [attr.aria-pressed]="session.group()?.whoChosen && !session.memberId()" (click)="choose(null)">
-      <app-icon name="eye" /> Solo guardo
+      <app-icon name="eye" /> Sto solo guardando
     </button>
   `,
 })

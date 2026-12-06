@@ -6,6 +6,7 @@ import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, adminAuthMiddleware
 import { Confirm, Toasts, copyText, inputValue } from '../core/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
+import { plural } from '../core/format';
 import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
 
@@ -105,9 +106,9 @@ import { ThemePicker } from '../shared/theme-picker';
                 </h2>
               }
               <p class="muted small">
-                {{ g.memberCount }} membri · {{ g.entryCount }} movimenti · {{ g.currency }} · creato {{ g.createdAt | dateTime }}
+                {{ counts(g) }} · {{ g.currency }} · creato il {{ g.createdAt | dateTime }}
                 @if (g.lastActivityAt) {
-                  · ultima attività {{ g.lastActivityAt | dateTime }}
+                  · ultima attività il {{ g.lastActivityAt | dateTime }}
                 }
               </p>
               <div class="admin-group__actions">
@@ -153,6 +154,10 @@ export class AdminPage {
 
   constructor() {
     this.client.use(adminAuthMiddleware(() => this.token() ?? (this.tokenInput().trim() || null), { rateLimited: (s) => this.status.rateLimited(s) }));
+  }
+
+  protected counts(g: AdminGroup, separator = ' · '): string {
+    return [plural(g.memberCount, 'membro', 'membri'), plural(g.entryCount, 'movimento', 'movimenti')].join(separator);
   }
 
   private async act<T>(fn: () => Promise<T>): Promise<T | undefined> {
@@ -258,7 +263,7 @@ export class AdminPage {
   protected async remove(g: AdminGroup): Promise<void> {
     const ok = await this.confirm.ask({
       title: `Eliminare «${g.name}» per sempre?`,
-      message: `Verranno cancellati il gruppo, ${g.memberCount} membri, ${g.entryCount} movimenti e tutto lo storico. Non si può annullare.`,
+      message: `Verranno eliminati il gruppo, ${this.counts(g, ', ')} e tutto lo storico. L'operazione non si può annullare.`,
       confirmLabel: 'Elimina definitivamente',
       danger: true,
       requireText: g.name,

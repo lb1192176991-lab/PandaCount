@@ -73,6 +73,6 @@ export async function enter(page: Page, linkPath: string, who: string | null): P
   await page.waitForURL('**/chi-sei');
   await expect(page).not.toHaveURL(/#/);
   if (who) await page.getByRole('button', { name: who }).click();
-  else await page.getByRole('button', { name: 'Solo guardo' }).click();
+  else await page.getByRole('button', { name: 'Sto solo guardando' }).click();
   await page.waitForURL('**/movimenti');
 }

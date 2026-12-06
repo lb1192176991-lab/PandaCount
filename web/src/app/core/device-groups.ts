@@ -8,9 +8,9 @@ export interface SavedGroup {
   token: string;
   name: string;
   isArchived: boolean;
-  /** Membro scelto in "Chi sei?" (null = solo guardo o non ancora scelto). */
+  /** Membro scelto in "Chi sei?" (null = sta solo guardando o non ancora scelto). */
   memberId: string | null;
-  /** true dopo che l'utente ha risposto a "Chi sei?" (anche con "solo guardo"). */
+  /** true dopo che l'utente ha risposto a "Chi sei?" (anche con "Sto solo guardando"). */
   whoChosen: boolean;
   /** Il server ha risposto 401 con questo token (link revocato o non valido). */
   invalid?: boolean;

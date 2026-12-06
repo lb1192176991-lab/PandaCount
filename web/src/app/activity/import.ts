@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/api';
+import { plural } from '../core/format';
 import { GroupSession } from '../core/session';
 import { Toasts } from '../core/ui';
 import { Icon } from '../shared/icon';
@@ -24,7 +25,7 @@ interface Analysis {
       <h1 class="page__title">Importa da Tricount</h1>
       <p class="muted">
         Tricount esporta due file JSON: <strong>spese</strong> e <strong>rimborsi</strong>. Selezionali insieme: senza i rimborsi
-        i saldi non tornano. Puoi reimportare: i movimenti già presenti vengono saltati.
+        i saldi non tornano. Puoi ripetere l'importazione: i movimenti già presenti vengono saltati.
       </p>
     </div>
 
@@ -42,7 +43,7 @@ interface Analysis {
         />
         <app-icon name="upload" />
         <span class="dropzone__title">{{ files().length ? 'Cambia file' : 'Scegli i file JSON' }}</span>
-        <span class="muted small">Fino a 5 MB in tutto</span>
+        <span class="muted small">Massimo 5 MB in totale</span>
       </label>
 
       @if (files().length) {
@@ -63,13 +64,13 @@ interface Analysis {
 
       @if (preview(); as p) {
         <section class="card stack" aria-live="polite">
-          <h2 class="card__title">{{ p.imported ? 'Import completato' : p.errors.length ? 'Ci sono errori' : 'Anteprima' }}</h2>
+          <h2 class="card__title">{{ p.imported ? 'Importazione completata' : p.errors.length ? 'Ci sono errori' : 'Anteprima' }}</h2>
           <dl class="stats">
             <div><dt>Righe lette</dt><dd>{{ p.totalRows }}</dd></div>
             <div><dt>{{ p.imported ? 'Movimenti importati' : 'Da importare' }}</dt><dd>{{ p.entriesToImport }}</dd></div>
             <div><dt>Duplicati saltati</dt><dd>{{ p.duplicates }}</dd></div>
             @if (p.skippedDeleted) {
-              <div><dt>Cancellati saltati</dt><dd>{{ p.skippedDeleted }}</dd></div>
+              <div><dt>Già eliminati, saltati</dt><dd>{{ p.skippedDeleted }}</dd></div>
             }
           </dl>
           @if (p.newMembers.length) {
@@ -80,10 +81,10 @@ interface Analysis {
             <ul class="errors">
               @for (err of p.errors; track $index) {
                 <li>
-                  @if (err.file) {
-                    <strong>{{ err.file }}</strong>,
+                  @if (where(err); as w) {
+                    <strong>{{ w }}:</strong>
                   }
-                  {{ err.row ? 'riga ' + err.row : 'file' }}: {{ err.message }}
+                  {{ err.message }}
                 </li>
               }
             </ul>
@@ -92,7 +93,7 @@ interface Analysis {
             <a class="btn btn--primary" routerLink="/saldi">Vai ai saldi <app-icon name="arrowRight" /></a>
           } @else if (!p.errors.length) {
             <button type="button" class="btn btn--primary btn--large" [disabled]="importing() || p.entriesToImport === 0" (click)="confirm()">
-              {{ importing() ? 'Importazione…' : p.entriesToImport ? 'Importa ' + p.entriesToImport + ' movimenti' : 'Niente di nuovo da importare' }}
+              {{ importing() ? 'Importazione in corso…' : p.entriesToImport ? 'Importa ' + count(p.entriesToImport) : 'Niente di nuovo da importare' }}
             </button>
           }
         </section>
@@ -121,6 +122,15 @@ export class ImportPage {
     return bytes < 1024 ? `${bytes} B` : `${Math.ceil(bytes / 1024)} kB`;
   }
 
+  protected count(n: number): string {
+    return plural(n, 'movimento', 'movimenti');
+  }
+
+  /** Dove sta l'errore: "spese.json, riga 3", "spese.json", "riga 3" oppure niente. */
+  protected where(err: { file?: string | null; row: number }): string {
+    return [err.file, err.row ? `riga ${err.row}` : ''].filter(Boolean).join(', ');
+  }
+
   protected pick(e: Event): void {
     const input = e.target as HTMLInputElement;
     this.select(Array.from(input.files ?? []));
@@ -135,7 +145,7 @@ export class ImportPage {
     this.analyzing.set(false);
     if (!files.length) return;
     if (files.reduce((a, f) => a + f.size, 0) > MAX_BYTES) {
-      this.error.set('I file superano 5 MB in tutto.');
+      this.error.set('I file superano i 5 MB in totale.');
       return;
     }
     this.analyzing.set(true);
@@ -147,7 +157,7 @@ export class ImportPage {
       },
       (err: unknown) => {
         if (selection !== this.selection) return;
-        this.error.set(err instanceof Error ? err.message : 'Import non riuscito.');
+        this.error.set(err instanceof Error ? err.message : 'Importazione non riuscita.');
         this.analyzing.set(false);
       },
     );
@@ -165,11 +175,11 @@ export class ImportPage {
       if (selection === this.selection) this.analysis.set({ files: a.files, result });
       if (result.imported) {
         this.session.changed();
-        this.toasts.show(`Importati ${result.entriesToImport} movimenti.`, 'success');
+        this.toasts.show(result.entriesToImport === 1 ? 'Importato 1 movimento.' : `Importati ${result.entriesToImport} movimenti.`, 'success');
         await this.session.reloadMembers().catch(() => undefined);
       }
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Import non riuscito.');
+      this.error.set(err instanceof Error ? err.message : 'Importazione non riuscita.');
     } finally {
       this.importing.set(false);
     }

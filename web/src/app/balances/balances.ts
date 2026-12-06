@@ -74,7 +74,7 @@ import { MoneyPipe } from '../shared/pipes';
           }
         </ul>
       } @else if (loaded()) {
-        <p class="muted">Ancora nessun membro.</p>
+        <p class="muted">Non ci sono ancora membri.</p>
       }
     </section>
 

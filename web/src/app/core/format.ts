@@ -64,6 +64,11 @@ export function avatarIndex(id: string): number {
   return h % 8;
 }
 
+/** "1 movimento", "3 movimenti". */
+export function plural(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
 export const ENTRY_TYPE_LABEL: Record<string, string> = {
   expense: 'Spesa',
   transfer: 'Rimborso',

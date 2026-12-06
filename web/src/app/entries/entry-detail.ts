@@ -35,7 +35,7 @@ import { MoneyPipe } from '../shared/pipes';
             }
           </p>
           @if (e.deletedAt) {
-            <p class="banner banner--danger" role="status"><app-icon name="trash" /> Movimento cancellato: non conta nei saldi.</p>
+            <p class="banner banner--danger" role="status"><app-icon name="trash" /> Movimento eliminato: non conta nei saldi.</p>
           }
         </header>
 
@@ -82,7 +82,7 @@ import { MoneyPipe } from '../shared/pipes';
         }
 
         <section class="card">
-          <h2 class="card__title">Cronologia</h2>
+          <h2 class="card__title">Storico delle modifiche</h2>
           @if (history().length) {
             <ol class="events">
               @for (ev of history(); track ev.id) {
@@ -165,17 +165,17 @@ export class EntryDetailPage {
   }
 
   protected payerLabel(e: Entry): string {
-    return e.type === 'transfer' ? 'Ha dato' : e.type === 'income' ? 'Ricevuta da' : 'Pagato da';
+    return e.type === 'transfer' ? 'Chi ha dato' : e.type === 'income' ? 'Ricevuta da' : 'Pagato da';
   }
 
   protected sharesLabel(e: Entry): string {
-    return e.type === 'transfer' ? 'A' : e.type === 'income' ? 'Spetta a' : 'Diviso tra';
+    return e.type === 'transfer' ? 'Chi ha ricevuto' : e.type === 'income' ? 'Spetta a' : 'Diviso tra';
   }
 
   protected async remove(e: Entry): Promise<void> {
     const ok = await this.confirm.ask({
       title: `Eliminare «${e.description}»?`,
-      message: 'Il movimento non conterà più nei saldi. Potrai ripristinarlo da qui o dall\'elenco (filtro "Mostra anche i cancellati").',
+      message: 'Il movimento non conterà più nei saldi. Potrai ripristinarlo da qui o dall\'elenco (filtro "Mostra anche gli eliminati").',
       confirmLabel: 'Elimina',
       danger: true,
     });

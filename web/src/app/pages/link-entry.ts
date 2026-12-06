@@ -41,7 +41,7 @@ import { Logo } from '../shared/logo';
         }
         @case ('error') {
           <section class="card stack" role="alert">
-            <h1 class="card__title"><app-icon name="alert" /> Non riesco ad aprire il gruppo</h1>
+            <h1 class="card__title"><app-icon name="alert" /> Impossibile aprire il gruppo</h1>
             <p>{{ message() }}</p>
             <button type="button" class="btn btn--primary" (click)="open()">Riprova</button>
           </section>

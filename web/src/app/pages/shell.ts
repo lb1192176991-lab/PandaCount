@@ -59,7 +59,7 @@ import { Logo } from '../shared/logo';
             <span class="who-chip__name">{{ me.name }}</span>
           } @else {
             <app-icon name="eye" />
-            <span class="who-chip__name">Solo guardo</span>
+            <span class="who-chip__name">Ospite</span>
           }
         </a>
       </div>

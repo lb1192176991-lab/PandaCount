@@ -1,5 +1,5 @@
 import type { AuditEvent } from './api';
-import { ENTRY_TYPE_LABEL, formatDay } from './format';
+import { ENTRY_TYPE_LABEL, formatDay, plural } from './format';
 import { formatCents } from './money';
 import { compareOrdinal } from './split';
 
@@ -121,7 +121,7 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
         case 'imported':
           return { ...base, icon: 'upload', summary: `ha importato ${noun}` };
         case 'deleted':
-          return { ...base, icon: 'trash', summary: `ha cancellato ${noun}` };
+          return { ...base, icon: 'trash', summary: `ha eliminato ${noun}` };
         case 'restored':
           return { ...base, icon: 'restore', summary: `ha ripristinato ${noun}` };
         default:
@@ -139,8 +139,8 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
       const s = after ?? {};
       const newMembers = Array.isArray(s['newMembers']) ? s['newMembers'].map(str) : [];
       const details = [
-        `${num(s['imported']) ?? 0} movimenti importati`,
-        `${num(s['duplicates']) ?? 0} duplicati saltati`,
+        plural(num(s['imported']) ?? 0, 'movimento importato', 'movimenti importati'),
+        plural(num(s['duplicates']) ?? 0, 'duplicato saltato', 'duplicati saltati'),
       ];
       if (newMembers.length) details.push(`Membri nuovi: ${newMembers.join(', ')}`);
       return { ...base, icon: 'upload', summary: 'ha importato da Tricount', details };

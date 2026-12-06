@@ -61,7 +61,7 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         var used = await db.Entries.AnyAsync(e => e.PaidById == id, ct)
                    || await db.EntryShares.AnyAsync(s => s.MemberId == id, ct);
         if (used)
-            throw ApiProblemException.Conflict("Il membro ha dei movimenti: non si può cancellare, archivialo.");
+            throw ApiProblemException.Conflict("Il membro ha dei movimenti: non si può eliminare, ma puoi archiviarlo.");
         audit.Add(AuditAction.Deleted, AuditEntityType.Member, member.Id.ToString(), Mapping.ToDto(member), null);
         db.Members.Remove(member);
         await db.SaveChangesAsync(ct);

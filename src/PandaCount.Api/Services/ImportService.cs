@@ -70,13 +70,13 @@ public sealed class ImportService(
             {
                 if (doc.RootElement.ValueKind != JsonValueKind.Array)
                 {
-                    errors.Add(new ImportRowError(0, "Il file deve contenere un array di movimenti, come l'export di Tricount.", file.Name));
+                    errors.Add(new ImportRowError(0, "Il file deve contenere un array di movimenti, come il file esportato da Tricount.", file.Name));
                     continue;
                 }
 
                 totalRows += doc.RootElement.GetArrayLength();
                 if (totalRows > MaxRows)
-                    return Failed(dryRun, totalRows, [new ImportRowError(0, $"Troppi movimenti: {totalRows} (massimo {MaxRows} per import).", file.Name)]);
+                    return Failed(dryRun, totalRows, [new ImportRowError(0, $"Troppi movimenti: {totalRows} (massimo {MaxRows} per importazione).", file.Name)]);
 
                 var index = 0;
                 foreach (var el in doc.RootElement.EnumerateArray())
@@ -122,7 +122,7 @@ public sealed class ImportService(
             .ToList();
         if (newMemberNames.Count > Limits.MaxNewMembersPerImport)
             return Failed(dryRun, totalRows, [new ImportRowError(0,
-                $"L'import creerebbe {newMemberNames.Count} membri nuovi (massimo {Limits.MaxNewMembersPerImport}).")]);
+                $"L'importazione creerebbe {newMemberNames.Count} membri nuovi (massimo {Limits.MaxNewMembersPerImport}).")]);
 
         // Duplicati: conteggio per chiave (data, tipo, descrizione, pagante, totale, quote), così un file
         // che contiene davvero due movimenti identici viene importato correttamente e rilanciarlo li salta entrambi.

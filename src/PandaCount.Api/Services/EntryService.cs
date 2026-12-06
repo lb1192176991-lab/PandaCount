@@ -118,7 +118,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     {
         var entry = await LoadAsync(id, tracking: true, ct);
         if (entry.DeletedAt is not null)
-            throw ApiProblemException.Conflict("Il movimento è cancellato: ripristinalo prima di modificarlo.");
+            throw ApiProblemException.Conflict("Il movimento è stato eliminato: ripristinalo prima di modificarlo.");
         var members = await LoadMembersAsync(ct);
         var shares = ValidateAndComputeShares(req, members);
         var before = Mapping.ToDto(entry, members);
@@ -146,7 +146,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     {
         var entry = await LoadAsync(id, tracking: true, ct);
         if (entry.DeletedAt is null)
-            throw ApiProblemException.Conflict("Il movimento non è cancellato.");
+            throw ApiProblemException.Conflict("Il movimento non è stato eliminato.");
         var before = Mapping.ToDto(entry);
         entry.DeletedAt = null;
         entry.UpdatedAt = time.GetUtcNow();

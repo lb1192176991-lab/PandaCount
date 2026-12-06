@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
-import { today } from '../core/format';
+import { plural, today } from '../core/format';
 import { centsToInput, formatCents, parseAmount, parseCents } from '../core/money';
 import { GroupSession } from '../core/session';
 import { type SplitMode, previewSplit, serverOrder } from '../core/split';
@@ -288,9 +288,10 @@ export class EntryFormPage {
     const p = this.preview();
     const n = p.lines.length;
     if (n === 0) return { main: 'Scegli almeno una persona', sub: '', tone: 'warn' };
+    const people = plural(n, 'persona', 'persone');
     if (this.mode() === 'exact') {
       const left = p.unassignedCents;
-      if (left === 0) return { main: 'Tutto assegnato', sub: `${formatCents(total, cur)} su ${n} persone`, tone: 'ok' };
+      if (left === 0) return { main: 'Tutto assegnato', sub: `${formatCents(total, cur)} tra ${people}`, tone: 'ok' };
       return left > 0
         ? { main: `Da assegnare: ${formatCents(left, cur)}`, sub: `Assegnati ${formatCents(total - left, cur)} su ${formatCents(total, cur)}`, tone: 'error' }
         : { main: `Assegnati ${formatCents(-left, cur)} in più`, sub: `Il totale è ${formatCents(total, cur)}`, tone: 'error' };
@@ -301,10 +302,10 @@ export class EntryFormPage {
       : 'Nessun resto da assegnare';
     if (this.mode() === 'equal') {
       const base = Math.trunc(total / n);
-      return { main: `${formatCents(base, cur)} a testa · ${n} persone`, sub: rest, tone: 'ok' };
+      return { main: `${formatCents(base, cur)} a testa · ${people}`, sub: rest, tone: 'ok' };
     }
     const weights = this.members().filter((m) => this.state()[m.id]?.on).reduce((acc, m) => acc + this.state()[m.id].weight, 0);
-    return { main: `${weights} quote tra ${n} persone`, sub: rest, tone: 'ok' };
+    return { main: `${plural(weights, 'quota', 'quote')} tra ${people}`, sub: rest, tone: 'ok' };
   });
 
   constructor() {
@@ -327,7 +328,7 @@ export class EntryFormPage {
         .catch(() => undefined);
       if (id) {
         const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
-        if (e.deletedAt) throw new Error('Il movimento è cancellato: ripristinalo prima di modificarlo.');
+        if (e.deletedAt) throw new Error('Il movimento è stato eliminato: ripristinalo prima di modificarlo.');
         this.original.set(e);
         this.fill(e);
       } else {

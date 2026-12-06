@@ -109,7 +109,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         </label>
         <label class="check">
           <input type="checkbox" [checked]="includeDeleted()" (change)="includeDeleted.set(checked($event))" />
-          <span>Mostra anche i cancellati</span>
+          <span>Mostra anche gli eliminati</span>
         </label>
         <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()">Azzera filtri</button>
       </section>
@@ -128,7 +128,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         @if (activeFilters() || q()) {
           <p>Nessun movimento corrisponde alla ricerca.</p>
         } @else {
-          <p>Ancora nessun movimento.</p>
+          <p>Non ci sono ancora movimenti.</p>
           @if (!session.readOnly()) {
             <p class="muted">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
           }
@@ -156,7 +156,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
                   <span class="entry__meta">
                     {{ subtitle(e) }} · {{ e.date | day: 'short' }}
                     @if (e.deletedAt) {
-                      · <span class="badge badge--danger">cancellato</span>
+                      · <span class="badge badge--danger">eliminato</span>
                     }
                   </span>
                 </span>
@@ -325,7 +325,7 @@ export class EntryListPage {
     const delta = sign * ((e.paidById === me ? e.totalCents : 0) - share);
     if (delta === 0 && share === 0 && e.paidById !== me) return null;
     const money = new MoneyPipe();
-    if (delta === 0) return { text: 'pari', positive: false };
+    if (delta === 0) return { text: 'in pari', positive: false };
     if (e.type === 'transfer') {
       return delta > 0
         ? { text: `hai dato ${money.transform(delta, this.session.currency())}`, positive: true }
@@ -333,6 +333,6 @@ export class EntryListPage {
     }
     return delta > 0
       ? { text: `ti devono ${money.transform(delta, this.session.currency())}`, positive: true }
-      : { text: `tua quota ${money.transform(-delta, this.session.currency())}`, positive: false };
+      : { text: `la tua quota: ${money.transform(-delta, this.session.currency())}`, positive: false };
   }
 }

@@ -18,7 +18,7 @@ import { Logo } from '../shared/logo';
         @if (group(); as g) {
           <p>
             Il link salvato per <strong>{{ g.name }}</strong> non funziona più: forse è stato rigenerato o il gruppo è stato
-            cancellato. Chiedi il link nuovo a chi gestisce il gruppo e aprilo su questo dispositivo.
+            eliminato. Chiedi il link nuovo a chi gestisce il gruppo e aprilo su questo dispositivo.
           </p>
           <button type="button" class="btn btn--danger" (click)="remove(g.groupId)">
             <app-icon name="trash" /> Rimuovi «{{ g.name }}» dal dispositivo
@@ -42,7 +42,7 @@ import { Logo } from '../shared/logo';
           </ul>
         </section>
       }
-      <div class="center-page__footer"><a class="link-muted" routerLink="/">Inizio</a></div>
+      <div class="center-page__footer"><a class="link-muted" routerLink="/">Torna all'inizio</a></div>
     </main>
   `,
 })

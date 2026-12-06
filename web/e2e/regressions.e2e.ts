@@ -54,7 +54,7 @@ test("2. import: cambiando file durante l'analisi si importano solo i file dell'
   await page.waitForTimeout(2500); // la risposta vecchia arriva e va scartata
   await expect(page.getByRole('button', { name: 'Importa 3 movimenti' })).toBeVisible();
   await page.getByRole('button', { name: 'Importa 3 movimenti' }).click();
-  await expect(page.getByRole('heading', { name: 'Import completato' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Importazione completata' })).toBeVisible();
   const entries = await listEntries(g.token);
   expect(entries.items.map((e) => e.description).sort()).toEqual(['a', 'b', 'c']);
 });
@@ -103,7 +103,7 @@ test('4. link: incollato nella stessa scheda su /g, mancante, rifiutato, errore 
   const p = await fresh.newPage();
   await p.route('**/api/me', (r) => r.abort());
   await p.goto(g.linkPath);
-  await expect(p.getByRole('heading', { name: 'Non riesco ad aprire il gruppo' })).toBeVisible();
+  await expect(p.getByRole('heading', { name: 'Impossibile aprire il gruppo' })).toBeVisible();
   await expect(p.getByText('Connessione non riuscita')).toBeVisible();
   expect(p.url()).not.toContain(g.token);
   await p.unroute('**/api/me');

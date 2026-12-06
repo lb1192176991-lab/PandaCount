@@ -14,7 +14,7 @@ import { Icon } from './shared/icon';
     @if (waitSeconds() > 0) {
       <div class="rate-limit" role="status">
         <app-icon name="clock" />
-        <span>Troppe richieste. Riprova tra {{ waitSeconds() }} s.</span>
+        <span>Troppe richieste. Riprova tra {{ waitSeconds() === 1 ? '1 secondo' : waitSeconds() + ' secondi' }}.</span>
       </div>
     }
     <div class="toasts" aria-live="polite" aria-atomic="false">

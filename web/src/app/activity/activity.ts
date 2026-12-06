@@ -45,7 +45,7 @@ interface Row {
           <app-event-item [event]="r.event" />
           @if (r.collapsed; as list) {
             <details class="collapsed">
-              <summary>Mostra i {{ list.length }} movimenti</summary>
+              <summary>{{ list.length === 1 ? 'Mostra il movimento' : 'Mostra i ' + list.length + ' movimenti' }}</summary>
               <ol class="events events--nested">
                 @for (c of list; track c.id) {
                   <li><app-event-item [event]="c" /></li>
@@ -84,7 +84,7 @@ export class ActivityPage {
     { value: '', label: 'Tutto' },
     { value: 'entry', label: 'Movimenti' },
     { value: 'member', label: 'Membri' },
-    { value: 'import', label: 'Import' },
+    { value: 'import', label: 'Importazioni' },
   ];
   protected readonly filter = signal<Filter>('');
   private readonly events = signal<AuditEvent[]>([]);

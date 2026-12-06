@@ -41,7 +41,7 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
   await p.goto(new URL(url).pathname + new URL(url).hash);
   await p.waitForURL('**/chi-sei');
   expect(p.url()).not.toContain(token);
-  await p.getByRole('button', { name: 'Solo guardo' }).click();
+  await p.getByRole('button', { name: 'Sto solo guardando' }).click();
   await p.waitForURL('**/movimenti');
 
   // 3. Import di spese e rimborsi insieme: anteprima, poi conferma.
@@ -51,7 +51,7 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
   await expect(confirm).toBeVisible();
   await expect(p.getByText('Membri nuovi (3)')).toBeVisible();
   await confirm.click();
-  await expect(p.getByRole('heading', { name: 'Import completato' })).toBeVisible();
+  await expect(p.getByRole('heading', { name: 'Importazione completata' })).toBeVisible();
 
   // 4. "Chi sei?": Anna. Saldi attesi: Anna +5, Bruno -5, Carla in pari.
   await p.goto('/chi-sei');
