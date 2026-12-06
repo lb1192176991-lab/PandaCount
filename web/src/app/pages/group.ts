@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { DeviceGroups } from '../core/device-groups';
-import { Exports } from '../core/exports';
+import { type ExportKind, Exports } from '../core/exports';
 import { GroupSession } from '../core/session';
 import { Confirm, Toasts, copyText } from '../core/ui';
 import { Avatar } from '../shared/avatar';
@@ -78,18 +78,20 @@ import { ThemePicker } from '../shared/theme-picker';
       <h2 class="card__title">Esporta</h2>
       <p class="muted">Il JSON dei movimenti è nel formato di Tricount e si può reimportare.</p>
       <div class="export-grid">
-        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy()" (click)="exports.download('entries.json')">
-          <app-icon name="download" /> Movimenti JSON
-        </button>
-        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy()" (click)="exports.download('entries.csv')">
-          <app-icon name="download" /> Movimenti CSV
-        </button>
-        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy()" (click)="exports.download('audit.json')">
-          <app-icon name="download" /> Storico JSON
-        </button>
-        <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy()" (click)="exports.download('audit.csv')">
-          <app-icon name="download" /> Storico CSV
-        </button>
+        @for (row of exportRows; track row.label) {
+          <span class="export-grid__label">{{ row.label }}</span>
+          @for (k of row.kinds; track k.kind) {
+            <button
+              type="button"
+              class="btn btn--small btn--ghost"
+              [attr.aria-label]="row.label + ' ' + k.format"
+              [disabled]="!!exports.busy()"
+              (click)="exports.download(k.kind)"
+            >
+              <app-icon name="download" /> {{ k.format }}
+            </button>
+          }
+        }
       </div>
     </section>
 
@@ -133,6 +135,10 @@ export class GroupPage {
   private readonly confirm = inject(Confirm);
   private readonly router = inject(Router);
 
+  protected readonly exportRows: { label: string; kinds: { kind: ExportKind; format: string }[] }[] = [
+    { label: 'Movimenti', kinds: [{ kind: 'entries.json', format: 'JSON' }, { kind: 'entries.csv', format: 'CSV' }] },
+    { label: 'Storico', kinds: [{ kind: 'audit.json', format: 'JSON' }, { kind: 'audit.csv', format: 'CSV' }] },
+  ];
   protected readonly linkShown = signal(false);
   /** Il link si ricompone dal token salvato: solo su richiesta, mai nell'URL della pagina. */
   protected readonly link = computed(() => `${location.origin}/g#${this.session.group()?.token ?? ''}`);

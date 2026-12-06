@@ -15,7 +15,7 @@ export class Toasts {
 
   show(text: string, kind: Toast['kind'] = 'info', action?: Toast['action'], ms = 4500): void {
     const id = this.next++;
-    this.items.update((list) => [...list.slice(-2), { id, text, kind, action }]);
+    this.items.update((list) => [...list.slice(-1), { id, text, kind, action }]);
     setTimeout(() => this.dismiss(id), action ? ms + 3000 : ms);
   }
 

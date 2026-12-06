@@ -808,12 +808,13 @@
 /* --- Gruppo, export --- */
 .export-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: var(--space-2);
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  gap: var(--space-2) var(--space-2);
 }
 
-.export-grid .btn {
-  white-space: normal;
+.export-grid__label {
+  font-weight: var(--font-weight-medium);
 }
 
 /* --- Import --- */

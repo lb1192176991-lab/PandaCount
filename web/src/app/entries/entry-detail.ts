@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { RouterLink } from '@angular/router';
+import { serverOrder } from '../core/split';
 import { type AuditEvent, type Entry, GroupApi, unwrap } from '../core/api';
 import { describeEvent } from '../core/audit';
 import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/format';
@@ -50,7 +51,7 @@ import { MoneyPipe } from '../shared/pipes';
         <section class="card">
           <h2 class="card__title">{{ sharesLabel(e) }}</h2>
           <ul class="shares">
-            @for (s of e.shares; track s.memberId) {
+            @for (s of sortShares(e); track s.memberId) {
               <li class="shares__row" [class.is-self]="s.memberId === session.memberId()">
                 <app-avatar [name]="s.memberName" [id]="s.memberId" size="sm" />
                 <span class="shares__name">
@@ -104,7 +105,6 @@ export class EntryDetailPage {
   private readonly api = inject(GroupApi);
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
-  private readonly router = inject(Router);
 
   protected readonly entry = signal<Entry | null>(null);
   private readonly events = signal<AuditEvent[]>([]);
@@ -136,6 +136,11 @@ export class EntryDetailPage {
     } catch (e) {
       this.error.set(e instanceof Error ? e.message : 'Errore.');
     }
+  }
+
+  /** Quote nell'ordine con cui il server distribuisce i resti (nome, poi id). */
+  protected sortShares(e: Entry): Entry['shares'] {
+    return serverOrder(e.shares.map((s) => ({ ...s, id: s.memberId, name: s.memberName })));
   }
 
   protected typeLabel(t: string): string {
