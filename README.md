@@ -19,7 +19,7 @@ src/PandaCount.Api      API, migrazioni EF Core, file statici del frontend (wwwr
 src/PandaCount.Shared   DTO e contratti dell'API, calcolo delle divisioni
 tests/PandaCount.Tests  test xUnit (unitari e di integrazione su Postgres vero)
 docs/                   api.md e openapi.json (contratto per il client TypeScript)
-web/                    frontend Angular (da creare)
+web/                    frontend Angular 22 (servito dall'API da wwwroot)
 ```
 
 ## Sviluppo in locale
@@ -72,6 +72,66 @@ Se cambi l'API, rigenera il contratto e committalo:
 ```bash
 UPDATE_OPENAPI=1 dotnet test --filter OpenApiContractTests
 ```
+
+## Frontend (`web/`)
+
+Angular 22 (standalone component, signals, zoneless, rotte lazy, TypeScript strict), nessuna libreria
+di componenti. Serve Node 22.12+ (in CI e nel Dockerfile Node 24).
+
+```bash
+cd web
+npm ci
+npm start            # http://localhost:4200, con proxy di /api e /healthz verso l'API su :8080
+npm test             # test unitari (Vitest); npm run test:ci per un solo giro
+npm run lint         # ESLint + controllo delle API vietate (innerHTML, bypassSecurityTrust, console...)
+npm run build        # build di produzione in web/dist/pandacount/browser (con i budget di angular.json)
+```
+
+In sviluppo l'API va avviata a parte (`dotnet run --project src/PandaCount.Api`). Il link di un gruppo
+si apre anche su `ng serve`: `http://localhost:4200/g#<token>`.
+
+**Build servita dall'API.** Nell'immagine Docker lo stage `web` esegue `npm ci` e la build, e il
+risultato sostituisce il segnaposto di `src/PandaCount.Api/wwwroot`. In locale non serve copiare
+nulla: si indica all'API la cartella della build con `ASPNETCORE_WEBROOT`:
+
+```bash
+(cd web && npm run build)
+ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" dotnet run --project src/PandaCount.Api
+```
+
+Nel repository `wwwroot` contiene solo la pagina segnaposto, così `dotnet build` e i test del backend
+funzionano anche senza Node; la build del frontend non si committa (`web/dist` è ignorata).
+
+**Client dell'API generato.** `src/app/api/schema.d.ts` è generato da `docs/openapi.json` con
+[openapi-typescript](https://openapi-ts.dev) e usato con `openapi-fetch` (wrapper tipizzato di `fetch`,
+~6 kB): niente client scritto a mano. Dopo una modifica dell'API:
+
+```bash
+UPDATE_OPENAPI=1 dotnet test --filter OpenApiContractTests   # aggiorna docs/openapi.json
+(cd web && npm run generate:api)                              # rigenera il client
+```
+
+La CI fallisce (`npm run check:api`) se il client non corrisponde al contratto.
+
+**Importi.** L'API parla in centesimi interi; il frontend non fa mai aritmetica in virgola mobile sugli
+importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts`) replica
+`PandaCount.Shared/SplitCalculator.cs` e l'ordinamento del server, con gli stessi casi di test.
+
+**CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
+(tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`
+(`base-uri 'none'`: script e stili hanno URL assoluti con `deployUrl`), Trusted Types con le sole
+policy `angular` e `angular#bundler`.
+
+**Test end-to-end.** Non ci sono test e2e nel repository: la prova nel browser (Playwright contro
+l'API in Production) è stata fatta a mano prima del rilascio. Vanno aggiunti con dati sintetici.
+
+### Cambiare tema
+
+Tutte le scelte visive (colori, raggi, spaziature, font, ombre) sono custom properties in
+[`web/src/styles/theme.css`](web/src/styles/theme.css); i componenti usano solo quelle variabili. Ogni
+colore è scritto come `light-dark(<chiaro>, <scuro>)`: il valore usato dipende da `color-scheme`, che
+segue il sistema o la scelta "Aspetto" dell'app (attributo `data-theme` su `<html>`, ricordato in
+`localStorage`). Per un tema diverso basta cambiare i valori in quel file e ricostruire.
 
 ### Migrazioni
 

@@ -20,9 +20,17 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   richieste per token, import/export. `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
 - L'immagine pubblicata è la stessa scansionata da Trivy: push per digest, scansione del digest,
   solo dopo i tag. Nelle pull request la pipeline non ha permessi di scrittura.
-- Header: CSP stretta senza `unsafe-inline`/`unsafe-eval`, HSTS, `nosniff`, `Referrer-Policy:
+- Frontend: il token del gruppo si legge dal fragment, si toglie subito dalla barra con
+  `history.replaceState`, si verifica con `/api/me` e solo allora si salva in `localStorage`; non va mai
+  in URL né nella console. Gli export si scaricano con `fetch` e l'header `Authorization`. Il token di
+  amministrazione resta solo nella memoria della pagina `/admin` (mai `localStorage`/`sessionStorage`).
+  Nessun `innerHTML` né `bypassSecurityTrust*`: i dati sono sempre testo (controllato da lint in CI).
+- Header: CSP stretta senza `unsafe-inline`/`unsafe-eval`, Trusted Types limitati alle policy di
+  Angular (`trusted-types angular angular#bundler`), HSTS, `nosniff`, `Referrer-Policy:
   no-referrer`, `Permissions-Policy`, COOP/CORP `same-origin`, `X-Robots-Tag: noindex`, niente `Server`.
   Nessun cookie e nessun CORS.
 - Storico `audit_events` append-only anche in database (trigger).
 - Nei log non finiscono token, header `Authorization` né corpi delle richieste.
+- Pipeline: `npm ci` con `package-lock.json`, `npm audit` (soglia high), CodeQL per C# e TypeScript,
+  Dependabot anche per npm.
 - Immagine chiseled senza shell, utente non root, compatibile con filesystem in sola lettura.
