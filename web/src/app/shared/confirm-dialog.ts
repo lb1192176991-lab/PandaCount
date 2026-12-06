@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, ElementRef, effect, inject, signal, viewChild } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, effect, inject, signal, untracked, viewChild } from '@angular/core';
 import { Confirm, inputValue } from '../core/ui';
 
 /** Finestra di conferma: <dialog> nativo (focus intrappolato, Esc per annullare). */
@@ -20,7 +20,7 @@ import { Confirm, inputValue } from '../core/ui';
             </label>
           }
           <div class="dialog__actions">
-            <button type="button" class="btn btn--ghost" (click)="confirm.close(false)">Annulla</button>
+            <button #cancel type="button" class="btn btn--ghost" (click)="confirm.close(false)">Annulla</button>
             <button
               type="submit"
               class="btn"
@@ -41,13 +41,25 @@ export class ConfirmDialog {
   protected readonly typed = signal('');
   protected readonly value = inputValue;
   private readonly dialog = viewChild.required<ElementRef<HTMLDialogElement>>('dialog');
+  private readonly cancel = viewChild<ElementRef<HTMLButtonElement>>('cancel');
+  private readonly injector = inject(Injector);
 
   constructor() {
     effect(() => {
       const el = this.dialog().nativeElement;
-      if (this.confirm.pending()) {
-        this.typed.set('');
-        if (!el.open) el.showModal();
+      const pending = this.confirm.pending();
+      if (pending) {
+        untracked(() => this.typed.set(''));
+        // Si apre dopo il render del contenuto, così il focus va su "Annulla" (scelta sicura) e non sul
+        // <dialog> vuoto.
+        afterNextRender(
+          () => {
+            if (this.confirm.pending() !== pending) return;
+            if (!el.open) el.showModal();
+            this.cancel()?.nativeElement.focus();
+          },
+          { injector: this.injector },
+        );
       } else if (el.open) el.close();
     });
   }
