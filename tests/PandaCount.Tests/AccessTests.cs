@@ -69,18 +69,119 @@ public class AccessTests
     }
 
     [Fact]
-    public async Task Too_many_failed_attempts_return_429_with_retry_after()
+    public async Task Failed_attempts_are_limited_but_valid_tokens_always_pass()
     {
         await using var app = new TestApp(new() { ["Access:FailedAttemptsPerMinute"] = "3" });
         var g = await app.CreateGroupAsync();
         var bad = app.ForToken("sbagliato");
         for (var i = 0; i < 3; i++)
             Assert.Equal(HttpStatusCode.Unauthorized, (await bad.GetAsync("/api/me")).StatusCode);
+
+        // Oltre il limite i tentativi sbagliati ricevono 429 con Retry-After...
         var blocked = await bad.GetAsync("/api/me");
         Assert.Equal(HttpStatusCode.TooManyRequests, blocked.StatusCode);
-        Assert.True(blocked.Headers.RetryAfter is not null);
-        // Anche gli altri tentativi dallo stesso IP restano bloccati per la finestra.
-        Assert.Equal(HttpStatusCode.TooManyRequests, (await g.Client().GetAsync("/api/me")).StatusCode);
+        Assert.NotNull(blocked.Headers.RetryAfter);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await app.ForToken("altro-token-sbagliato").GetAsync("/api/admin/groups")).StatusCode);
+
+        // ...ma dallo stesso IP un token valido (gruppo o admin) passa sempre e non consuma il limite.
+        for (var i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.OK, (await g.Client().GetAsync("/api/me")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await app.Admin().GetAsync("/api/admin/groups")).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await bad.GetAsync("/api/me")).StatusCode);
+    }
+
+    private static HttpRequestMessage Me(string token, string remoteIp, string? forwardedFor = null)
+    {
+        var req = new HttpRequestMessage(HttpMethod.Get, "/api/me");
+        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        req.Headers.Add(TestApp.RemoteIpHeader, remoteIp);
+        if (forwardedFor is not null) req.Headers.Add("X-Forwarded-For", forwardedFor);
+        return req;
+    }
+
+    [Fact]
+    public async Task Failed_attempts_from_ipv6_are_counted_per_64_prefix()
+    {
+        await using var app = new TestApp(new() { ["Access:FailedAttemptsPerMinute"] = "2" });
+        var c = app.Anonymous();
+        // Indirizzi diversi nella stessa /64 condividono il limite.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "2001:db8:1:2::1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "2001:db8:1:2::abcd"))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await c.SendAsync(Me("x", "2001:db8:1:2:ffff:ffff:ffff:ffff"))).StatusCode);
+        // Un'altra /64 ha il suo limite.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "2001:db8:1:3::1"))).StatusCode);
+    }
+
+    [Fact]
+    public void Partition_key_uses_ipv4_address_and_ipv6_64_prefix()
+    {
+        Assert.Equal("192.0.2.7", PandaCount.Api.Infrastructure.FailedAccessLimiter.PartitionKey(IPAddress.Parse("192.0.2.7")));
+        Assert.Equal("192.0.2.7", PandaCount.Api.Infrastructure.FailedAccessLimiter.PartitionKey(IPAddress.Parse("::ffff:192.0.2.7")));
+        Assert.Equal("2001:db8:1:2::/64", PandaCount.Api.Infrastructure.FailedAccessLimiter.PartitionKey(IPAddress.Parse("2001:db8:1:2:3:4:5:6")));
+    }
+
+    [Fact]
+    public async Task Spoofed_forwarded_for_from_undeclared_network_is_ignored()
+    {
+        await using var app = new TestApp(new()
+        {
+            ["Access:FailedAttemptsPerMinute"] = "2",
+            ["Proxy:KnownNetworks"] = "10.0.0.0/8",
+        });
+        var c = app.Anonymous();
+        // Il client 192.0.2.10 non è un proxy dichiarato: cambiare X-Forwarded-For a ogni tentativo non serve.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "192.0.2.10", "198.51.100.1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "192.0.2.10", "198.51.100.2"))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await c.SendAsync(Me("x", "192.0.2.10", "198.51.100.3"))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await c.SendAsync(Me("x", "192.0.2.10"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Forwarded_for_from_declared_proxy_network_is_used()
+    {
+        await using var app = new TestApp(new()
+        {
+            ["Access:FailedAttemptsPerMinute"] = "2",
+            ["Proxy:KnownNetworks"] = "192.168.1.1/32, 10.0.0.0/8",
+        });
+        var c = app.Anonymous();
+        // Il proxy 10.1.2.3 è in una rete dichiarata: conta l'IP del client in X-Forwarded-For.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "10.1.2.3", "203.0.113.1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "192.168.1.1", "203.0.113.1"))).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await c.SendAsync(Me("x", "10.1.2.3", "203.0.113.1"))).StatusCode);
+        // Un altro client dietro lo stesso proxy non è bloccato.
+        Assert.Equal(HttpStatusCode.Unauthorized, (await c.SendAsync(Me("x", "10.1.2.3", "203.0.113.2"))).StatusCode);
+    }
+
+    [Fact]
+    public async Task Startup_warns_when_proxy_networks_are_missing_outside_development()
+    {
+        await using (var app = new TestApp())
+        {
+            await app.CreateGroupAsync();
+            Assert.Contains(app.Logs.Events, e => e.Level == Serilog.Events.LogEventLevel.Warning
+                                                 && e.RenderMessage().Contains("Proxy__KnownNetworks è vuoto"));
+        }
+        await using (var app = new TestApp(new() { ["Proxy:KnownNetworks"] = "172.18.0.0/16" }))
+        {
+            await app.CreateGroupAsync();
+            Assert.DoesNotContain(app.Logs.Events, e => e.RenderMessage().Contains("Proxy__KnownNetworks"));
+        }
+    }
+
+    [Fact]
+    public async Task General_per_token_limit_returns_429_only_for_that_token()
+    {
+        await using var app = new TestApp(new() { ["Access:RequestsPerMinutePerToken"] = "5" });
+        var a = await app.CreateGroupAsync("A");
+        var b = await app.CreateGroupAsync("B");
+        for (var i = 0; i < 5; i++)
+            Assert.Equal(HttpStatusCode.OK, (await a.Client().GetAsync("/api/me")).StatusCode);
+        var limited = await a.Client().GetAsync("/api/members");
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+        Assert.NotNull(limited.Headers.RetryAfter);
+        Assert.Equal("no-store", limited.Headers.CacheControl?.ToString());
+        Assert.Equal(HttpStatusCode.OK, (await b.Client().GetAsync("/api/me")).StatusCode);
     }
 
     [Fact]
@@ -201,13 +302,20 @@ public class AccessTests
     }
 
     [Fact]
-    public async Task Large_bodies_are_rejected()
+    public async Task Large_bodies_are_rejected_with_413_and_no_store()
     {
         await using var app = new TestApp();
         var g = await app.CreateGroupAsync();
         var big = new string('a', 2 * 1024 * 1024);
-        var res = await g.Client().PostAsync("/api/members",
-            new StringContent($"{{\"name\":\"{big}\"}}", new MediaTypeHeaderValue("application/json")));
-        Assert.True(res.StatusCode is HttpStatusCode.RequestEntityTooLarge or HttpStatusCode.BadRequest, res.StatusCode.ToString());
+        var body = $"{{\"name\":\"{big}\"}}";
+
+        var res = await g.Client().PostAsync("/api/members", new StringContent(body, new MediaTypeHeaderValue("application/json")));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, res.StatusCode);
+        Assert.Equal("no-store", res.Headers.CacheControl?.ToString());
+
+        // Il limite sul corpo risponde prima del controllo del token: anche qui no-store.
+        var anon = await app.Anonymous().PostAsync("/api/members", new StringContent(body, new MediaTypeHeaderValue("application/json")));
+        Assert.Equal(HttpStatusCode.RequestEntityTooLarge, anon.StatusCode);
+        Assert.Equal("no-store", anon.Headers.CacheControl?.ToString());
     }
 }

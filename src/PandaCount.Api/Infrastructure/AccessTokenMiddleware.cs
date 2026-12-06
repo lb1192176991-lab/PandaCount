@@ -32,7 +32,7 @@ public sealed class AccessOptions
 }
 
 /// <summary>
-/// Limite stretto sui tentativi falliti, per IP, con il rate limiter di System.Threading.RateLimiting
+/// Limite stretto sui tentativi falliti, per IP (IPv6: per /64), con il rate limiter di System.Threading.RateLimiting
 /// (lo stesso usato dal middleware di ASP.NET Core). Si consuma un permesso solo quando il token è sbagliato.
 /// </summary>
 public sealed class FailedAccessLimiter : IDisposable
@@ -60,9 +60,19 @@ public sealed class FailedAccessLimiter : IDisposable
         return lease.IsAcquired;
     }
 
-    /// <summary>True se l'IP ha già esaurito i tentativi (senza consumarne altri).</summary>
-    public bool IsBlocked(string ip) =>
-        _limiter.GetStatistics(ip) is { CurrentAvailablePermits: <= 0 };
+    /// <summary>
+    /// Chiave del limite per un indirizzo: l'IPv4 così com'è, per IPv6 il prefisso /64
+    /// (un singolo host IPv6 di solito controlla un'intera /64 e potrebbe cambiare indirizzo a ogni tentativo).
+    /// </summary>
+    public static string PartitionKey(System.Net.IPAddress? address)
+    {
+        if (address is null) return "sconosciuto";
+        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
+        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return address.ToString();
+        var bytes = address.GetAddressBytes();
+        Array.Clear(bytes, 8, 8);
+        return new System.Net.IPAddress(bytes) + "/64";
+    }
 
     public void Dispose() => _limiter.Dispose();
 }
@@ -93,18 +103,10 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
             return;
         }
 
-        // Le risposte dell'API non vanno mai in cache (contengono dati del gruppo).
-        http.Response.Headers.CacheControl = "no-store";
-
+        // Cache-Control: no-store è già impostato da SecurityHeadersMiddleware, all'inizio della pipeline.
+        // Il limite sui tentativi falliti NON si controlla qui: un token valido passa sempre, anche da un IP
+        // che ha appena sbagliato molte volte; il limite si consuma e si applica solo nei rifiuti (Reject).
         var ip = http.Connection.RemoteIpAddress?.ToString() ?? "sconosciuto";
-        if (limiter.IsBlocked(ip))
-        {
-            logger.LogWarning("Richiesta bloccata da {RemoteIp}: troppi tentativi con token non valido.", ip);
-            http.Response.Headers.RetryAfter = "60";
-            await WriteProblem(http, problems, StatusCodes.Status429TooManyRequests,
-                "Troppi tentativi con un link non valido. Riprova tra un minuto.");
-            return;
-        }
 
         var token = Secrets.ReadBearer(http.Request);
 
@@ -188,7 +190,7 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
         // Il token ricevuto non si registra mai, nemmeno se sbagliato.
         logger.LogWarning("Accesso {Kind} negato a {RemoteIp}: token {TokenState}.",
             kind, ip, token is null ? "mancante" : "non valido");
-        if (!limiter.TryRegisterFailure(ip, out var retryAfter))
+        if (!limiter.TryRegisterFailure(FailedAccessLimiter.PartitionKey(http.Connection.RemoteIpAddress), out var retryAfter))
         {
             http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(CultureInfo.InvariantCulture);
             await WriteProblem(http, problems, StatusCodes.Status429TooManyRequests,

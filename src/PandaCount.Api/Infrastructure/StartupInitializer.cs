@@ -34,10 +34,30 @@ public static class StartupInitializer
         await using var scope = services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<PandaCountDbContext>();
         var logger = scope.ServiceProvider.GetRequiredService<ILoggerFactory>().CreateLogger("PandaCount.Startup");
-        await db.Database.MigrateAsync(ct);
+        WarnAboutProxyConfiguration(
+            scope.ServiceProvider.GetRequiredService<IConfiguration>(),
+            scope.ServiceProvider.GetRequiredService<IHostEnvironment>(),
+            logger);
+        using (Serilog.Context.LogContext.PushProperty(Logging.StartupMigrationProperty, true))
+            await db.Database.MigrateAsync(ct);
         var groups = await db.Groups.CountAsync(ct);
         logger.LogInformation("Database pronto, {Groups} gruppi.", groups);
         if (groups == 0)
             logger.LogWarning("Nessun gruppo: creane uno con POST /api/admin/groups (token di amministrazione).");
+    }
+
+    /// <summary>
+    /// Senza Proxy__KnownNetworks l'header X-Forwarded-For viene ignorato: dietro un reverse proxy tutte le
+    /// richieste sembrano arrivare dall'IP del proxy, quindi il limite sui tentativi falliti (per IP) blocca
+    /// tutti insieme e i log non hanno l'IP vero. Non ferma l'avvio (senza proxy è la configurazione giusta).
+    /// </summary>
+    public static void WarnAboutProxyConfiguration(IConfiguration config, IHostEnvironment env, ILogger logger)
+    {
+        if (env.IsDevelopment() || ProxySetup.ReadNetworks(config).Count > 0) return;
+        logger.LogWarning(
+            "Proxy__KnownNetworks è vuoto: X-Forwarded-For viene ignorato e ogni richiesta risulta arrivare dall'IP " +
+            "della connessione. Se PandaCount è dietro un reverse proxy, imposta Proxy__KnownNetworks con la rete del proxy " +
+            "(es. \"172.18.0.0/16\" o più reti separate da virgole), altrimenti il limite sui tentativi falliti vale " +
+            "per tutti gli utenti insieme e i log mostrano solo l'IP del proxy.");
     }
 }

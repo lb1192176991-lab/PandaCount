@@ -66,10 +66,11 @@ var app = builder.Build();
 
 await StartupInitializer.MigrateAsync(app.Services);
 
-app.UseForwardedHeaders();
 // Prima di tutto il resto: un eventuale token nel percorso non deve arrivare ai log.
 app.UseMiddleware<SecretPathMaskingMiddleware>();
+// Header di sicurezza e no-store per /api su ogni risposta, anche quelle generate dai middleware successivi.
 app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseForwardedHeaders();
 app.UsePandaCountRequestLogging();
 app.UseExceptionHandler();
 app.UseStatusCodePages();

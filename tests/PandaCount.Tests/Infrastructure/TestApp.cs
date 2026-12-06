@@ -1,7 +1,9 @@
 using System.Collections.Concurrent;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -53,7 +55,34 @@ public sealed class TestApp : WebApplicationFactory<Program>
     {
         builder.UseEnvironment(Environment);
         foreach (var (k, v) in _settings) builder.UseSetting(k, v);
-        builder.ConfigureTestServices(s => s.AddSingleton<ILogEventSink>(Logs));
+        builder.ConfigureTestServices(s =>
+        {
+            s.AddSingleton<ILogEventSink>(Logs);
+            s.AddTransient<IStartupFilter, RemoteIpStartupFilter>();
+        });
+    }
+
+    /// <summary>
+    /// TestServer non ha un IP del client: con l'header <see cref="RemoteIpHeader"/> il test sceglie l'IP
+    /// della connessione (prima di qualsiasi middleware dell'app, ForwardedHeaders compreso).
+    /// </summary>
+    public const string RemoteIpHeader = "X-Test-Remote-Ip";
+
+    private sealed class RemoteIpStartupFilter : IStartupFilter
+    {
+        public Action<IApplicationBuilder> Configure(Action<IApplicationBuilder> next) => app =>
+        {
+            app.Use((http, nextMiddleware) =>
+            {
+                if (http.Request.Headers.TryGetValue(RemoteIpHeader, out var ip))
+                {
+                    http.Connection.RemoteIpAddress = System.Net.IPAddress.Parse(ip.ToString());
+                    http.Request.Headers.Remove(RemoteIpHeader);
+                }
+                return nextMiddleware(http);
+            });
+            next(app);
+        };
     }
 
     /// <summary>Client senza autenticazione.</summary>

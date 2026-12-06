@@ -153,9 +153,14 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
 
     public Task InvokeAsync(HttpContext http)
     {
+        // Deciso qui, all'inizio della pipeline, prima di routing e fallback SPA: così anche i 413 del limite
+        // sul corpo e i 429 del rate limiter (che rispondono prima del controllo del token) hanno no-store.
+        var isApi = http.Request.Path.StartsWithSegments("/api");
         http.Response.OnStarting(() =>
         {
             var h = http.Response.Headers;
+            // Le risposte dell'API non vanno mai in cache (contengono dati del gruppo).
+            if (isApi) h.CacheControl = "no-store";
             h.ContentSecurityPolicy = ContentSecurityPolicy;
             h.StrictTransportSecurity = "max-age=63072000";
             h.XContentTypeOptions = "nosniff";
