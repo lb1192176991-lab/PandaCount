@@ -1,4 +1,5 @@
-import { compareGuid, compareOrdinalIgnoreCase, previewSplit, serverOrder, splitEqual, splitWeighted } from './split';
+import vectors from '../../../../docs/split-vectors.json';
+import { compareGuid, compareOrdinal, previewSplit, serverOrder, splitEqual, splitWeighted } from './split';
 
 // Stessi casi di tests/PandaCount.Tests/UnitTests.cs (SplitCalculatorTests).
 describe('splitEqual (come SplitCalculator.Equal)', () => {
@@ -44,22 +45,47 @@ describe('splitWeighted (come SplitCalculator.Weighted)', () => {
 });
 
 describe('ordine del server', () => {
-  it('OrdinalIgnoreCase: maiuscole ignorate, poi unità UTF-16', () => {
-    expect(compareOrdinalIgnoreCase('anna', 'Bruno')).toBeLessThan(0);
-    expect(compareOrdinalIgnoreCase('ANNA', 'anna')).toBe(0);
-    expect(compareOrdinalIgnoreCase('Zoe', 'Ábaco')).toBeLessThan(0); // 'Á' (U+00C1) viene dopo 'Z'
-    expect(compareOrdinalIgnoreCase('Ann', 'Anna')).toBeLessThan(0);
+  it('ordinale: unità UTF-16, maiuscole prima delle minuscole', () => {
+    expect(compareOrdinal('Bruno', 'anna')).toBeLessThan(0);
+    expect(compareOrdinal('ANNA', 'anna')).toBeLessThan(0);
+    expect(compareOrdinal('Zoe', 'Ábaco')).toBeLessThan(0); // 'Á' (U+00C1) viene dopo 'Z'
+    expect(compareOrdinal('Ann', 'Anna')).toBeLessThan(0);
+    expect(compareOrdinal('Simone', 'Sıla')).toBeLessThan(0); // 'ı' (U+0131) dopo 'm'
+  });
+
+  it('Sıla e Simone, 10,01 € in parti uguali: il centesimo va a Simone come sul server', () => {
+    const p = previewSplit('equal', 1001, [
+      { id: 'a0000000-0000-4000-8000-000000000002', name: 'Sıla' },
+      { id: 'b0000000-0000-4000-8000-000000000001', name: 'Simone' },
+    ]);
+    expect(p.roundingMemberIds).toEqual(['b0000000-0000-4000-8000-000000000001']);
   });
 
   it('a parità di nome decide l\'id (ordine di Guid.CompareTo)', () => {
     expect(compareGuid('0000000a-0000-0000-0000-000000000000', '00000009-ffff-0000-0000-000000000000')).toBeGreaterThan(0);
     const members = [
-      { id: 'b0000000-0000-0000-0000-000000000000', name: 'carla' },
+      { id: 'b0000000-0000-0000-0000-000000000000', name: 'Carla' },
       { id: 'a0000000-0000-0000-0000-000000000000', name: 'Carla' },
-      { id: 'c0000000-0000-0000-0000-000000000000', name: 'anna' },
+      { id: 'c0000000-0000-0000-0000-000000000000', name: 'Anna' },
     ];
     expect(serverOrder(members).map((m) => m.id[0])).toEqual(['c', 'a', 'b']);
   });
+});
+
+// Vettori generati dal backend (tests/PandaCount.Tests/SplitVectorsTests.cs): stesso ordine e stessi importi.
+describe('parità con SplitCalculator (docs/split-vectors.json)', () => {
+  it('contiene i casi difficili', () => {
+    expect(vectors.length).toBeGreaterThan(5);
+  });
+  for (const c of vectors) {
+    it(c.name, () => {
+      const participants = c.members.map((m, i) => ({ ...m, weight: c.weights?.[i] ?? null }));
+      const p = previewSplit(c.mode as 'equal' | 'weights', c.totalCents, participants);
+      expect(p.lines.map((l) => l.memberId)).toEqual(c.order);
+      const amounts = c.amounts as unknown as Record<string, number>;
+      expect(Object.fromEntries(p.lines.map((l) => [l.memberId, l.amountCents]))).toEqual(amounts);
+    });
+  }
 });
 
 describe('previewSplit', () => {

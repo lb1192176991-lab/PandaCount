@@ -7,6 +7,22 @@ namespace PandaCount.Shared;
 public static class SplitCalculator
 {
     /// <summary>
+    /// Ordine dei partecipanti per distribuire i centesimi di resto: nome con confronto ordinale
+    /// (unità UTF-16, nessuna regola di maiuscole o di cultura), poi id. È lo stesso ordine del
+    /// confronto nativo delle stringhe in JavaScript, così il client lo replica senza approssimazioni;
+    /// i vettori in docs/split-vectors.json lo verificano su entrambi i lati.
+    /// </summary>
+    public static IOrderedEnumerable<T> OrderForRemainder<T>(IEnumerable<T> items, Func<T, string> name, Func<T, Guid> id) =>
+        items.OrderBy(name, StringComparer.Ordinal).ThenBy(id);
+
+    /// <summary>Confronto usato da <see cref="OrderForRemainder{T}"/>.</summary>
+    public static int CompareForRemainder(string nameA, Guid idA, string nameB, Guid idB)
+    {
+        var byName = string.CompareOrdinal(nameA, nameB);
+        return byName != 0 ? byName : idA.CompareTo(idB);
+    }
+
+    /// <summary>
     /// Parti uguali. I centesimi di resto vanno, uno a testa, ai primi partecipanti
     /// nell'ordine ricevuto (il server ordina per nome, poi per id).
     /// </summary>

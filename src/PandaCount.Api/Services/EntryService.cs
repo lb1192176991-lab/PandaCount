@@ -244,11 +244,8 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             errors.Add(nameof(req.Shares), $"Il membro {s.MemberId} non fa parte del gruppo.");
         errors.ThrowIfAny();
 
-        // Ordine deterministico per distribuire i centesimi di resto: nome, poi id.
-        var ordered = shares
-            .OrderBy(s => members[s.MemberId].Name, StringComparer.OrdinalIgnoreCase)
-            .ThenBy(s => s.MemberId)
-            .ToList();
+        // Ordine deterministico per distribuire i centesimi di resto: nome (ordinale), poi id.
+        var ordered = SplitCalculator.OrderForRemainder(shares, s => members[s.MemberId].Name, s => s.MemberId).ToList();
 
         long[] amounts;
         switch (req.SplitMode)

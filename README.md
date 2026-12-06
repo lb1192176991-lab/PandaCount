@@ -115,7 +115,9 @@ La CI fallisce (`npm run check:api`) se il client non corrisponde al contratto.
 
 **Importi.** L'API parla in centesimi interi; il frontend non fa mai aritmetica in virgola mobile sugli
 importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts`) replica
-`PandaCount.Shared/SplitCalculator.cs` e l'ordinamento del server, con gli stessi casi di test.
+`PandaCount.Shared/SplitCalculator.cs` e il suo ordine (nome con confronto ordinale, poi id): i vettori di
+`docs/split-vectors.json` sono generati dai test C# (`UPDATE_VECTORS=1 dotnet test --filter SplitVectorsTests`)
+e verificati dai test del frontend.
 
 **CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
 (tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`

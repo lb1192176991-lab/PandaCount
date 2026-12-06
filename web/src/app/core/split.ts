@@ -47,22 +47,11 @@ export function splitWeighted(totalCents: number, weights: readonly number[]): n
 }
 
 /**
- * Confronto come StringComparer.OrdinalIgnoreCase di .NET: unità UTF-16 confrontate dopo la
- * conversione in maiuscolo carattere per carattere (mappatura semplice: "ß" resta "ß").
+ * Confronto ordinale come StringComparer.Ordinal di .NET: unità UTF-16, nessuna regola di maiuscole o di
+ * cultura. È esattamente il confronto nativo delle stringhe JavaScript ("<").
  */
-export function compareOrdinalIgnoreCase(a: string, b: string): number {
-  const n = Math.min(a.length, b.length);
-  for (let i = 0; i < n; i++) {
-    const ca = upper(a[i]);
-    const cb = upper(b[i]);
-    if (ca !== cb) return ca - cb;
-  }
-  return a.length - b.length;
-}
-
-function upper(ch: string): number {
-  const u = ch.toUpperCase();
-  return (u.length === 1 ? u : ch).charCodeAt(0);
+export function compareOrdinal(a: string, b: string): number {
+  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 /**
@@ -80,9 +69,9 @@ export interface SplitMember {
   name: string;
 }
 
-/** Ordine del server per distribuire i resti: nome (OrdinalIgnoreCase), poi id. */
+/** Ordine del server per distribuire i resti (SplitCalculator.OrderForRemainder): nome (ordinale), poi id. */
 export function serverOrder<T extends SplitMember>(members: readonly T[]): T[] {
-  return [...members].sort((a, b) => compareOrdinalIgnoreCase(a.name, b.name) || compareGuid(a.id, b.id));
+  return [...members].sort((a, b) => compareOrdinal(a.name, b.name) || compareGuid(a.id, b.id));
 }
 
 export interface SplitLine {
