@@ -36,6 +36,11 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
 
     public IQueryable<Entry> Query(EntryFilter f)
     {
+        var filterErrors = new ValidationErrors();
+        if (!Limits.IsCleanText(f.Q)) filterErrors.Add("q", "Il testo cercato contiene caratteri non ammessi.");
+        if (!Limits.IsCleanText(f.Category)) filterErrors.Add("category", "La categoria contiene caratteri non ammessi.");
+        filterErrors.ThrowIfAny();
+
         var q = db.Entries.AsNoTracking()
             .Include(e => e.PaidBy)
             .Include(e => e.Shares).ThenInclude(s => s.Member)
@@ -59,8 +64,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
 
     public async Task<PagedResult<EntryDto>> ListAsync(EntryFilter f, int page, int pageSize, CancellationToken ct)
     {
-        page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, MaxPageSize);
+        (page, pageSize) = Paging.Clamp(page, pageSize, MaxPageSize);
         var q = Query(f);
         var total = await q.CountAsync(ct);
         var items = await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct);
@@ -82,7 +86,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             CreatedAt = now,
             UpdatedAt = now,
         };
-        Apply(entry, req, shares);
+        Apply(entry, req, shares, members);
         db.Entries.Add(entry);
         var dto = Mapping.ToDto(entry, members);
         audit.Add(AuditAction.Created, AuditEntityType.Entry, entry.Id.ToString(), null, dto);
@@ -99,7 +103,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         var shares = ValidateAndComputeShares(req, members);
         var before = Mapping.ToDto(entry, members);
 
-        Apply(entry, req, shares);
+        Apply(entry, req, shares, members);
         entry.UpdatedAt = time.GetUtcNow();
         var after = Mapping.ToDto(entry, members);
         audit.Add(AuditAction.Updated, AuditEntityType.Entry, entry.Id.ToString(), before, after);
@@ -165,24 +169,31 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     private Task<Dictionary<Guid, Member>> LoadMembersAsync(CancellationToken ct) =>
         db.Members.Where(m => m.GroupId == group.GroupId).ToDictionaryAsync(m => m.Id, ct);
 
-    private static void Apply(Entry entry, EntryRequest req, IReadOnlyList<(Guid MemberId, long Amount)> shares)
+    private static void Apply(Entry entry, EntryRequest req, IReadOnlyList<(Guid MemberId, long Amount)> shares,
+        IReadOnlyDictionary<Guid, Member> members)
     {
         entry.Date = req.Date;
         entry.Type = req.Type;
         entry.Description = req.Description.Trim();
         entry.Category = string.IsNullOrWhiteSpace(req.Category) ? null : req.Category.Trim();
         entry.PaidById = req.PaidById;
+        // Anche la navigazione: altrimenti risposta e snapshot "after" avrebbero l'id nuovo con il nome vecchio.
+        entry.PaidBy = members[req.PaidById];
         entry.TotalCents = req.TotalCents;
 
         // Aggiorna le quote sul posto (la chiave è entry_id + member_id).
         var wanted = shares.ToDictionary(s => s.MemberId, s => s.Amount);
         foreach (var existing in entry.Shares.ToList())
         {
-            if (wanted.Remove(existing.MemberId, out var amount)) existing.AmountCents = amount;
+            if (wanted.Remove(existing.MemberId, out var amount))
+            {
+                existing.AmountCents = amount;
+                existing.Member = members[existing.MemberId];
+            }
             else entry.Shares.Remove(existing);
         }
         foreach (var (memberId, amount) in shares.Where(s => wanted.ContainsKey(s.MemberId)))
-            entry.Shares.Add(new EntryShare { EntryId = entry.Id, MemberId = memberId, AmountCents = amount });
+            entry.Shares.Add(new EntryShare { EntryId = entry.Id, MemberId = memberId, Member = members[memberId], AmountCents = amount });
         // Mantiene l'ordine deterministico anche negli snapshot.
         var order = shares.Select((s, i) => (s.MemberId, i)).ToDictionary(x => x.MemberId, x => x.i);
         entry.Shares.Sort((a, b) => order[a.MemberId].CompareTo(order[b.MemberId]));
@@ -202,18 +213,29 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             errors.Add(nameof(req.Description), "La descrizione è obbligatoria.");
         else if (req.Description.Trim().Length > 500)
             errors.Add(nameof(req.Description), "La descrizione può avere al massimo 500 caratteri.");
+        else if (!Limits.IsCleanText(req.Description))
+            errors.Add(nameof(req.Description), "La descrizione contiene caratteri non ammessi.");
         if (req.Category is { Length: > 100 })
             errors.Add(nameof(req.Category), "La categoria può avere al massimo 100 caratteri.");
+        else if (!Limits.IsCleanText(req.Category))
+            errors.Add(nameof(req.Category), "La categoria contiene caratteri non ammessi.");
         if (req.Date == default)
             errors.Add(nameof(req.Date), "La data è obbligatoria.");
         if (!members.ContainsKey(req.PaidById))
             errors.Add(nameof(req.PaidById), "Il pagante non è un membro del gruppo.");
         if (req.TotalCents < 0)
             errors.Add(nameof(req.TotalCents), "Il totale non può essere negativo.");
+        else if (req.TotalCents > Limits.MaxAmountCents)
+            errors.Add(nameof(req.TotalCents), $"Il totale non può superare {Money.Format(Limits.MaxAmountCents)}.");
         if (!Enum.IsDefined(req.SplitMode))
             errors.Add(nameof(req.SplitMode), "Modalità di divisione non valida: usa exact, equal o weights.");
 
         var shares = req.Shares ?? [];
+        if (shares.Count > Limits.MaxSharesPerEntry)
+        {
+            errors.Add(nameof(req.Shares), $"Al massimo {Limits.MaxSharesPerEntry} quote per movimento.");
+            errors.ThrowIfAny();
+        }
         if (shares.Count == 0 && req.TotalCents > 0)
             errors.Add(nameof(req.Shares), "Indica almeno un membro tra cui dividere il totale.");
         if (shares.Select(s => s.MemberId).Distinct().Count() != shares.Count)
@@ -235,8 +257,8 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
                 amounts = ordered.Count == 0 ? [] : SplitCalculator.Equal(req.TotalCents, ordered.Count);
                 break;
             case SplitMode.Weights:
-                if (ordered.Any(s => s.Weight is null or <= 0))
-                    errors.Add(nameof(req.Shares), "Con la divisione per quote ogni membro deve avere un peso intero positivo.");
+                if (ordered.Any(s => s.Weight is null or <= 0 or > Limits.MaxWeight))
+                    errors.Add(nameof(req.Shares), $"Con la divisione per quote ogni membro deve avere un peso intero tra 1 e {Limits.MaxWeight}.");
                 errors.ThrowIfAny();
                 amounts = ordered.Count == 0 ? [] : SplitCalculator.Weighted(req.TotalCents, ordered.Select(s => s.Weight!.Value).ToList());
                 break;
@@ -245,9 +267,12 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
                     errors.Add(nameof(req.Shares), "Con gli importi esatti ogni quota deve avere un importo.");
                 else if (ordered.Any(s => s.AmountCents < 0))
                     errors.Add(nameof(req.Shares), "Le quote non possono essere negative.");
+                else if (ordered.Any(s => s.AmountCents > Limits.MaxAmountCents))
+                    errors.Add(nameof(req.Shares), $"Una quota non può superare {Money.Format(Limits.MaxAmountCents)}.");
                 errors.ThrowIfAny();
                 amounts = ordered.Select(s => s.AmountCents!.Value).ToArray();
-                var sum = amounts.Sum();
+                var sum = 0L;
+                foreach (var a in amounts) sum = checked(sum + a);
                 if (sum != req.TotalCents)
                     errors.Add(nameof(req.Shares),
                         $"La somma delle quote ({Money.Format(sum)}) è diversa dal totale ({Money.Format(req.TotalCents)}).");

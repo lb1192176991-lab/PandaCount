@@ -11,7 +11,11 @@ public static class Mapping
     /// <summary>Converte un movimento; i nomi dei membri arrivano dalle navigazioni o dal dizionario passato.</summary>
     public static EntryDto ToDto(Entry e, IReadOnlyDictionary<Guid, Member>? members = null)
     {
-        string NameOf(Guid id, Member? nav) => nav?.Name ?? (members is not null && members.TryGetValue(id, out var m) ? m.Name : "");
+        // Il dizionario, se c'è, vince sulle navigazioni; una navigazione che punta a un altro id non vale.
+        string NameOf(Guid id, Member? nav) =>
+            members is not null && members.TryGetValue(id, out var m) ? m.Name
+            : nav is not null && nav.Id == id ? nav.Name
+            : "";
 
         return new EntryDto(
             e.Id,
@@ -40,16 +44,17 @@ public static class Money
         NegativeSign = "-",
     };
 
+    private const decimal MaxConvertible = long.MaxValue / 100;
+
     /// <summary>Euro decimali → centesimi. Fallisce se ci sono più di due decimali.</summary>
     public static bool TryToCents(decimal amount, out long cents)
     {
-        var scaled = amount * 100m;
-        if (scaled != decimal.Truncate(scaled) || scaled > long.MaxValue || scaled < long.MinValue)
-        {
-            cents = 0;
-            return false;
-        }
-        cents = (long)scaled;
+        cents = 0;
+        // Controllo dell'ordine di grandezza PRIMA della moltiplicazione: amount * 100m può andare in overflow.
+        if (amount > MaxConvertible || amount < -MaxConvertible) return false;
+        var scaled = checked(amount * 100m);
+        if (scaled != decimal.Truncate(scaled)) return false;
+        cents = checked((long)scaled);
         return true;
     }
 

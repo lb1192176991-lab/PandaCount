@@ -58,6 +58,22 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
             });
         }
 
+        // Violazione di un vincolo unique (es. due richieste parallele che creano lo stesso membro):
+        // il controllo applicativo è passato per entrambe, il database ne ha fermata una. È un conflitto, non un 500.
+        if (IsUniqueViolation(exception))
+        {
+            http.Response.StatusCode = StatusCodes.Status409Conflict;
+            return await problemDetails.TryWriteAsync(new ProblemDetailsContext
+            {
+                HttpContext = http,
+                ProblemDetails = new ProblemDetails
+                {
+                    Status = StatusCodes.Status409Conflict,
+                    Title = "Conflitto con una modifica contemporanea: esiste già un elemento con questi dati. Ricarica e riprova.",
+                },
+            });
+        }
+
         if (exception is not ApiProblemException ex) return false;
 
         http.Response.StatusCode = ex.Status;
@@ -66,4 +82,8 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
             : new HttpValidationProblemDetails(ex.Errors) { Status = ex.Status, Title = ex.Title };
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = pd });
     }
+
+    public static bool IsUniqueViolation(Exception exception) =>
+        exception is Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } }
+        || exception is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 }

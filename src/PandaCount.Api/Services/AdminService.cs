@@ -128,6 +128,8 @@ public sealed class AdminService(
         if (trimmed.Length == 0) throw ApiProblemException.Validation("name", "Il nome del gruppo è obbligatorio.");
         if (trimmed.Length > MaxGroupNameLength)
             throw ApiProblemException.Validation("name", $"Il nome può avere al massimo {MaxGroupNameLength} caratteri.");
+        if (!Limits.IsCleanText(trimmed))
+            throw ApiProblemException.Validation("name", "Il nome contiene caratteri non ammessi.");
         return trimmed;
     }
 

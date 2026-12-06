@@ -91,6 +91,8 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         if (trimmed.Length == 0) throw ApiProblemException.Validation("name", "Il nome è obbligatorio.");
         if (trimmed.Length > MaxNameLength)
             throw ApiProblemException.Validation("name", $"Il nome può avere al massimo {MaxNameLength} caratteri.");
+        if (!Limits.IsCleanText(trimmed))
+            throw ApiProblemException.Validation("name", "Il nome contiene caratteri non ammessi.");
         return trimmed;
     }
 }

@@ -37,6 +37,11 @@ public sealed class AuditService(PandaCountDbContext db, GroupContext group)
 {
     public IQueryable<AuditEvent> Query(AuditFilter f)
     {
+        var filterErrors = new ValidationErrors();
+        if (!Limits.IsCleanText(f.EntityId)) filterErrors.Add("entityId", "Il valore contiene caratteri non ammessi.");
+        if (!Limits.IsCleanText(f.Actor)) filterErrors.Add("actor", "Il valore contiene caratteri non ammessi.");
+        filterErrors.ThrowIfAny();
+
         var q = db.AuditEvents.AsNoTracking().Where(a => a.GroupId == group.GroupId);
         if (QueryEnums.Parse<AuditEntityType>(f.EntityType, "entityType") is { } t) q = q.Where(a => a.EntityType == t);
         if (!string.IsNullOrWhiteSpace(f.EntityId)) q = q.Where(a => a.EntityId == f.EntityId);
@@ -50,8 +55,7 @@ public sealed class AuditService(PandaCountDbContext db, GroupContext group)
 
     public async Task<PagedResult<AuditEventDto>> ListAsync(AuditFilter f, int page, int pageSize, CancellationToken ct)
     {
-        page = Math.Max(1, page);
-        pageSize = Math.Clamp(pageSize, 1, EntryService.MaxPageSize);
+        (page, pageSize) = Paging.Clamp(page, pageSize, EntryService.MaxPageSize);
         var q = Query(f);
         var total = await q.CountAsync(ct);
         var items = await q.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);

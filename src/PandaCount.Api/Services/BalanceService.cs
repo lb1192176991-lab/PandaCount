@@ -36,17 +36,19 @@ public sealed class BalanceService(PandaCountDbContext db, GroupContext group)
 
         var paid = new Dictionary<Guid, long>();
         var owed = new Dictionary<Guid, long>();
+        // checked: con il limite di 10^11 centesimi per movimento l'overflow non è raggiungibile, ma se succedesse
+        // deve essere un errore e non un saldo sbagliato.
         foreach (var e in entries)
-            paid[e.PaidById] = paid.GetValueOrDefault(e.PaidById) + Sign(e.Type) * e.TotalCents;
+            paid[e.PaidById] = checked(paid.GetValueOrDefault(e.PaidById) + Sign(e.Type) * e.TotalCents);
         foreach (var s in shares)
-            owed[s.MemberId] = owed.GetValueOrDefault(s.MemberId) + Sign(s.Type) * s.AmountCents;
+            owed[s.MemberId] = checked(owed.GetValueOrDefault(s.MemberId) + Sign(s.Type) * s.AmountCents);
 
         var balances = members
             .Select(m =>
             {
                 var p = paid.GetValueOrDefault(m.Id);
                 var o = owed.GetValueOrDefault(m.Id);
-                return new BalanceDto(m.Id, m.Name, m.ArchivedAt is not null, p, o, p - o);
+                return new BalanceDto(m.Id, m.Name, m.ArchivedAt is not null, p, o, checked(p - o));
             })
             .OrderBy(b => b.MemberName, StringComparer.OrdinalIgnoreCase)
             .ToList();
