@@ -94,6 +94,13 @@ public class AuditEvent
     public string Actor { get; set; } = "";
 
     public Guid? ActorMemberId { get; set; }
+
+    /// <summary>
+    /// True se l'attore è un membro protetto da passkey e la richiesta aveva una sessione verificata:
+    /// in quel caso il nome non è solo dichiarato.
+    /// </summary>
+    public bool ActorVerified { get; set; }
+
     public AuditAction Action { get; set; }
     public AuditEntityType EntityType { get; set; }
     public string? EntityId { get; set; }

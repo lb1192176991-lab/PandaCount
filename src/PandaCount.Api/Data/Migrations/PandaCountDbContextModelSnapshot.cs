@@ -47,6 +47,12 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_member_id");
 
+                    b.Property<bool>("ActorVerified")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false)
+                        .HasColumnName("actor_verified");
+
                     b.Property<string>("After")
                         .HasColumnType("jsonb")
                         .HasColumnName("after");
@@ -262,6 +268,185 @@ namespace PandaCount.Api.Data.Migrations
                     b.ToTable("members", (string)null);
                 });
 
+            modelBuilder.Entity("PandaCount.Api.Data.PasskeyChallenge", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("character varying(20)")
+                        .HasColumnName("kind");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("OptionsJson")
+                        .IsRequired()
+                        .HasColumnType("text")
+                        .HasColumnName("options_json");
+
+                    b.HasKey("Id")
+                        .HasName("pk_passkey_challenges");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_passkey_challenges_expires_at");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_passkey_challenges_group_id");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_passkey_challenges_member_id");
+
+                    b.ToTable("passkey_challenges", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_passkey_challenges_kind", "kind IN ('register', 'login')");
+                        });
+                });
+
+            modelBuilder.Entity("PandaCount.Api.Data.PasskeyCredential", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<byte[]>("CredentialId")
+                        .IsRequired()
+                        .HasMaxLength(1023)
+                        .HasColumnType("bytea")
+                        .HasColumnName("credential_id");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<bool>("IsBackedUp")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_backed_up");
+
+                    b.Property<bool>("IsBackupEligible")
+                        .HasColumnType("boolean")
+                        .HasColumnName("is_backup_eligible");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("name");
+
+                    b.Property<byte[]>("PublicKey")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("public_key");
+
+                    b.Property<long>("SignCount")
+                        .HasColumnType("bigint")
+                        .HasColumnName("sign_count");
+
+                    b.Property<string>("Transports")
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)")
+                        .HasColumnName("transports");
+
+                    b.HasKey("Id")
+                        .HasName("pk_passkey_credentials");
+
+                    b.HasIndex("CredentialId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_passkey_credentials_credential_id");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_passkey_credentials_group_id");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_passkey_credentials_member_id");
+
+                    b.ToTable("passkey_credentials", (string)null);
+                });
+
+            modelBuilder.Entity("PandaCount.Api.Data.PasskeySession", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<Guid>("CredentialId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("credential_id");
+
+                    b.Property<DateTimeOffset>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.Property<byte[]>("TokenHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("token_hash");
+
+                    b.HasKey("Id")
+                        .HasName("pk_passkey_sessions");
+
+                    b.HasIndex("CredentialId")
+                        .HasDatabaseName("ix_passkey_sessions_credential_id");
+
+                    b.HasIndex("ExpiresAt")
+                        .HasDatabaseName("ix_passkey_sessions_expires_at");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_passkey_sessions_group_id");
+
+                    b.HasIndex("MemberId")
+                        .HasDatabaseName("ix_passkey_sessions_member_id");
+
+                    b.HasIndex("TokenHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_passkey_sessions_token_hash");
+
+                    b.ToTable("passkey_sessions", (string)null);
+                });
+
             modelBuilder.Entity("PandaCount.Api.Data.AuditEvent", b =>
                 {
                     b.HasOne("PandaCount.Api.Data.Group", null)
@@ -324,6 +509,72 @@ namespace PandaCount.Api.Data.Migrations
                         .HasConstraintName("fk_members_groups_group_id");
 
                     b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("PandaCount.Api.Data.PasskeyChallenge", b =>
+                {
+                    b.HasOne("PandaCount.Api.Data.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_challenges_groups_group_id");
+
+                    b.HasOne("PandaCount.Api.Data.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_challenges_members_member_id");
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("PandaCount.Api.Data.PasskeyCredential", b =>
+                {
+                    b.HasOne("PandaCount.Api.Data.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_credentials_groups_group_id");
+
+                    b.HasOne("PandaCount.Api.Data.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_credentials_members_member_id");
+
+                    b.Navigation("Member");
+                });
+
+            modelBuilder.Entity("PandaCount.Api.Data.PasskeySession", b =>
+                {
+                    b.HasOne("PandaCount.Api.Data.PasskeyCredential", "Credential")
+                        .WithMany()
+                        .HasForeignKey("CredentialId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_sessions_passkey_credentials_credential_id");
+
+                    b.HasOne("PandaCount.Api.Data.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_sessions_groups_group_id");
+
+                    b.HasOne("PandaCount.Api.Data.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_passkey_sessions_members_member_id");
+
+                    b.Navigation("Credential");
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("PandaCount.Api.Data.Entry", b =>

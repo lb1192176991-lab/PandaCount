@@ -24,6 +24,9 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
     public DbSet<Entry> Entries => Set<Entry>();
     public DbSet<EntryShare> EntryShares => Set<EntryShare>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
+    public DbSet<PasskeyCredential> PasskeyCredentials => Set<PasskeyCredential>();
+    public DbSet<PasskeyChallenge> PasskeyChallenges => Set<PasskeyChallenge>();
+    public DbSet<PasskeySession> PasskeySessions => Set<PasskeySession>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -86,7 +89,54 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
         });
 
+        ConfigurePasskeys(b);
+
         ApplySnakeCase(b);
+    }
+
+    /// <summary>Passkey: credenziali, challenge e sessioni seguono il membro (cascade) e hanno lo stesso filtro sul gruppo.</summary>
+    private void ConfigurePasskeys(ModelBuilder b)
+    {
+        b.Entity<PasskeyCredential>(e =>
+        {
+            e.ToTable("passkey_credentials");
+            e.Property(x => x.CredentialId).HasColumnType("bytea").HasMaxLength(1023).IsRequired();
+            e.Property(x => x.PublicKey).HasColumnType("bytea").IsRequired();
+            e.Property(x => x.Name).HasMaxLength(60).IsRequired();
+            e.Property(x => x.Transports).HasMaxLength(100);
+            e.HasIndex(x => x.CredentialId).IsUnique();
+            e.HasIndex(x => x.MemberId);
+            e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
+        });
+
+        b.Entity<PasskeyChallenge>(e =>
+        {
+            e.ToTable("passkey_challenges", t => t.HasCheckConstraint("ck_passkey_challenges_kind", "kind IN ('register', 'login')"));
+            e.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            e.Property(x => x.OptionsJson).IsRequired();
+            e.HasIndex(x => x.ExpiresAt);
+            e.HasIndex(x => x.MemberId);
+            e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
+        });
+
+        b.Entity<PasskeySession>(e =>
+        {
+            e.ToTable("passkey_sessions");
+            e.Property(x => x.TokenHash).HasColumnType("bytea").IsRequired();
+            e.HasIndex(x => x.TokenHash).IsUnique();
+            e.HasIndex(x => x.MemberId);
+            e.HasIndex(x => x.ExpiresAt);
+            e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.Credential).WithMany().HasForeignKey(x => x.CredentialId).OnDelete(DeleteBehavior.Cascade);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
+        });
+
+        b.Entity<AuditEvent>().Property(x => x.ActorVerified).HasDefaultValue(false);
     }
 
     /// <summary>Enum salvati come le stesse stringhe usate nel JSON.</summary>
