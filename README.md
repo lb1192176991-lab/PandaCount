@@ -87,6 +87,34 @@ passkey.
 
 Cosa protegge e cosa no: [`SECURITY.md`](SECURITY.md).
 
+## Annullare le modifiche
+
+Lo storico delle modifiche non si riscrive mai: annullare è una **modifica nuova** che riporta le cose a com'erano
+prima, e resta anch'essa nello storico (azione `reverted`, con il riferimento all'evento annullato). Per questo
+anche un annullamento si può annullare.
+
+- **Dal dettaglio di un movimento**: ogni voce dello «Storico delle modifiche» ha «Torna a com'era prima». Il
+  movimento torna alla versione precedente a *quella* modifica, anche se è stato cambiato ancora dopo; sulla voce
+  dell'aggiunta il movimento viene eliminato (resta ripristinabile).
+- **Dalla pagina Attività**: «Annulla» sugli eventi annullabili (movimenti, membri aggiunti, rinominati,
+  archiviati o eliminati, importazioni). La pagina ha anche i filtri per azione, autore e periodo.
+- **Importazioni**: annullare un'importazione elimina i suoi movimenti che nessuno ha toccato dopo (quelli
+  modificati restano, e vengono elencati) e toglie o archivia i membri che aveva creato e che restano senza
+  movimenti. Le importazioni fatte con una versione precedente non registrano che cosa hanno creato: non si
+  annullano in blocco (i singoli movimenti sì).
+- **Dall'amministrazione** (`/admin` → «Storico» nella scheda del gruppo): elenco di tutti gli eventi del
+  gruppo, «Annulla» per evento (anche rinomina, valuta e archiviazione del gruppo, e senza i vincoli dei nomi
+  protetti) e **«Riporta il gruppo a una data»**: movimenti e membri tornano com'erano in quel momento. Si può
+  scrivere data e ora oppure usare «Riporta il gruppo a qui» su un evento (lo stato subito dopo quell'evento).
+  Prima della conferma c'è sempre l'anteprima con quanti movimenti e membri cambierebbero e che cosa verrebbe
+  saltato. Nome del gruppo, link e nomi protetti non vengono toccati.
+
+Non si annullano: la creazione del gruppo, il link rigenerato, gli eventi dei nomi protetti. Un gruppo archiviato è
+in sola lettura (annulla solo l'amministrazione); senza rete i pulsanti sono disattivati come le altre modifiche;
+un membro con il nome protetto lo riporta a prima solo chi ne ha la chiave, o l'amministrazione.
+Dettagli e casi limite in [`docs/api.md`](docs/api.md#annullamento-delle-modifiche); test in
+`tests/PandaCount.Tests/RevertTests.cs` e `web/e2e/revert.e2e.ts`.
+
 ## Struttura
 
 ```text
@@ -242,7 +270,7 @@ ambiente Production che serve la build (in CI nel job `e2e`):
 (cd web && npm run build)
 ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:8080 \
   ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" Admin__Token=<almeno 32 caratteri> \
-  ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --project src/PandaCount.Api
+  ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --no-launch-profile --project src/PandaCount.Api
 cd web && npx playwright install chromium   # una volta
 E2E_ADMIN_TOKEN=<lo stesso token> npm run e2e
 ```

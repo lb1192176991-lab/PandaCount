@@ -3222,6 +3222,113 @@
         ]
       }
     },
+    "/api/audit/{eventId}/revert": {
+      "post": {
+        "tags": [
+          "Storico"
+        ],
+        "summary": "Annulla una modifica: riporta il movimento, il membro o l'import a com'era prima di quell'evento.",
+        "description": "Lo storico resta append-only: l'annullamento è una modifica nuova, registrata con azione reverted e revertsEventId. Movimento: torna allo snapshot before dell'evento (creato o importato: eliminazione logica), anche se ci sono modifiche successive. Membro: nome e archiviazione di prima; creato: eliminato se senza movimenti; eliminato: ricreato con lo stesso id. Import (solo con batchId): elimina i movimenti del batch non modificati dopo e i membri che aveva creato rimasti senza movimenti. 409 se non c'è nulla da annullare, se l'evento non è annullabile (gruppo, link, chiavi, import senza batchId) o se lo stato di prima non è più applicabile (membri che non esistono più, nome occupato). 403 per i membri con il nome protetto.",
+        "operationId": "RevertAuditEvent",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/admin/groups": {
       "get": {
         "tags": [
@@ -4312,6 +4419,385 @@
           },
           "415": {
             "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/audit": {
+      "get": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Storico di un gruppo, dal più recente, con gli stessi filtri di GET /api/audit.",
+        "operationId": "AdminListGroupAuditEvents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityType",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "entry",
+                "member",
+                "import",
+                "group"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorMemberId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "created",
+                "updated",
+                "deleted",
+                "restored",
+                "imported",
+                "tokenRotated",
+                "memberKeyAdded",
+                "memberKeyRemoved",
+                "memberKeysReset",
+                "reverted"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAuditEventDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/audit/{eventId}/revert": {
+      "post": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Annulla una modifica come POST /api/audit/{eventId}/revert, con attore admin: senza i vincoli dei nomi protetti, anche in un gruppo archiviato, e in più per rinomina, valuta e archiviazione del gruppo.",
+        "operationId": "AdminRevertAuditEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/revert-to": {
+      "post": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Riporta movimenti e membri del gruppo allo stato che avevano in un istante. Con dryRun=true non salva nulla e restituisce l'anteprima.",
+        "description": "Per ogni movimento o membro con eventi successivi all'istante: torna allo snapshot before del primo evento successivo; se è stato creato dopo, viene eliminato (i membri con movimenti si archiviano). Una sola transazione; la risposta è il riepilogo, con quello che è stato saltato e perché. Nome, valuta e archiviazione del gruppo, link e nomi protetti non cambiano.",
+        "operationId": "AdminRevertGroupTo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevertToRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -5783,6 +6269,100 @@
           "memberKeys": {
             "type": "integer",
             "format": "int32"
+          }
+        }
+      },
+      "RevertResultDto": {
+        "required": [
+          "dryRun",
+          "entriesRestored",
+          "entriesDeleted",
+          "membersRestored",
+          "membersDeleted",
+          "membersArchived",
+          "groupRestored",
+          "skipped",
+          "eventIds"
+        ],
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "entriesRestored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "entriesDeleted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membersRestored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membersDeleted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membersArchived": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "groupRestored": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevertSkippedDto"
+            }
+          },
+          "eventIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "RevertSkippedDto": {
+        "required": [
+          "entityType",
+          "entityId",
+          "label",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "$ref": "#/components/schemas/AuditEntityType"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RevertToRequest": {
+        "required": [
+          "timestamp"
+        ],
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": false
           }
         }
       },

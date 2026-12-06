@@ -215,6 +215,76 @@ Le somme sono aggregazioni in SQL (`GROUP BY`): il server non carica i movimenti
 |---|---|---|
 | GET | `/api/audit` | `PagedResult<AuditEventDto>` dal più recente; filtri `entityType`, `entityId`, `actor`, `actorMemberId`, `action`, `from`, `to`, `page`, `pageSize` |
 
+### Annullamento delle modifiche
+
+Lo storico è append-only: annullare non cancella nulla, è una **modifica nuova** che riapplica lo snapshot
+`before` di un evento. Viene registrata con azione `reverted` e `revertsEventId` che indica l'evento annullato;
+anche un evento `reverted` si può annullare.
+
+| Metodo | Percorso | Corpo | Risposta |
+|---|---|---|---|
+| POST | `/api/audit/{eventId}/revert` | | `RevertResultDto`. Token del gruppo. `404` se l'evento non è di questo gruppo. |
+| GET | `/api/admin/groups/{id}/audit` | | `PagedResult<AuditEventDto>` dal più recente, stessi filtri di `GET /api/audit`. `Admin__Token`. |
+| POST | `/api/admin/groups/{id}/audit/{eventId}/revert` | | `RevertResultDto`, attore `admin`. `Admin__Token`. |
+| POST | `/api/admin/groups/{id}/revert-to` | `RevertToRequest` | `RevertResultDto`. `Admin__Token`. `400` se `timestamp` manca o è nel futuro. |
+
+**Che cosa fa `POST /api/audit/{eventId}/revert`**, secondo l'entità dell'evento. L'entità torna a com'era
+*prima di quell'evento*, anche se dopo ci sono state altre modifiche:
+
+| Evento | Effetto |
+|---|---|
+| movimento `created` / `imported` | eliminazione logica (ripristinabile) |
+| movimento `updated`, `deleted`, `restored`, `reverted` | riapplica `before`: contenuto, quote (anche valuta originale, cambio e `originalAmountCents`) e stato eliminato/attivo. `version` cresce di 1. `409` se lo snapshot cita membri che non esistono più, o una valuta originale uguale alla valuta attuale del gruppo |
+| membro `updated` | nome e archiviazione di prima; `409` se il nome è ora di un altro membro |
+| membro `created` | elimina il membro; `409` se ha movimenti (anche eliminati) |
+| membro `deleted` | ricrea il membro con lo stesso `id` e la stessa `createdAt`; `409` se il nome è occupato |
+| membro `reverted` | come sopra, secondo la forma dell'evento (`before` assente → elimina; `after` assente → ricrea; altrimenti riapplica `before`) |
+| import `imported` (riepilogo, entità `import`) | elimina logicamente i movimenti dello stesso `batchId` **non toccati dopo l'import** (quelli modificati, eliminati o ripristinati dopo si saltano e finiscono in `skipped`); dei membri creati dall'import, quelli senza movimenti attivi vengono eliminati se nessun movimento li cita più, altrimenti archiviati. Scrive un evento `reverted` per ogni elemento più un riepilogo (entità `import`), tutti con un `batchId` nuovo |
+| import senza `batchId` (fatti prima di questa funzione) | `409`: non annullabile |
+| gruppo, link (`tokenRotated`), chiavi (`memberKey*`), riepiloghi di annullamento | `409`: non annullabile |
+
+- `409` anche quando non c'è nulla da annullare (l'entità è già com'era prima di quell'evento): non si scrivono eventi vuoti.
+- **Nomi protetti**: valgono le regole delle modifiche ai membri. Annullare un evento di un membro protetto senza
+  la sua chiave risponde `403` con `code` `member_protected`; annullando un import, i membri protetti si saltano
+  (in `skipped`). I movimenti non hanno vincoli, come sempre.
+- **Gruppo archiviato**: sola lettura, `409` come per le altre scritture.
+- Una richiesta arrivata insieme a un'altra modifica dello stesso movimento può rispondere `409` con `code`
+  `entry_conflict` (vedi [Concorrenza sui movimenti](#concorrenza-sui-movimenti)).
+
+**Amministrazione.** `POST /api/admin/groups/{id}/audit/{eventId}/revert` fa lo stesso con attore `admin`, senza i
+vincoli dei nomi protetti e anche in un gruppo archiviato. In più annulla gli eventi `updated` (e i loro
+`reverted`) del gruppo: nome, valuta e archiviazione tornano quelli di `before` (`409` se la valuta di prima è
+usata come valuta estera da qualche movimento). Creazione del gruppo, link e chiavi restano non annullabili.
+
+**Riporta il gruppo a una data.** `POST /api/admin/groups/{id}/revert-to` con
+`{ "timestamp": "2026-12-06T10:30:00Z", "dryRun": true }` riporta **movimenti e membri** allo stato che avevano in
+quell'istante. Per ogni movimento o membro con eventi successivi (`createdAt > timestamp`) vale lo snapshot
+`before` del primo evento successivo; se non c'è (creato dopo) viene eliminato: i movimenti logicamente, i membri
+davvero se nessun movimento li cita più, altrimenti archiviati. Tutto in una transazione; ogni elemento cambiato
+ha il suo evento `reverted` (con `revertsEventId` = primo evento successivo) più un evento riassuntivo sul gruppo
+(`after.revertTo`), tutti con lo stesso `batchId`.
+
+- `dryRun: true` esegue tutto e poi annulla la transazione: la risposta è esattamente quello che succederebbe
+  (`eventIds` vuoto), e nulla cambia.
+- In `skipped` finisce quello che non si è potuto riportare, con il motivo: un membro il cui nome di allora è ora
+  usato da un altro membro che resta; un movimento il cui snapshot cita membri non più presenti.
+- Nome, valuta e archiviazione del gruppo, link e nomi protetti **non** cambiano. Gli eventi delle chiavi non
+  contano come modifiche del membro.
+- Per tornare indietro: `revert-to` con l'istante dell'ultimo evento prima dell'operazione.
+- Se dall'istante non è cambiato nulla, la risposta ha tutti i contatori a zero e non si scrivono eventi.
+
+```
+RevertToRequest  { timestamp, dryRun? }
+RevertResultDto  { dryRun, entriesRestored, entriesDeleted, membersRestored, membersDeleted, membersArchived,
+                   groupRestored, skipped: RevertSkippedDto[], eventIds: number[] }
+                 // entriesRestored: movimenti riportati a una versione precedente (anche tornati attivi)
+                 // entriesDeleted: eliminazioni logiche; eventIds: eventi "reverted" scritti
+RevertSkippedDto { entityType, entityId, label, reason }   // reason è un testo per l'utente
+```
+
+**Import e `batchId`.** `POST /api/import/tricount` scrive lo stesso `batchId` su tutti gli eventi che genera
+(membri creati, movimenti importati, riepilogo): è quello che permette di annullare l'import per intero.
+
 ### Import ed export (limite dedicato di richieste al minuto)
 | Metodo | Percorso | Note |
 |---|---|---|

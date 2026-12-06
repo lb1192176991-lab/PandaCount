@@ -64,6 +64,7 @@ builder.Services.AddScoped<ExportService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<AdminService>();
 builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<RevertService>();
 
 var app = builder.Build();
 

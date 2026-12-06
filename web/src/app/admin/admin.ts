@@ -11,6 +11,7 @@ import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
 import { GroupCurrency } from './group-currency';
 import { AdminBackup } from './admin-backup';
+import { AdminHistory } from './admin-history';
 
 /**
  * Amministrazione dell'istanza. Il token admin vive SOLO in questo componente (memoria della scheda):
@@ -19,7 +20,7 @@ import { AdminBackup } from './admin-backup';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker, GroupCurrency, AdminBackup],
+  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker, GroupCurrency, AdminBackup, AdminHistory],
   template: `
     <main class="admin">
       <header class="admin__head">
@@ -163,6 +164,7 @@ import { AdminBackup } from './admin-backup';
                   </div>
                 }
               }
+              <app-admin-history [group]="g" [client]="client" (changed)="refresh()" />
             </li>
           } @empty {
             <li class="card muted">Nessun gruppo. Creane uno qui sopra.</li>
@@ -276,6 +278,11 @@ export class AdminPage {
 
   /** Per i componenti figli (es. la valuta del gruppo): ricarica l'elenco dopo una loro modifica. */
   protected readonly reloadGroups = (): void => void this.reload();
+
+  /** Un componente figlio ha cambiato qualcosa nel gruppo (es. annullamento dallo storico). */
+  protected refresh(): void {
+    void this.reload();
+  }
 
   protected async reload(): Promise<void> {
     const list = await this.act(() => unwrap(this.client.GET('/api/admin/groups')));

@@ -1,24 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { serverOrder } from '../core/split';
 import { ApiError, type AuditEvent, type Entry, GroupApi, isNetworkError, unwrap } from '../core/api';
 import { hasOriginal, rateFromApi, rateToInput } from '../core/currency';
 import { Connectivity } from '../core/connectivity';
-import { describeEvent } from '../core/audit';
 import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/format';
 import { DeviceGroups } from '../core/device-groups';
 import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
 import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
 import { Avatar } from '../shared/avatar';
-import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
+import { EntryHistory } from './entry-history';
 
 @Component({
   selector: 'app-entry-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar, MoneyPipe, EventItem],
+  imports: [RouterLink, Icon, Avatar, MoneyPipe, EntryHistory],
   template: `
     <a class="back" routerLink="/movimenti"><app-icon name="chevronLeft" /> Movimenti</a>
 
@@ -105,21 +104,7 @@ import { MoneyPipe } from '../shared/pipes';
           }
         }
 
-        <section class="card">
-          <h2 class="card__title">Storico delle modifiche</h2>
-          @if (savedHistory()) {
-            <p class="muted small">Senza rete si vedono solo le modifiche salvate su questo dispositivo.</p>
-          }
-          @if (history().length) {
-            <ol class="events">
-              @for (ev of history(); track ev.id) {
-                <li><app-event-item [event]="ev" [linkEntries]="false" /></li>
-              }
-            </ol>
-          } @else {
-            <p class="muted">Nessuna modifica registrata.</p>
-          }
-        </section>
+        <app-entry-history [events]="events()" [saved]="savedHistory()" />
       </article>
     } @else if (!error()) {
       <p class="muted center" role="status">Caricamento…</p>
@@ -140,12 +125,7 @@ export class EntryDetailPage {
   protected readonly entry = signal<Entry | null>(null);
   /** Lo storico mostrato viene dalle attività salvate sul dispositivo (può essere parziale). */
   protected readonly savedHistory = signal(false);
-  private readonly events = signal<AuditEvent[]>([]);
-  protected readonly history = computed(() =>
-    this.events()
-      .map((ev) => describeEvent(ev, this.session.currency()))
-      .reverse(),
-  );
+  protected readonly events = signal<AuditEvent[]>([]);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
 
