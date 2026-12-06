@@ -1,0 +1,18 @@
+# Build .NET
+bin/
+obj/
+*.user
+.vs/
+.vscode/
+.idea/
+TestResults/
+
+# Export reali di Tricount: contengono dati personali, non vanno mai committati
+tricount*.json
+*_expenses.json
+*tricount*export*.json
+
+# Varie
+.env
+*.swp
+.DS_Store
