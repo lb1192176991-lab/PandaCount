@@ -1,8 +1,8 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import { ApiError, ApiStatus, GroupApi, type Me, type Member, isNetworkError, unwrap } from './api';
+import { ApiError, ApiStatus, GroupApi, MEMBER_HEADER, MEMBER_KEY_HEADER, type Me, type Member, type RejectedRequest, isMemberKeyCode, isNetworkError, unwrap } from './api';
 import { Connectivity } from './connectivity';
-import { DeviceGroups } from './device-groups';
+import { DeviceGroups, memberKeyOf } from './device-groups';
 import { OfflineStore } from './offline-store';
 import { Toasts } from './ui';
 
@@ -26,6 +26,12 @@ export class GroupSession {
   readonly activeMembers = computed(() => this.members().filter((m) => !m.isArchived));
   readonly memberId = computed(() => this.group()?.memberId ?? null);
   readonly self = computed(() => this.members().find((m) => m.id === this.memberId()) ?? null);
+  /** Il nome scelto è protetto e questo dispositivo ne ha la chiave. */
+  readonly selfProtected = computed(() => !!this.self()?.isProtected && memberKeyOf(this.group()) !== null);
+  /** Avviso da mostrare in "Chi sei?" (es. link personale già usato). */
+  readonly whoNotice = signal('');
+  /** Nome che il server ha rifiutato a questo dispositivo: "Chi sei?" spiega perché. */
+  readonly whoRejected = signal<{ name: string; hadKey: boolean } | null>(null);
   readonly currency = computed(() => this.me()?.group.currency ?? 'EUR');
   readonly groupName = computed(() => this.me()?.group.name ?? this.group()?.name ?? '');
   readonly readOnly = computed(() => this.me()?.group.isArchived ?? this.group()?.isArchived ?? false);
@@ -46,7 +52,17 @@ export class GroupSession {
   constructor() {
     this.api.setCredentials(() => {
       const g = this.devices.active();
-      return g && !g.invalid ? { token: g.token, memberId: g.memberId } : null;
+      return g && !g.invalid ? { token: g.token, memberId: g.memberId, memberKey: memberKeyOf(g) } : null;
+    });
+
+    // 403 "nome protetto" su una richiesta qualsiasi: il nome scelto non si può più usare da questo dispositivo.
+    effect(() => {
+      const rejected = this.status.rejectedMember();
+      if (!rejected) return;
+      untracked(() => {
+        this.status.rejectedMember.set(null);
+        this.dropRejectedMember(rejected);
+      });
     });
 
     // 401 da un token salvato: il gruppo diventa "link non valido" (resta finché l'utente non lo rimuove).
@@ -102,6 +118,37 @@ export class GroupSession {
     return this.refresh();
   }
 
+  /**
+   * Il server ha rifiutato il nome scelto (403 "nome protetto"): la chiave di questo dispositivo non vale più
+   * (protezione azzerata dall'amministrazione, dispositivo rimosso), oppure il nome è stato protetto da un
+   * altro dispositivo. Si elimina la chiave locale e si torna a "Chi sei?" con un avviso.
+   * Vale solo se la richiesta rifiutata rispecchia quello che c'è adesso sul dispositivo: una richiesta
+   * partita prima che il nome venisse protetto da qui (o da un'altra scheda) non fa eliminare la chiave.
+   */
+  private dropRejectedMember(rejected: RejectedRequest): void {
+    // Un'altra scheda può aver appena salvato la chiave: si decide su quello che c'è in localStorage.
+    this.devices.reload();
+    const g = this.devices.groups().find((x) => x.token === rejected.token);
+    if (!g || g.memberId !== rejected.memberId) return;
+    // Una chiave è in attesa della risposta del server e la richiesta è partita senza chiave, o con quella:
+    // decide chi la sta registrando (o load, alla prossima apertura).
+    const pending = g.pendingKeys?.[rejected.memberId];
+    if (pending && (!rejected.key || rejected.key === pending)) return;
+    // Richiesta vecchia (la chiave sul dispositivo è cambiata): non si scarta nulla, le pagine rifanno le loro richieste.
+    const stale = (rejected.key ?? null) !== memberKeyOf(g);
+    if (!stale) {
+      this.devices.setMemberKey(g.groupId, rejected.memberId, null);
+      this.devices.update(g.groupId, { memberId: null, whoChosen: false });
+    }
+    if (this.devices.active()?.groupId !== g.groupId) return;
+    if (stale) this.changed();
+    else {
+      this.whoRejected.set({ name: this.memberName(rejected.memberId), hadKey: rejected.hadKey });
+      void this.router.navigateByUrl('/chi-sei');
+    }
+    this.refresh().catch(() => undefined);
+  }
+
   /** Mostra i dati salvati del gruppo, se non c'è già qualcosa di più recente. true se il gruppo ha dei dati. */
   private async showSaved(groupId: string): Promise<boolean> {
     if (this.loadedFor === groupId && this.me()) return true;
@@ -145,8 +192,17 @@ export class GroupSession {
   }
 
   private async load(): Promise<void> {
-    const g = this.group();
+    let g = this.group();
     if (!g || g.invalid) return;
+    if (g.pendingKeys) {
+      // Una chiave è partita verso il server senza che si sia vista la risposta (risposta persa, app chiusa a
+      // metà): prima di tutto si chiede al server se la riconosce. Il modulo si carica solo in questo caso.
+      const check = (memberId: string, key: string) =>
+        unwrap(this.api.client.GET('/api/me', { headers: { [MEMBER_HEADER]: memberId, [MEMBER_KEY_HEADER]: key } }));
+      await import('./pending-keys').then((m) => m.reconcilePendingKeys(g!, this.devices, check)).catch(() => undefined);
+      g = this.group();
+      if (!g) return;
+    }
     if (this.loadedFor !== g.groupId) {
       this.me.set(null);
       this.members.set([]);
@@ -156,14 +212,18 @@ export class GroupSession {
     let me: Me;
     let members: Member[];
     try {
+      const key = memberKeyOf(this.group());
       try {
         me = await unwrap(this.api.client.GET('/api/me'));
       } catch (e) {
         // Il membro salvato non esiste più nel gruppo: si torna a "Chi sei?".
         if (e instanceof ApiError && e.status === 400 && g.memberId) {
           this.devices.update(g.groupId, { memberId: null, whoChosen: false });
-          me = await unwrap(this.api.client.GET('/api/me'));
+        } else if (e instanceof ApiError && e.status === 403 && isMemberKeyCode(e.code) && g.memberId) {
+          // Nome protetto che questo dispositivo non può (più) usare: via la chiave locale, si torna a "Chi sei?".
+          this.dropRejectedMember({ token: g.token, memberId: g.memberId, hadKey: key !== null, key });
         } else throw e;
+        me = await unwrap(this.api.client.GET('/api/me'));
       }
       members = await unwrap(this.api.client.GET('/api/members', { params: { query: { includeArchived: true } } }));
     } catch (e) {
@@ -187,6 +247,7 @@ export class GroupSession {
   chooseMember(memberId: string | null): void {
     const g = this.group();
     if (!g) return;
+    this.clearWhoNotice();
     this.devices.update(g.groupId, { memberId, whoChosen: true });
     // Un errore (rete) resta in loadState/loadError e le pagine lo mostrano con "Riprova"; qui solo un avviso.
     this.refresh().catch((e: unknown) => this.toasts.error(e));
@@ -200,11 +261,17 @@ export class GroupSession {
   switchTo(groupId: string): void {
     this.devices.activate(groupId);
     this.loadedFor = null;
+    this.clearWhoNotice();
     this.me.set(null);
     this.members.set([]);
     this.loadState.set('idle');
     this.changed();
     this.refresh().catch(() => undefined);
+  }
+
+  private clearWhoNotice(): void {
+    this.whoNotice.set('');
+    this.whoRejected.set(null);
   }
 
   memberName(id: string): string {

@@ -46,6 +46,29 @@ public enum AuditAction
     [JsonStringEnumMemberName("restored")] Restored,
     [JsonStringEnumMemberName("imported")] Imported,
     [JsonStringEnumMemberName("tokenRotated")] TokenRotated,
+
+    /// <summary>Un dispositivo ha registrato una chiave per un membro (entità <c>member</c>): con la prima il nome diventa protetto.</summary>
+    [JsonStringEnumMemberName("memberKeyAdded")] MemberKeyAdded,
+
+    /// <summary>Un membro ha rimosso la chiave di un suo dispositivo; tolta l'ultima, il nome non è più protetto.</summary>
+    [JsonStringEnumMemberName("memberKeyRemoved")] MemberKeyRemoved,
+
+    /// <summary>L'amministrazione ha azzerato le chiavi di un membro.</summary>
+    [JsonStringEnumMemberName("memberKeysReset")] MemberKeysReset,
+}
+
+/// <summary>Tipo di chiave di un membro.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<MemberKeyKind>))]
+public enum MemberKeyKind
+{
+    /// <summary>Chiave di un dispositivo: accompagna <c>X-PandaCount-Member</c> e rende il nome protetto.</summary>
+    [JsonStringEnumMemberName("device")] Device,
+
+    /// <summary>
+    /// Chiave di un link personale: vale una volta sola, fino alla scadenza, e serve soltanto a far registrare
+    /// la chiave di un altro dispositivo.
+    /// </summary>
+    [JsonStringEnumMemberName("link")] Link,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AuditEntityType>))]
@@ -127,8 +150,33 @@ public static class Limits
 /// <summary>Nomi degli header HTTP usati dal client.</summary>
 public static class PandaCountHeaders
 {
-    /// <summary>Id del membro scelto in "Chi sei?". Facoltativo, non è un'identità verificata.</summary>
+    /// <summary>
+    /// Id del membro scelto in "Chi sei?". Facoltativo. Non è un'identità verificata, tranne per i membri con il
+    /// nome protetto: per loro vale solo insieme a <see cref="MemberKey"/>.
+    /// </summary>
     public const string Member = "X-PandaCount-Member";
+
+    /// <summary>
+    /// Chiave segreta del membro salvata sul dispositivo (43 caratteri base64url, 256 bit). Obbligatoria con
+    /// <see cref="Member"/> se il nome è protetto. Nella registrazione di una chiave può portare la chiave di un link personale.
+    /// </summary>
+    public const string MemberKey = "X-PandaCount-Member-Key";
+
+    /// <summary>Chiave nuova da registrare (<c>POST /api/members/{id}/keys</c>). Il server ne salva solo l'hash.</summary>
+    public const string NewMemberKey = "X-PandaCount-New-Member-Key";
+}
+
+/// <summary>Valori di <c>code</c> nei ProblemDetails dei 403 legati ai nomi protetti.</summary>
+public static class ProblemCodes
+{
+    /// <summary>Il nome è protetto e la richiesta non ha <c>X-PandaCount-Member-Key</c>.</summary>
+    public const string MemberKeyRequired = "member_key_required";
+
+    /// <summary>La chiave presentata non vale (sbagliata, rimossa, azzerata dall'amministrazione, link personale già usato o scaduto).</summary>
+    public const string MemberKeyInvalid = "member_key_invalid";
+
+    /// <summary>Il membro è protetto: lo può rinominare, archiviare o eliminare solo chi ne ha la chiave.</summary>
+    public const string MemberProtected = "member_protected";
 }
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);
@@ -171,7 +219,30 @@ public sealed record GroupLinkDto(string AccessToken, string LinkPath);
 
 public sealed record CreatedGroupDto(AdminGroupDto Group, GroupLinkDto Link);
 
-public sealed record MemberDto(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt);
+/// <summary><c>IsProtected</c>: il membro ha almeno una chiave di dispositivo, quindi il nome si usa solo con la chiave.</summary>
+public sealed record MemberDto(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt, bool IsProtected = false);
+
+/// <summary>
+/// Registrazione di una chiave. La chiave non sta nel corpo: va nell'header <c>X-PandaCount-New-Member-Key</c>.
+/// <c>Label</c> è il nome del dispositivo (facoltativo). <c>Kind</c> <c>link</c> crea la chiave di un link personale.
+/// </summary>
+public sealed record RegisterMemberKeyRequest(string? Label = null, MemberKeyKind Kind = MemberKeyKind.Device);
+
+/// <summary>
+/// Una chiave del membro, senza il valore né l'hash. <c>IsCurrent</c>: è quella presentata da questa richiesta.
+/// <c>ExpiresAt</c> c'è solo per le chiavi dei link personali.
+/// </summary>
+public sealed record MemberKeyDto(
+    Guid Id,
+    MemberKeyKind Kind,
+    string? Label,
+    DateTimeOffset CreatedAt,
+    DateTimeOffset? LastUsedAt,
+    DateTimeOffset? ExpiresAt,
+    bool IsCurrent);
+
+/// <summary>Membro visto dall'amministrazione, con il numero di dispositivi che ne proteggono il nome.</summary>
+public sealed record AdminMemberDto(Guid Id, string Name, bool IsArchived, int KeyCount);
 
 public sealed record CreateMemberRequest(string Name);
 
@@ -225,7 +296,8 @@ public sealed record AuditEventDto(
     AuditEntityType EntityType,
     string? EntityId,
     JsonElement? Before,
-    JsonElement? After);
+    JsonElement? After,
+    bool ActorVerified = false);
 
 /// <summary>Errore di una riga dell'import. <c>Row</c> parte da 1 (0 = errore sul file intero); <c>File</c> è il nome del file nel multipart.</summary>
 public sealed record ImportRowError(int Row, string Message, string? File = null);

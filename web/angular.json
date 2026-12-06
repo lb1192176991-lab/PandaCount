@@ -46,7 +46,7 @@
                 },
                 {
                   "type": "anyScript",
-                  "maximumWarning": "290kB",
+                  "maximumWarning": "295kB",
                   "maximumError": "350kB"
                 },
                 {

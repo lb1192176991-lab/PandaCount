@@ -24,7 +24,8 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | Header | Dove | Significato |
 |---|---|---|
 | `Authorization: Bearer <token del gruppo>` | tutto `/api/*` tranne `/api/admin/*` | Il token del link `https://<host>/g#<token>`. Il gruppo della richiesta si ricava da qui. |
-| `X-PandaCount-Member: <id membro>` | facoltativo | Membro scelto in "Chi sei?": finisce come `actor` nello storico. Se manca, `actor` è `anonimo`. Se non è un membro del gruppo → 400. |
+| `X-PandaCount-Member: <id membro>` | facoltativo | Membro scelto in "Chi sei?": finisce come `actor` nello storico. Se manca, `actor` è `anonimo`. Se non è un membro del gruppo → 400. Se il membro ha il nome protetto serve anche la chiave (riga sotto). |
+| `X-PandaCount-Member-Key: <chiave>` | con `X-PandaCount-Member` di un membro protetto | Chiave del dispositivo per quel nome (43 caratteri base64url). Mai in un URL. Vedi [Nomi protetti](#nomi-protetti). |
 | `Authorization: Bearer <Admin__Token>` | `/api/admin/*` | Token di amministrazione dell'istanza. Mai in `localStorage`. |
 
 - Il token sta nel **fragment** del link: il client lo legge da `location.hash`, lo salva in
@@ -36,6 +37,11 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 - Un gruppo archiviato è in sola lettura: tutte le richieste di modifica (POST/PUT/DELETE) rispondono `409`.
 - `409` anche per una modifica concorrente che viola un vincolo (es. due "Aggiungi membro" con lo stesso nome).
 - Un id che appartiene a un altro gruppo risponde sempre `404`.
+- `403` con `code` nel `ProblemDetails` per i nomi protetti: `member_key_required` (manca la chiave),
+  `member_key_invalid` (chiave sbagliata o non più valida: il client la elimina e torna a "Chi sei?"),
+  `member_protected` (rinomina/archivia/elimina di un membro protetto da parte di altri).
+  Le chiavi sbagliate contano tra i tentativi falliti: oltre il limite la risposta è `429` con `Retry-After`
+  e lo stesso `code` `member_key_invalid` (per il client vale come il `403`: la chiave va eliminata).
 
 ## Endpoint
 
@@ -55,8 +61,36 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | GET | `/api/members?includeArchived=true` | | `MemberDto[]` ordinati per nome |
 | GET | `/api/members/{id}` | | `MemberDto` |
 | POST | `/api/members` | `CreateMemberRequest` | `201 MemberDto` (409 se il nome esiste già) |
-| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia) |
-| DELETE | `/api/members/{id}` | | `204`; `409` se ha movimenti (va archiviato) |
+| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia); `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
+| DELETE | `/api/members/{id}` | | `204`; `409` se ha movimenti (va archiviato); `403` `member_protected` come sopra |
+
+### Nomi protetti
+Protezione facoltativa del nome con una chiave segreta salvata sul dispositivo. `MemberDto.isProtected`
+dice se il membro ha almeno una chiave di dispositivo (da mostrare con un lucchetto).
+
+| Metodo | Percorso | Corpo | Risposta |
+|---|---|---|---|
+| GET | `/api/members/{id}/keys` | | `MemberKeyDto[]` (dispositivi e link personali non usati, senza valori). Solo con una chiave valida del membro (`403` altrimenti); `[]` se il nome non è protetto. |
+| POST | `/api/members/{id}/keys` | `RegisterMemberKeyRequest` | `201 MemberKeyDto`; `200` se la stessa chiave era già registrata |
+| DELETE | `/api/members/{id}/keys/{keyId}` | | `204`. Solo con una chiave valida del membro. Tolto l'ultimo dispositivo, il nome non è più protetto. |
+
+Regole di `POST /api/members/{id}/keys`:
+
+- La chiave nuova la genera il client (32 byte casuali, base64url senza padding: 43 caratteri) e va
+  nell'header **`X-PandaCount-New-Member-Key`**, non nel corpo. Il server ne salva solo l'hash SHA-256.
+- La richiesta si può ripetere: se la stessa chiave è già registrata per quel membro la risposta è `200`,
+  anche quando il link personale usato la prima volta è ormai consumato. Il client salva la chiave prima di
+  mandarla e, se la risposta si perde, riprova con la stessa.
+- **Nome non protetto**: basta il token del gruppo ("primo che arriva"). `409` se il membro è archiviato.
+- **Nome già protetto**: serve una chiave valida del membro (`X-PandaCount-Member` + `X-PandaCount-Member-Key`),
+  oppure la chiave di un **link personale** in `X-PandaCount-Member-Key` **senza** `X-PandaCount-Member`:
+  vale una volta sola e viene sostituita dalla chiave nuova (`403` `member_key_invalid` se già usata o
+  scaduta; conta tra i tentativi falliti).
+- `kind: "link"` (solo con una chiave valida del membro) registra la chiave di un link personale: scade
+  dopo 7 giorni e non fa usare il nome, serve solo alla regola precedente. Il link personale è
+  `https://<host>/g#<token>.<id membro>.<chiave del link>`.
+- Limiti: 10 dispositivi e 5 link personali non usati per membro (`409` oltre).
+- In un gruppo archiviato le chiavi esistenti valgono in lettura; registrare o togliere chiavi risponde `409`.
 
 ### Movimenti
 | Metodo | Percorso | Corpo | Risposta |
@@ -89,7 +123,7 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | GET | `/api/export/entries.json` | Array nel formato Tricount (reimportabile). Filtri come l'elenco movimenti. I `transfer` escono come `"type": "reimbursement"`; con `includeDeleted=true` i cancellati hanno `"deleted": true`. |
 | GET | `/api/export/entries.csv` | `;`, BOM UTF-8, importi `1234,50`, una colonna per membro. Nell'OpenAPI: `string`/`binary`. |
 | GET | `/api/export/audit.json` | `AuditEventDto[]`, filtri come `/api/audit`. |
-| GET | `/api/export/audit.csv` | Storico in CSV. |
+| GET | `/api/export/audit.csv` | Storico in CSV; l'ultima colonna, `Verificato`, è `sì`/`no` (`actorVerified`). |
 
 Nel CSV le celle che iniziano con `=`, `+`, `-`, `@`, tab o a capo sono precedute da `'`.
 
@@ -99,7 +133,9 @@ Nel CSV le celle che iniziano con `=`, `+`, `-`, `@`, tab o a capo sono precedut
 | GET | `/api/admin/groups` | | `AdminGroupDto[]` |
 | POST | `/api/admin/groups` | `CreateGroupRequest` | `201 CreatedGroupDto` — **il link si vede solo qui** |
 | PUT | `/api/admin/groups/{id}` | `UpdateGroupRequest` | `AdminGroupDto` (rinomina, archivia) |
-| POST | `/api/admin/groups/{id}/rotate-token` | | `GroupLinkDto` — il link vecchio smette di funzionare |
+| POST | `/api/admin/groups/{id}/rotate-token` | | `GroupLinkDto` — il link vecchio smette di funzionare. Le chiavi dei dispositivi restano valide con il link nuovo; i link personali non usati decadono. |
+| GET | `/api/admin/groups/{id}/members` | | `AdminMemberDto[]` con il numero di dispositivi per membro |
+| DELETE | `/api/admin/groups/{id}/members/{memberId}/keys` | | `204`: azzera le chiavi del membro (il nome torna non protetto) |
 | DELETE | `/api/admin/groups/{id}` | `DeleteGroupRequest` | `204`; `400` se `confirmName` non è il nome esatto |
 
 Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503`.
@@ -109,7 +145,11 @@ Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503
 ```text
 MeDto            { group: GroupDto, member: MemberDto | null }
 GroupDto         { id, name, currency, isArchived }
-MemberDto        { id, name, isArchived, createdAt }
+MemberDto        { id, name, isArchived, createdAt, isProtected }
+RegisterMemberKeyRequest { label?, kind? }      // kind = device (default) | link; label = nome del dispositivo (max 60)
+MemberKeyDto     { id, kind, label|null, createdAt, lastUsedAt|null, expiresAt|null, isCurrent }
+                   // isCurrent: è la chiave presentata da questa richiesta; expiresAt solo per kind = link;
+                   // lastUsedAt è aggiornato al massimo una volta l'ora
 CreateMemberRequest { name }
 UpdateMemberRequest { name?, isArchived? }
 
@@ -133,8 +173,11 @@ BalanceDto       { memberId, memberName, isArchived, paidCents, owedCents, balan
 SettlementDto    { fromMemberId, fromName, toMemberId, toName, amountCents }
 
 AuditEventDto    { id, createdAt, actor, actorMemberId|null, action, entityType, entityId|null,
-                   before|null, after|null }   // before/after: snapshot JSON (es. EntryDto)
+                   before|null, after|null, actorVerified }   // before/after: snapshot JSON (es. EntryDto)
+                   // actorVerified: l'attore è un membro protetto e la richiesta aveva una sua chiave valida
    action     = created | updated | deleted | restored | imported | tokenRotated
+              | memberKeyAdded | memberKeyRemoved | memberKeysReset   // entityType member; snapshot
+                { id, name, device|null, devices, viaLink }: mai chiavi o hash
    entityType = entry | member | import | group
 
 ImportResultDto  { dryRun, imported, totalRows, entriesToImport, duplicates, newMembers: string[],
@@ -150,6 +193,7 @@ UpdateGroupRequest { name?, isArchived? }
 DeleteGroupRequest { confirmName }
 GroupLinkDto     { accessToken, linkPath }      // linkPath = "/g#<token>"
 CreatedGroupDto  { group: AdminGroupDto, link: GroupLinkDto }
+AdminMemberDto   { id, name, isArchived, keyCount }   // keyCount = dispositivi che proteggono il nome
 ```
 
 ## Convenzione dei saldi

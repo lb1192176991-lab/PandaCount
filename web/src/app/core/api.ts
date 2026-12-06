@@ -17,9 +17,24 @@ export type ImportResult = Schemas['ImportResultDto'];
 export type Balance = Schemas['BalanceDto'];
 export type Settlement = Schemas['SettlementDto'];
 export type Me = Schemas['MeDto'];
+export type MemberKey = Schemas['MemberKeyDto'];
+export type AdminMember = Schemas['AdminMemberDto'];
 export type ApiClient = Client<paths>;
 
 export const MEMBER_HEADER = 'X-PandaCount-Member';
+/** Chiave del dispositivo per un nome protetto: viaggia solo in questo header, mai in un URL. */
+export const MEMBER_KEY_HEADER = 'X-PandaCount-Member-Key';
+/** Chiave nuova da registrare (POST /api/members/{id}/keys). */
+export const NEW_MEMBER_KEY_HEADER = 'X-PandaCount-New-Member-Key';
+
+/** `code` dei 403 sui nomi protetti (ProblemCodes sul server). */
+export const MEMBER_KEY_REQUIRED = 'member_key_required';
+export const MEMBER_KEY_INVALID = 'member_key_invalid';
+
+/** Il 403 dice che il nome dichiarato in X-PandaCount-Member non si può usare da questo dispositivo. */
+export function isMemberKeyCode(code: string | null | undefined): boolean {
+  return code === MEMBER_KEY_REQUIRED || code === MEMBER_KEY_INVALID;
+}
 /**
  * Con questo header il service worker di Angular ignora la richiesta: le chiamate a /api (con il token)
  * vanno dritte alla rete, non passano dal worker e non possono finire in Cache Storage. Senza rete
@@ -36,17 +51,36 @@ export const API_BASE_URL = new InjectionToken<string>('API_BASE_URL', {
 export interface GroupCredentials {
   token: string;
   memberId: string | null;
+  /** Chiave di questo dispositivo per `memberId`, se il nome è stato protetto qui. */
+  memberKey?: string | null;
 }
+
+/** Nome protetto rifiutato dal server: la richiesta dichiarava `memberId` (con o senza chiave). */
+export interface RejectedMember {
+  token: string;
+  memberId: string;
+  /** La richiesta portava una chiave: non vale più (azzerata dall'amministrazione o rimossa). */
+  hadKey: boolean;
+}
+
+/** Il rifiuto con la chiave che la richiesta portava (null: nessuna). Resta in memoria. */
+export type RejectedRequest = RejectedMember & { key?: string | null };
 
 export interface ApiStatusHandlers {
   /** 401 con il token di un gruppo salvato: link non valido o revocato. */
   unauthorized(token: string): void;
   /** 429: secondi da aspettare (Retry-After). */
   rateLimited(seconds: number): void;
+  /**
+   * 403 (o 429) con `code` di nome protetto su una richiesta che dichiarava un membro. `key` è la chiave che
+   * la richiesta portava: chi decide la confronta con quella salvata adesso (può essere cambiata nel frattempo).
+   */
+  memberRejected?(rejected: RejectedMember, key: string | null): void;
 }
 
 /**
- * Middleware per le chiamate di un gruppo: `Authorization: Bearer <token>` e `X-PandaCount-Member`.
+ * Middleware per le chiamate di un gruppo: `Authorization: Bearer <token>`, `X-PandaCount-Member` e, se il
+ * nome è protetto su questo dispositivo, `X-PandaCount-Member-Key`.
  * Un header già presente nella richiesta (es. l'ingresso da un link nuovo) non viene sovrascritto.
  */
 export function groupAuthMiddleware(credentials: () => GroupCredentials | null, handlers: ApiStatusHandlers): Middleware {
@@ -56,16 +90,26 @@ export function groupAuthMiddleware(credentials: () => GroupCredentials | null, 
       const c = credentials();
       if (c && !request.headers.has('Authorization')) {
         request.headers.set('Authorization', `Bearer ${c.token}`);
-        if (c.memberId && !request.headers.has(MEMBER_HEADER)) request.headers.set(MEMBER_HEADER, c.memberId);
+        if (c.memberId && !request.headers.has(MEMBER_HEADER)) {
+          request.headers.set(MEMBER_HEADER, c.memberId);
+          if (c.memberKey) request.headers.set(MEMBER_KEY_HEADER, c.memberKey);
+        }
       }
       return request;
     },
-    onResponse({ request, response }) {
+    async onResponse({ request, response }) {
+      const auth = request.headers.get('Authorization') ?? '';
       if (response.status === 401) {
-        const auth = request.headers.get('Authorization') ?? '';
         if (auth.startsWith('Bearer ')) handlers.unauthorized(auth.slice(7));
-      } else if (response.status === 429) {
-        handlers.rateLimited(retryAfterSeconds(response.headers.get('Retry-After')));
+      } else if (response.status === 403 || response.status === 429) {
+        // Anche il 429 per troppe chiavi sbagliate porta il code: la chiave non vale più, non serve aspettare.
+        const memberId = request.headers.get(MEMBER_HEADER);
+        if (memberId && auth.startsWith('Bearer ') && handlers.memberRejected && isMemberKeyCode(await problemCode(response))) {
+          const key = request.headers.get(MEMBER_KEY_HEADER);
+          handlers.memberRejected({ token: auth.slice(7), memberId, hadKey: key !== null }, key);
+        } else if (response.status === 429) {
+          handlers.rateLimited(retryAfterSeconds(response.headers.get('Retry-After')));
+        }
       }
       return response;
     },
@@ -88,6 +132,17 @@ export function adminAuthMiddleware(token: () => string | null, handlers: Pick<A
   };
 }
 
+/** `code` del ProblemDetails di una risposta, letto da una copia (il corpo resta disponibile al chiamante). */
+async function problemCode(response: Response): Promise<string | null> {
+  try {
+    const body: unknown = await response.clone().json();
+    const code = typeof body === 'object' && body !== null ? (body as { code?: unknown }).code : null;
+    return typeof code === 'string' ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Retry-After in secondi (intero o data HTTP); 60 se manca o non è leggibile. */
 export function retryAfterSeconds(value: string | null, now = Date.now()): number {
   if (!value) return 60;
@@ -102,6 +157,8 @@ export class ApiError extends Error {
     readonly status: number,
     message: string,
     readonly fieldErrors: Record<string, string[]> = {},
+    /** `code` del ProblemDetails, per gli errori che l'app riconosce (es. nome protetto). */
+    readonly code: string | null = null,
   ) {
     super(message);
     this.name = 'ApiError';
@@ -112,6 +169,7 @@ interface ProblemLike {
   title?: string | null;
   detail?: string | null;
   errors?: Record<string, string[]>;
+  code?: string | null;
 }
 
 /** Messaggio leggibile per un errore dell'API (ProblemDetails) o di rete. */
@@ -167,7 +225,7 @@ export async function unwrap<T>(call: Promise<{ data?: T; error?: unknown; respo
   const { data, error, response } = result;
   if (!response.ok) {
     const p = (typeof error === 'object' && error !== null ? error : {}) as ProblemLike;
-    throw new ApiError(response.status, errorMessage(response.status, error), p.errors ?? {});
+    throw new ApiError(response.status, errorMessage(response.status, error), p.errors ?? {}, typeof p.code === 'string' ? p.code : null);
   }
   return data as T;
 }
@@ -178,6 +236,8 @@ export class ApiStatus {
   readonly rateLimitedUntil = signal<number | null>(null);
   /** Token che il server ha rifiutato con 401 (gestito da GroupSession). */
   readonly rejectedToken = signal<string | null>(null);
+  /** Nome protetto che il server ha rifiutato a questo dispositivo (gestito da GroupSession). */
+  readonly rejectedMember = signal<RejectedRequest | null>(null);
 
   rateLimited(seconds: number): void {
     this.rateLimitedUntil.set(Date.now() + seconds * 1000);
@@ -199,6 +259,7 @@ export class GroupApi {
         {
           unauthorized: (token) => this.status.rejectedToken.set(token),
           rateLimited: (s) => this.status.rateLimited(s),
+          memberRejected: (r, key) => this.status.rejectedMember.set({ ...r, key }),
         },
       ),
     );
@@ -213,7 +274,10 @@ export class GroupApi {
     const c = this.credentials();
     if (!c) return {};
     const h: Record<string, string> = { Authorization: `Bearer ${c.token}`, [SW_BYPASS_HEADER]: 'true' };
-    if (c.memberId) h[MEMBER_HEADER] = c.memberId;
+    if (c.memberId) {
+      h[MEMBER_HEADER] = c.memberId;
+      if (c.memberKey) h[MEMBER_KEY_HEADER] = c.memberKey;
+    }
     return h;
   }
 }

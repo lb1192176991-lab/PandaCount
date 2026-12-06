@@ -49,7 +49,7 @@ import { ThemePicker } from '../shared/theme-picker';
               aria-describedby="paste-help"
             />
             <span id="paste-help" class="field__help" [class.field__help--error]="!!error()">
-              {{ error() || "L'indirizzo intero o solo la parte dopo il #." }}
+              {{ error() || "L'indirizzo intero o solo la parte dopo il #. Va bene anche il tuo link personale." }}
             </span>
           </label>
           <button type="submit" class="btn btn--primary">Apri il gruppo <app-icon name="arrowRight" /></button>

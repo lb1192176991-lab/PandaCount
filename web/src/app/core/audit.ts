@@ -16,7 +16,9 @@ export interface EventView {
   id: number;
   createdAt: string;
   actor: string;
-  icon: 'plus' | 'edit' | 'trash' | 'restore' | 'upload' | 'link' | 'user';
+  /** L'attore è un membro con il nome protetto e la modifica è arrivata con la chiave di un suo dispositivo. */
+  verified: boolean;
+  icon: 'plus' | 'edit' | 'trash' | 'restore' | 'upload' | 'link' | 'user' | 'lock';
   /** Verbo e oggetto ("ha modificato la spesa"). */
   summary: string;
   /** Nome dell'oggetto (descrizione del movimento, nome del membro...). */
@@ -100,6 +102,7 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
     id: ev.id,
     createdAt: ev.createdAt,
     actor: ev.actor,
+    verified: ev.actorVerified === true,
     icon: 'edit',
     summary: '',
     subject: '',
@@ -133,6 +136,30 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
       base.icon = 'user';
       if (ev.action === 'created') return { ...base, summary: 'ha aggiunto il membro' };
       if (ev.action === 'deleted') return { ...base, icon: 'trash', summary: 'ha eliminato il membro' };
+      if (ev.action === 'memberKeyAdded') {
+        const device = str(after?.['device']);
+        const details = device ? [`Dispositivo: ${device}`] : [];
+        if (after?.['viaLink'] === true) details.push('dal link personale');
+        return (num(after?.['devices']) ?? 1) <= 1
+          ? { ...base, icon: 'lock', summary: 'ha protetto il nome', details }
+          : { ...base, icon: 'lock', summary: 'ha aggiunto un dispositivo al nome protetto', details };
+      }
+      if (ev.action === 'memberKeyRemoved') {
+        const device = str(before?.['device']);
+        const details = device ? [`Dispositivo: ${device}`] : [];
+        return (num(after?.['devices']) ?? 0) === 0
+          ? { ...base, icon: 'lock', summary: 'ha tolto la protezione dal nome', details }
+          : { ...base, icon: 'trash', summary: 'ha rimosso un dispositivo dal nome protetto', details };
+      }
+      if (ev.action === 'memberKeysReset') {
+        const count = num(before?.['devices']);
+        return {
+          ...base,
+          icon: 'lock',
+          summary: 'ha azzerato la protezione del nome',
+          details: count === null ? [] : [plural(count, 'dispositivo rimosso', 'dispositivi rimossi')],
+        };
+      }
       return { ...base, summary: 'ha modificato il membro', changes: memberChanges(before, after) };
     }
     case 'import': {

@@ -89,7 +89,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
     {
         var list = await audit.Query(filter).ToListAsync(ct);
         var sb = new StringBuilder();
-        AppendRow(sb, ["Data e ora", "Attore", "Azione", "Tipo", "Id", "Prima", "Dopo"]);
+        AppendRow(sb, ["Data e ora", "Attore", "Azione", "Tipo", "Id", "Prima", "Dopo", "Verificato"]);
         foreach (var a in list)
         {
             AppendRow(sb,
@@ -101,6 +101,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
                 a.EntityId ?? "",
                 Text(a.Before ?? ""),
                 Text(a.After ?? ""),
+                a.ActorVerified ? "sì" : "no",
             ]);
         }
         return Utf8WithBom.GetPreamble().Concat(Encoding.UTF8.GetBytes(sb.ToString())).ToArray();

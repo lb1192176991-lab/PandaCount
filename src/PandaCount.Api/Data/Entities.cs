@@ -39,6 +39,35 @@ public class Member
     public DateTimeOffset CreatedAt { get; set; }
 }
 
+/// <summary>
+/// Chiave segreta di un membro. Con almeno una chiave <c>device</c> il nome è protetto: <c>X-PandaCount-Member</c>
+/// vale solo insieme alla chiave. In database c'è solo l'hash SHA-256, come per il token del gruppo.
+/// </summary>
+public class MemberKey
+{
+    public Guid Id { get; set; }
+    public Guid GroupId { get; set; }
+    public Guid MemberId { get; set; }
+    public Member? Member { get; set; }
+
+    /// <summary>Hash SHA-256 della chiave (32 byte). La chiave in chiaro esiste solo sul dispositivo (o nel link personale).</summary>
+    public byte[] KeyHash { get; set; } = [];
+
+    /// <summary>In database come stringa (device, link).</summary>
+    public MemberKeyKind Kind { get; set; }
+
+    /// <summary>Nome del dispositivo, facoltativo.</summary>
+    public string? Label { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    /// <summary>Ultimo uso, aggiornato al massimo una volta l'ora.</summary>
+    public DateTimeOffset? LastUsedAt { get; set; }
+
+    /// <summary>Scadenza: solo per le chiavi dei link personali.</summary>
+    public DateTimeOffset? ExpiresAt { get; set; }
+}
+
 public class Entry
 {
     public Guid Id { get; set; }
@@ -94,6 +123,13 @@ public class AuditEvent
     public string Actor { get; set; } = "";
 
     public Guid? ActorMemberId { get; set; }
+
+    /// <summary>
+    /// True se l'attore è un membro con il nome protetto e la richiesta aveva una sua chiave valida:
+    /// in quel caso il nome non è solo dichiarato.
+    /// </summary>
+    public bool ActorVerified { get; set; }
+
     public AuditAction Action { get; set; }
     public AuditEntityType EntityType { get; set; }
     public string? EntityId { get; set; }

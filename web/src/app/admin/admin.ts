@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { RouterLink } from '@angular/router';
 import createClient from 'openapi-fetch';
 import type { paths } from '../api/schema';
-import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, adminAuthMiddleware, unwrap } from '../core/api';
+import { type AdminGroup, type AdminMember, API_BASE_URL, ApiError, ApiStatus, adminAuthMiddleware, unwrap } from '../core/api';
 import { Confirm, Toasts, copyText, inputValue } from '../core/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
@@ -117,8 +117,49 @@ import { ThemePicker } from '../shared/theme-picker';
                   <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {{ g.isArchived ? 'Riattiva' : 'Archivia' }}
                 </button>
                 <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="rotate(g)"><app-icon name="refresh" /> Nuovo link</button>
+                <button
+                  type="button"
+                  class="btn btn--small btn--ghost"
+                  [attr.aria-expanded]="members()?.groupId === g.id"
+                  [disabled]="busy()"
+                  (click)="toggleMembers(g)"
+                >
+                  <app-icon name="lock" /> Nomi protetti
+                </button>
                 <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="remove(g)"><app-icon name="trash" /> Elimina</button>
               </div>
+              @if (members(); as open) {
+                @if (open.groupId === g.id) {
+                  <div class="admin-members stack">
+                    <h3 class="card__title">Nomi protetti di «{{ g.name }}»</h3>
+                    <ul class="list">
+                      @for (m of open.list; track m.id) {
+                        <li class="list__item">
+                          <span class="list__main">
+                            {{ m.name }}
+                            @if (m.keyCount) {
+                              <span class="badge badge--protected"><app-icon name="lock" /> {{ deviceCount(m) }}</span>
+                            } @else {
+                              <span class="badge">non protetto</span>
+                            }
+                          </span>
+                          @if (m.keyCount) {
+                            <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="resetKeys(g, m)">
+                              Azzera la protezione<span class="visually-hidden"> di {{ m.name }}</span>
+                            </button>
+                          }
+                        </li>
+                      } @empty {
+                        <li class="list__item muted">Nessun membro.</li>
+                      }
+                    </ul>
+                    <p class="muted small">
+                      Azzerare serve quando un dispositivo è perso o un nome è stato protetto dalla persona sbagliata: il nome torna
+                      libero e si può proteggere di nuovo. Il nuovo link del gruppo, invece, non tocca le protezioni.
+                    </p>
+                  </div>
+                }
+              }
             </li>
           } @empty {
             <li class="card muted">Nessun gruppo. Creane uno qui sopra.</li>
@@ -151,6 +192,8 @@ export class AdminPage {
   protected readonly renaming = signal<string | null>(null);
   protected readonly renameText = signal('');
   protected readonly link = signal<{ name: string; url: string } | null>(null);
+  /** Membri (con il numero di dispositivi che ne proteggono il nome) del gruppo aperto con "Nomi protetti". */
+  protected readonly members = signal<{ groupId: string; list: AdminMember[] } | null>(null);
 
   constructor() {
     this.client.use(adminAuthMiddleware(() => this.token() ?? (this.tokenInput().trim() || null), { rateLimited: (s) => this.status.rateLimited(s) }));
@@ -192,6 +235,39 @@ export class AdminPage {
     this.token.set(null);
     this.groups.set([]);
     this.link.set(null);
+    this.members.set(null);
+  }
+
+  protected deviceCount(m: AdminMember): string {
+    return plural(m.keyCount, 'dispositivo', 'dispositivi');
+  }
+
+  private async loadMembers(g: AdminGroup): Promise<void> {
+    const list = await this.act(() => unwrap(this.client.GET('/api/admin/groups/{id}/members', { params: { path: { id: g.id } } })));
+    this.members.set(list ? { groupId: g.id, list } : null);
+  }
+
+  protected async toggleMembers(g: AdminGroup): Promise<void> {
+    if (this.members()?.groupId === g.id) this.members.set(null);
+    else await this.loadMembers(g);
+  }
+
+  protected async resetKeys(g: AdminGroup, m: AdminMember): Promise<void> {
+    const ok = await this.confirm.ask({
+      title: `Azzerare la protezione di «${m.name}»?`,
+      message: `Nel gruppo «${g.name}» il nome «${m.name}» tornerà libero: chiunque abbia il link potrà sceglierlo, finché non viene protetto di nuovo. I dispositivi che lo usavano dovranno scegliere di nuovo chi sono.`,
+      confirmLabel: 'Azzera la protezione',
+      danger: true,
+    });
+    if (!ok) return;
+    const done = await this.act(async () => {
+      await unwrap(this.client.DELETE('/api/admin/groups/{id}/members/{memberId}/keys', { params: { path: { id: g.id, memberId: m.id } } }));
+      return true;
+    });
+    if (done) {
+      this.toasts.show(`Protezione di «${m.name}» azzerata.`, 'success');
+      await this.loadMembers(g);
+    }
   }
 
   private async reload(): Promise<void> {
@@ -248,7 +324,8 @@ export class AdminPage {
   protected async rotate(g: AdminGroup): Promise<void> {
     const ok = await this.confirm.ask({
       title: `Nuovo link per «${g.name}»?`,
-      message: 'Il link attuale smetterà subito di funzionare per tutti: dovrai mandare quello nuovo ai membri.',
+      message:
+        'Il link attuale smetterà subito di funzionare per tutti: dovrai mandare quello nuovo ai membri. I nomi protetti restano protetti: se qualcuno ha protetto un nome non suo, azzeralo da «Nomi protetti».',
       confirmLabel: 'Rigenera il link',
       danger: true,
     });

@@ -5,7 +5,7 @@ using PandaCount.Shared;
 
 namespace PandaCount.Api.Services;
 
-public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
+public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time, MemberKeyService keys)
 {
     public const int MaxNameLength = 100;
 
@@ -14,11 +14,12 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         var q = db.Members.AsNoTracking().Where(m => m.GroupId == group.GroupId);
         if (!includeArchived) q = q.Where(m => m.ArchivedAt == null);
         var list = await q.ToListAsync(ct);
-        return list.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Select(Mapping.ToDto).ToList();
+        var isProtected = await keys.ProtectedMemberIdsAsync(ct);
+        return list.OrderBy(m => m.Name, StringComparer.OrdinalIgnoreCase).Select(m => Mapping.ToDto(m, isProtected.Contains(m.Id))).ToList();
     }
 
     public async Task<MemberDto> GetAsync(Guid id, CancellationToken ct) =>
-        Mapping.ToDto(await LoadAsync(id, ct));
+        Mapping.ToDto(await LoadAsync(id, ct), await keys.IsProtectedAsync(id, ct));
 
     public async Task<MemberDto> CreateAsync(CreateMemberRequest req, CancellationToken ct)
     {
@@ -26,16 +27,16 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         await EnsureUniqueAsync(name, null, ct);
         var member = NewMember(name);
         db.Members.Add(member);
-        var dto = Mapping.ToDto(member);
-        audit.Add(AuditAction.Created, AuditEntityType.Member, member.Id.ToString(), null, dto);
+        audit.Add(AuditAction.Created, AuditEntityType.Member, member.Id.ToString(), null, Mapping.ToSnapshot(member));
         await db.SaveChangesAsync(ct);
-        return dto;
+        return Mapping.ToDto(member, false);
     }
 
     public async Task<MemberDto> UpdateAsync(Guid id, UpdateMemberRequest req, CancellationToken ct)
     {
         var member = await LoadAsync(id, ct);
-        var before = Mapping.ToDto(member);
+        await keys.EnsureCanManageAsync(id, ct);
+        var before = Mapping.ToSnapshot(member);
         if (req.Name is not null)
         {
             var name = ValidateName(req.Name);
@@ -45,24 +46,25 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         if (req.IsArchived is { } archived)
             member.ArchivedAt = archived ? member.ArchivedAt ?? time.GetUtcNow() : null;
 
-        var after = Mapping.ToDto(member);
+        var after = Mapping.ToSnapshot(member);
         if (after != before)
         {
             audit.Add(AuditAction.Updated, AuditEntityType.Member, member.Id.ToString(), before, after);
             await db.SaveChangesAsync(ct);
         }
-        return after;
+        return Mapping.ToDto(member, await keys.IsProtectedAsync(id, ct));
     }
 
     /// <summary>Si cancella solo un membro senza movimenti (anche cancellati); altrimenti va archiviato.</summary>
     public async Task DeleteAsync(Guid id, CancellationToken ct)
     {
         var member = await LoadAsync(id, ct);
+        await keys.EnsureCanManageAsync(id, ct);
         var used = await db.Entries.AnyAsync(e => e.PaidById == id, ct)
                    || await db.EntryShares.AnyAsync(s => s.MemberId == id, ct);
         if (used)
             throw ApiProblemException.Conflict("Il membro ha dei movimenti: non si può eliminare, ma puoi archiviarlo.");
-        audit.Add(AuditAction.Deleted, AuditEntityType.Member, member.Id.ToString(), Mapping.ToDto(member), null);
+        audit.Add(AuditAction.Deleted, AuditEntityType.Member, member.Id.ToString(), Mapping.ToSnapshot(member), null);
         db.Members.Remove(member);
         await db.SaveChangesAsync(ct);
     }

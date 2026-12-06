@@ -14,7 +14,13 @@ import { DateTimePipe } from './pipes';
     <span class="event__icon" [class]="'event__icon event__icon--' + e.icon"><app-icon [name]="e.icon" /></span>
     <div class="event__body">
       <p class="event__line">
-        <strong>{{ e.actor }}</strong> {{ e.summary }}
+        <strong>{{ e.actor }}</strong>
+        @if (e.verified) {
+          <span class="badge badge--verified" title="Fatto da un dispositivo che ha la chiave di questo nome protetto">
+            <app-icon name="check" /> verificato
+          </span>
+        }
+        {{ e.summary }}
         @if (e.subject) {
           @if (e.entryId && linkEntries()) {
             <a class="event__subject" [routerLink]="['/movimenti', e.entryId]">«{{ e.subject }}»</a>

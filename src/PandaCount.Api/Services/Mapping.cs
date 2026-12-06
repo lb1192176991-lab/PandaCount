@@ -6,7 +6,10 @@ namespace PandaCount.Api.Services;
 
 public static class Mapping
 {
-    public static MemberDto ToDto(Member m) => new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt);
+    public static MemberDto ToDto(Member m, bool isProtected) => new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt, isProtected);
+
+    /// <summary>Membro negli snapshot dello storico: senza lo stato di protezione, che ha eventi suoi.</summary>
+    public static MemberSnapshot ToSnapshot(Member m) => new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt);
 
     /// <summary>Converte un movimento; i nomi dei membri arrivano dalle navigazioni o dal dizionario passato.</summary>
     public static EntryDto ToDto(Entry e, IReadOnlyDictionary<Guid, Member>? members = null)
@@ -32,6 +35,8 @@ public static class Mapping
             e.DeletedAt);
     }
 }
+
+public sealed record MemberSnapshot(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt);
 
 /// <summary>Conversioni tra centesimi interi ed euro decimali (mai double).</summary>
 public static class Money

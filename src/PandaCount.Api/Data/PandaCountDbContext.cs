@@ -7,7 +7,7 @@ using PandaCount.Shared;
 namespace PandaCount.Api.Data;
 
 /// <summary>
-/// DbContext di PandaCount. Membri, movimenti, quote e storico hanno un filtro globale sul gruppo
+/// DbContext di PandaCount. Membri, chiavi dei membri, movimenti, quote e storico hanno un filtro globale sul gruppo
 /// della richiesta (ricavato dal token): senza gruppo non si vede nulla. Solo l'amministrazione
 /// usa IgnoreQueryFilters, in modo esplicito.
 /// </summary>
@@ -21,6 +21,7 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
 
     public DbSet<Group> Groups => Set<Group>();
     public DbSet<Member> Members => Set<Member>();
+    public DbSet<MemberKey> MemberKeys => Set<MemberKey>();
     public DbSet<Entry> Entries => Set<Entry>();
     public DbSet<EntryShare> EntryShares => Set<EntryShare>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
@@ -42,6 +43,21 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
             e.HasIndex(x => new { x.GroupId, x.Name }).IsUnique();
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
+        });
+
+        b.Entity<MemberKey>(e =>
+        {
+            e.ToTable("member_keys", t => t.HasCheckConstraint("ck_member_keys_kind", "kind IN ('device', 'link')"));
+            e.Property(x => x.KeyHash).HasColumnType("bytea").IsRequired();
+            e.Property(x => x.Kind).HasMaxLength(10).IsRequired().HasConversion(WireConverter<MemberKeyKind>());
+            e.Property(x => x.Label).HasMaxLength(60);
+            // La stessa chiave non si registra due volte per lo stesso membro.
+            e.HasIndex(x => new { x.MemberId, x.KeyHash }).IsUnique();
+            e.HasIndex(x => x.GroupId);
+            e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
+            // Eliminato il membro, spariscono le sue chiavi.
+            e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Cascade);
             e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
         });
 

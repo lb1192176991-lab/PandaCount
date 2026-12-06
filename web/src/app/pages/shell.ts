@@ -60,6 +60,9 @@ import { DateTimePipe } from '../shared/pipes';
           @if (session.self(); as me) {
             <app-avatar [name]="me.name" [id]="me.id" size="sm" />
             <span class="who-chip__name">{{ me.name }}</span>
+            @if (me.isProtected) {
+              <app-icon name="lock" />
+            }
           } @else {
             <app-icon name="eye" />
             <span class="who-chip__name">Ospite</span>
@@ -122,7 +125,8 @@ export class GroupShell {
 
   protected readonly whoLabel = computed(() => {
     const me = this.session.self();
-    return me ? `Sei ${me.name}. Cambia` : 'Stai solo guardando. Scegli chi sei';
+    if (!me) return 'Stai solo guardando. Scegli chi sei';
+    return me.isProtected ? `Sei ${me.name}, nome protetto. Cambia` : `Sei ${me.name}. Cambia`;
   });
 
   protected switchTo(groupId: string): void {

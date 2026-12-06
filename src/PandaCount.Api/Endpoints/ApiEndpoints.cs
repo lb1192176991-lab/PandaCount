@@ -20,18 +20,21 @@ public static class ApiEndpoints
             .ProducesProblem(StatusCodes.Status401Unauthorized)
             .ProducesProblem(StatusCodes.Status429TooManyRequests);
 
-        // Endpoint del gruppo (token del link): 400 se l'header X-PandaCount-Member non è valido,
-        // 409 sulle scritture se il gruppo è archiviato. Li risponde AccessTokenMiddleware.
+        // Endpoint del gruppo (token del link): 400 se l'header X-PandaCount-Member non è valido, 403 se quel membro
+        // ha il nome protetto e manca la sua chiave, 409 sulle scritture se il gruppo è archiviato.
+        // Li risponde AccessTokenMiddleware.
         var tenant = api.MapGroup("");
         DeclareGroupProblems(tenant);
 
         MapGroup(tenant.MapGroup("").WithTags("Gruppo"));
         MapMembers(tenant.MapGroup("/members").WithTags("Membri"));
+        MapMemberKeys(tenant.MapGroup("/members/{id:guid}/keys").WithTags("Nomi protetti"));
         MapEntries(tenant.MapGroup("/entries").WithTags("Movimenti"));
         MapBalances(tenant.MapGroup("").WithTags("Saldi"));
         MapAudit(tenant.MapGroup("/audit").WithTags("Storico"));
         MapImportExport(tenant.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
         MapAdmin(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
+        MapAdminMembers(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
 
         // Qualsiasi altro /api/* risponde 404 (e non l'index.html del frontend).
         api.Map("/{**rest}", () => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Endpoint inesistente."))
@@ -45,6 +48,8 @@ public static class ApiEndpoints
         string[] problemJson = ["application/problem+json"];
         if (!Has(StatusCodes.Status400BadRequest))
             b.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status400BadRequest, typeof(ProblemDetails), problemJson));
+        if (!Has(StatusCodes.Status403Forbidden))
+            b.Metadata.Add(new ProducesResponseTypeMetadata(StatusCodes.Status403Forbidden, typeof(ProblemDetails), problemJson));
         var writes = b.Metadata.OfType<HttpMethodMetadata>().SelectMany(m => m.HttpMethods)
             .Any(m => !HttpMethods.IsGet(m) && !HttpMethods.IsHead(m));
         if (writes && !Has(StatusCodes.Status409Conflict))
@@ -81,7 +86,7 @@ public static class ApiEndpoints
 
         g.MapPut("/{id:guid}", (Guid id, UpdateMemberRequest req, MemberService s, CancellationToken ct) => s.UpdateAsync(id, req, ct))
             .WithName("UpdateMember")
-            .WithSummary("Rinomina e/o archivia un membro (i campi null restano invariati).")
+            .WithSummary("Rinomina e/o archivia un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403).")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
@@ -92,9 +97,50 @@ public static class ApiEndpoints
                 return TypedResults.NoContent();
             })
             .WithName("DeleteMember")
-            .WithSummary("Cancella un membro senza movimenti; con movimenti risponde 409 (va archiviato).")
+            .WithSummary("Cancella un membro senza movimenti; con movimenti risponde 409 (va archiviato). Un membro protetto lo elimina solo chi ne ha la chiave (403).")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+    }
+
+    private static void MapMemberKeys(RouteGroupBuilder g)
+    {
+        g.MapGet("/", (Guid id, MemberKeyService s, CancellationToken ct) => s.ListAsync(id, ct))
+            .WithName("ListMemberKeys")
+            .WithSummary("Chiavi del membro (dispositivi e link personali non usati), senza valori. Solo con una chiave valida di quel membro; vuoto se il nome non è protetto.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
+
+        g.MapPost("/", async Task<Results<Created<MemberKeyDto>, Ok<MemberKeyDto>>> (
+                Guid id,
+                RegisterMemberKeyRequest req,
+                [FromHeader(Name = PandaCountHeaders.NewMemberKey)] string? newKey,
+                [FromHeader(Name = PandaCountHeaders.MemberKey)] string? memberKey,
+                HttpContext http,
+                MemberKeyService s,
+                CancellationToken ct) =>
+            {
+                var (key, created) = await s.RegisterAsync(id, req, newKey, memberKey, http, ct);
+                return created ? TypedResults.Created($"/api/members/{id}/keys/{key.Id}", key) : TypedResults.Ok(key);
+            })
+            .WithName("RegisterMemberKey")
+            .WithSummary("Registra una chiave per il membro: protegge il nome, aggiunge un dispositivo o crea un link personale.")
+            .WithDescription("La chiave nuova (43 caratteri base64url, 256 bit generati dal dispositivo) va nell'header X-PandaCount-New-Member-Key: " +
+                             "il server ne salva solo l'hash SHA-256. La prima chiave di un nome la registra chiunque abbia il link del gruppo. " +
+                             "Se il nome è già protetto serve una sua chiave valida (X-PandaCount-Member + X-PandaCount-Member-Key), oppure, " +
+                             "senza X-PandaCount-Member, la chiave di un link personale in X-PandaCount-Member-Key: vale una volta sola e viene " +
+                             "sostituita dalla chiave nuova. kind \"link\" crea la chiave di un link personale (scade dopo 7 giorni). " +
+                             "200 se la stessa chiave era già registrata (richiesta ripetuta).")
+            .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
+
+        g.MapDelete("/{keyId:guid}", async Task<NoContent> (Guid id, Guid keyId, MemberKeyService s, CancellationToken ct) =>
+            {
+                await s.RemoveAsync(id, keyId, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("DeleteMemberKey")
+            .WithSummary("Il membro toglie una sua chiave (serve una sua chiave valida). Tolto l'ultimo dispositivo, il nome non è più protetto.")
+            .ProducesProblem(StatusCodes.Status404NotFound);
     }
 
     private static void MapEntries(RouteGroupBuilder g)
@@ -251,7 +297,7 @@ public static class ApiEndpoints
 
         g.MapPost("/{id:guid}/rotate-token", (Guid id, AdminService s, CancellationToken ct) => s.RotateTokenAsync(id, ct))
             .WithName("AdminRotateGroupToken")
-            .WithSummary("Genera un nuovo link; quello vecchio smette subito di funzionare.")
+            .WithSummary("Genera un nuovo link; quello vecchio smette subito di funzionare. Le chiavi dei dispositivi restano, i link personali non usati decadono.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
@@ -263,6 +309,25 @@ public static class ApiEndpoints
             .WithName("AdminDeleteGroup")
             .WithSummary("Cancella il gruppo con tutti i dati. Nel corpo va ripetuto il nome esatto del gruppo.")
             .ProducesValidationProblem()
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+    }
+
+    private static void MapAdminMembers(RouteGroupBuilder g)
+    {
+        g.MapGet("/{id:guid}/members", (Guid id, MemberKeyService s, CancellationToken ct) => s.AdminListMembersAsync(id, ct))
+            .WithName("AdminListGroupMembers")
+            .WithSummary("Membri di un gruppo con il numero di dispositivi che ne proteggono il nome.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
+
+        g.MapDelete("/{id:guid}/members/{memberId:guid}/keys", async Task<NoContent> (Guid id, Guid memberId, MemberKeyService s, CancellationToken ct) =>
+            {
+                await s.AdminResetAsync(id, memberId, ct);
+                return TypedResults.NoContent();
+            })
+            .WithName("AdminResetMemberKeys")
+            .WithSummary("Azzera le chiavi di un membro: il nome torna non protetto e i dispositivi che lo usavano tornano a \"Chi sei?\".")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
     }

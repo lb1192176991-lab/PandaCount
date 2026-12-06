@@ -2,8 +2,10 @@ import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked }
 import { Router, RouterLink } from '@angular/router';
 import { PENDING_LINK } from '../app.config';
 import { ApiError, GroupApi, unwrap } from '../core/api';
-import { DeviceGroups } from '../core/device-groups';
+import { DeviceGroups, type LinkFragment, memberKeyOf } from '../core/device-groups';
+import { MemberKeys } from '../core/member-keys';
 import { GroupSession } from '../core/session';
+import { Toasts } from '../core/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 
@@ -11,6 +13,8 @@ import { Logo } from '../shared/logo';
  * Ingresso da /g#<token>. Il token è già stato tolto dalla barra (main.ts all'avvio, linkWatcher dopo) e
  * tenuto in memoria: qui si verifica con /api/me e solo se è valido si salva (con il nome del gruppo) in
  * localStorage. Un link incollato mentre questa pagina è aperta arriva da PendingLink.arrivals.
+ * Un link personale (/g#<token>.<membro>.<chiave>) fa anche entrare come quel membro: con la chiave monouso
+ * del link il dispositivo registra una chiave tutta sua.
  */
 @Component({
   selector: 'app-link-entry',
@@ -56,6 +60,9 @@ export class LinkEntryPage {
   private readonly devices = inject(DeviceGroups);
   private readonly session = inject(GroupSession);
   private readonly router = inject(Router);
+  private readonly memberKeys = inject(MemberKeys);
+  private readonly toasts = inject(Toasts);
+  private link: LinkFragment | null = null;
   private token: string | null = null;
   private first = true;
 
@@ -76,6 +83,7 @@ export class LinkEntryPage {
     const first = this.first;
     this.first = false;
     if (link) {
+      this.link = link;
       this.token = link.token;
       if (link.token) void this.open();
       else this.state.set('rejected');
@@ -94,6 +102,11 @@ export class LinkEntryPage {
       const me = await unwrap(this.api.client.GET('/api/me', { headers: { Authorization: `Bearer ${token}` } }));
       if (this.token !== token) return; // nel frattempo è arrivato un altro link
       const saved = this.devices.save({ groupId: me.group.id, token, name: me.group.name, isArchived: me.group.isArchived });
+      const personal = this.link?.token === token ? this.link.personal : undefined;
+      if (personal) {
+        await this.enterAs(saved.groupId, token, personal);
+        return;
+      }
       this.session.switchTo(saved.groupId);
       await this.router.navigateByUrl(saved.whoChosen ? '/movimenti' : '/chi-sei', { replaceUrl: true });
     } catch (e) {
@@ -105,5 +118,48 @@ export class LinkEntryPage {
         this.state.set('error');
       }
     }
+  }
+
+  /**
+   * Link personale: il dispositivo entra nel gruppo già come quel membro. Se la chiave monouso non vale più
+   * (link già usato o scaduto) il gruppo resta aperto e si va a "Chi sei?" con la spiegazione.
+   */
+  private async enterAs(groupId: string, token: string, personal: NonNullable<LinkFragment['personal']>): Promise<void> {
+    const group = { groupId, token };
+    const existing = memberKeyOf(this.devices.groups().find((g) => g.groupId === groupId), personal.memberId);
+    let notice = '';
+    // Con la chiave di quel nome già su questo dispositivo (link riaperto) non serve registrarne un'altra, e
+    // il link resta buono per un altro dispositivo. Ma solo se il server la accetta ancora: una chiave
+    // azzerata o rimossa si elimina e si passa al link.
+    let usable = false;
+    if (existing) {
+      usable = await this.memberKeys.accepts(group, personal.memberId, existing);
+      if (!usable) this.devices.setMemberKey(groupId, personal.memberId, null);
+    }
+    if (!usable) {
+      try {
+        await this.memberKeys.redeem(group, personal);
+      } catch (e) {
+        if (!(e instanceof ApiError) || e.status === 0 || e.status === 429 || e.status >= 500) throw e;
+        notice =
+          e.status === 404
+            ? 'Il link personale non vale più: quel nome non esiste più nel gruppo. Scegli chi sei.'
+            : `${e.message} Intanto il gruppo è aperto: scegli chi sei.`;
+      }
+    }
+    if (!notice) this.devices.update(groupId, { memberId: personal.memberId, whoChosen: true });
+    this.session.switchTo(groupId);
+    if (notice) {
+      this.session.whoNotice.set(notice);
+      await this.router.navigateByUrl('/chi-sei', { replaceUrl: true });
+      return;
+    }
+    await this.session.refresh().catch(() => undefined);
+    // Il server può aver rifiutato il nome proprio adesso: in quel caso "Chi sei?" spiega perché.
+    const entered = this.session.memberId() === personal.memberId;
+    await this.router.navigateByUrl(entered ? '/movimenti' : '/chi-sei', { replaceUrl: true });
+    if (!entered) return;
+    const name = this.session.self()?.name;
+    this.toasts.show(name ? `Su questo dispositivo adesso sei «${name}».` : 'Link personale aperto.', 'success');
   }
 }

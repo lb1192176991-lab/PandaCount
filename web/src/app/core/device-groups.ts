@@ -3,6 +3,8 @@ import { OfflineStore } from './offline-store';
 
 // Gruppi salvati su questo dispositivo. Il token di un gruppo vive SOLO in localStorage (mai in URL
 // dopo il primo caricamento, mai nei log). Il token di amministrazione non passa mai da qui.
+// Accanto al token, con lo stesso livello di fiducia, stanno le chiavi dei nomi protetti su questo
+// dispositivo: viaggiano solo in un header e si eliminano con il gruppo.
 
 export interface SavedGroup {
   groupId: string;
@@ -15,6 +17,35 @@ export interface SavedGroup {
   whoChosen: boolean;
   /** Il server ha risposto 401 con questo token (link revocato o non valido). */
   invalid?: boolean;
+  /**
+   * Chiavi dei nomi protetti su questo dispositivo, per id del membro. Restano anche se si passa a
+   * "Sto solo guardando": senza, il proprio nome non si potrebbe più riprendere da qui.
+   */
+  memberKeys?: Record<string, string>;
+  /**
+   * Chiavi mandate al server di cui non si è ancora vista la risposta, per id del membro. Si salvano PRIMA
+   * della richiesta: se la risposta si perde, il nome non resta protetto da una chiave che nessuno ha.
+   * Al tentativo successivo, o alla prossima apertura, si riusano (vedi member-keys.ts).
+   */
+  pendingKeys?: Record<string, string>;
+}
+
+/** Chiave di questo dispositivo per il membro scelto nel gruppo, se c'è. */
+export function memberKeyOf(
+  group: (Pick<SavedGroup, 'memberKeys'> & { memberId?: string | null }) | null | undefined,
+  memberId: string | null | undefined = group?.memberId,
+): string | null {
+  return (memberId && group?.memberKeys?.[memberId.toLowerCase()]) || null;
+}
+
+/** Tiene solo le voci plausibili (id → chiave) di quanto letto da localStorage. */
+function cleanMemberKeys(v: unknown): Record<string, string> | undefined {
+  if (typeof v !== 'object' || v === null || Array.isArray(v)) return undefined;
+  const keys: Record<string, string> = {};
+  for (const [id, key] of Object.entries(v)) {
+    if (isMemberId(id) && typeof key === 'string' && isMemberKey(key)) keys[id.toLowerCase()] = key;
+  }
+  return Object.keys(keys).length ? keys : undefined;
 }
 
 export const GROUPS_KEY = 'pandacount.groups';
@@ -38,7 +69,11 @@ export function readGroups(storage: Storage): SavedGroup[] {
     const raw = storage.getItem(GROUPS_KEY);
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
-      ? parsed.filter(isSavedGroup).map((g) => ({ ...g, isArchived: !!g.isArchived, whoChosen: !!g.whoChosen }))
+      ? parsed.filter(isSavedGroup).map((g) => {
+          const { memberKeys, ...rest } = g;
+          const keys = cleanMemberKeys(memberKeys);
+          return { ...rest, isArchived: !!g.isArchived, whoChosen: !!g.whoChosen, ...(keys ? { memberKeys: keys } : {}) };
+        })
       : [];
   } catch {
     return [];
@@ -89,12 +124,32 @@ export class DeviceGroups {
     this.mutate((groups) => groups.map((g) => (g.groupId === groupId ? { ...g, ...patch } : g)));
   }
 
+  /**
+   * Salva (o, con null, elimina) la chiave di questo dispositivo per un membro del gruppo; con
+   * `field: 'pendingKeys'`, la chiave in attesa della risposta del server.
+   */
+  setMemberKey(groupId: string, memberId: string, key: string | null, field: 'memberKeys' | 'pendingKeys' = 'memberKeys'): void {
+    this.mutate((groups) =>
+      groups.map((g) => {
+        if (g.groupId !== groupId) return g;
+        const keys = { ...(g[field] ?? {}) };
+        if (key) keys[memberId.toLowerCase()] = key;
+        else delete keys[memberId.toLowerCase()];
+        // undefined non finisce nel JSON salvato: senza chiavi il campo sparisce.
+        return { ...g, [field]: Object.keys(keys).length ? keys : undefined };
+      }),
+    );
+  }
+
   activate(groupId: string): void {
     this.activeIdSig.set(groupId);
     this.storage.setItem(ACTIVE_KEY, groupId);
   }
 
-  /** Toglie il gruppo dal dispositivo, compresi i dati salvati per l'uso offline (IndexedDB). */
+  /**
+   * Toglie il gruppo dal dispositivo: token, scelta "Chi sei?", chiavi dei nomi protetti e dati salvati
+   * per l'uso offline (IndexedDB).
+   */
   remove(groupId: string): void {
     void this.offline.clear(groupId);
     const rest = this.mutate((groups) => groups.filter((g) => g.groupId !== groupId));
@@ -120,13 +175,52 @@ export class DeviceGroups {
   }
 }
 
-/** Fragment di un link di gruppo: token plausibile, oppure null se il fragment c'era ma non è un token. */
-export interface LinkFragment {
-  token: string | null;
+/** Coda di un link personale: il membro e la chiave monouso che fa registrare la chiave di questo dispositivo. */
+export interface PersonalLink {
+  memberId: string;
+  key: string;
 }
 
 /**
- * Legge il token dal fragment del link (/g#<token>) e lo toglie subito dalla barra degli indirizzi
+ * Fragment di un link di gruppo: token plausibile, oppure null se il fragment c'era ma non è un link valido.
+ * Un link personale ha in coda membro e chiave: `<token>.<memberId>.<chiave>`.
+ */
+export interface LinkFragment {
+  token: string | null;
+  personal?: PersonalLink;
+}
+
+/**
+ * Legge il fragment di un link: `<token>` (link del gruppo) oppure `<token>.<memberId>.<chiave>` (link
+ * personale). Il punto non compare né nel token né nella chiave (base64url) né nell'id (UUID): il formato
+ * non è ambiguo, e una versione vecchia dell'app rifiuta il link personale invece di leggerlo male.
+ */
+export function parseLinkFragment(fragment: string): LinkFragment {
+  const parts = fragment.trim().split('.');
+  if (parts.length === 1) return { token: isPlausibleToken(parts[0]) ? parts[0] : null };
+  const [token, memberId, key] = parts;
+  if (parts.length !== 3 || !isPlausibleToken(token) || !isMemberId(memberId) || !isMemberKey(key)) return { token: null };
+  return { token, personal: { memberId: memberId.toLowerCase(), key } };
+}
+
+/** Link personale completo: il link del gruppo con in coda il membro e la chiave monouso. */
+export function personalLinkUrl(origin: string, token: string, memberId: string, key: string): string {
+  return `${origin}/g#${token}.${memberId}.${key}`;
+}
+
+/** Id di un membro (UUID). */
+export function isMemberId(id: string): boolean {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
+}
+
+/** Chiave di un membro: 32 byte casuali in base64url senza padding, 43 caratteri. */
+export function isMemberKey(key: string): boolean {
+  return /^[A-Za-z0-9_-]{43}$/.test(key);
+}
+
+/**
+ * Legge il token dal fragment del link (/g#<token>, o il link personale /g#<token>.<membro>.<chiave>) e lo
+ * toglie subito dalla barra degli indirizzi
  * con history.replaceState. Si chiama all'avvio (prima del router) e a ogni navigazione o hashchange
  * (link incollato nella stessa scheda). Migra anche il token della pagina segnaposto.
  * Restituisce null se l'URL non è un link di gruppo.
@@ -137,10 +231,10 @@ export function consumeLinkToken(loc: Pick<Location, 'pathname' | 'hash'>, histo
 
   const isLinkPath = /^\/g\/?$/i.test(loc.pathname);
   if (isLinkPath && loc.hash.length > 1) {
-    const token = loc.hash.slice(1).trim();
+    const fragment = loc.hash.slice(1);
     // Il fragment sparisce dalla cronologia: resta /g, la pagina che completa l'ingresso.
     history.replaceState(null, '', '/g');
-    return { token: isPlausibleToken(token) ? token : null };
+    return parseLinkFragment(fragment);
   }
   if (legacy && isPlausibleToken(legacy)) {
     history.replaceState(null, '', '/g');
@@ -171,19 +265,20 @@ export function watchLinkFragments(
 
 /**
  * Link incollato a mano (pagina di benvenuto, utile nella PWA installata su iOS che non vede lo storage di
- * Safari): l'URL intero (https://host/g#<token>, anche senza schema) o il solo token.
+ * Safari): l'URL intero (https://host/g#<token>, anche senza schema) o il solo token. Vale anche per il
+ * link personale (in coda al token: membro e chiave).
  * Restituisce null se il testo è vuoto, { token: null } se non è un link di gruppo valido.
  */
 export function parsePastedLink(text: string): LinkFragment | null {
   const t = text.trim();
   if (!t) return null;
   const hash = t.lastIndexOf('#');
-  if (hash < 0) return { token: isPlausibleToken(t) ? t : null };
+  if (hash < 0) return parseLinkFragment(t);
   const before = t.slice(0, hash);
-  const token = t.slice(hash + 1).trim();
+  const fragment = t.slice(hash + 1);
   // Prima del # deve esserci il percorso /g (con o senza host): "…/g#<token>" o "/g/#<token>".
   const isLink = /(^|\/)g\/?$/i.test(before.replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, ''));
-  return { token: isLink && isPlausibleToken(token) ? token : null };
+  return isLink ? parseLinkFragment(fragment) : { token: null };
 }
 
 /** Token base64url (il server genera 43 caratteri); scarta valori evidentemente sbagliati. */

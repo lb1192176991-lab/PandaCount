@@ -80,7 +80,8 @@ public static class Logging
                 : LogEventLevel.Information;
             o.EnrichDiagnosticContext = (diag, http) =>
             {
-                // RequestPath è già mascherato da SecretPathMaskingMiddleware; Authorization non si registra mai.
+                // RequestPath è già mascherato da SecretPathMaskingMiddleware; Authorization e le chiavi dei membri
+                // (header X-PandaCount-Member-Key e X-PandaCount-New-Member-Key) non si registrano mai.
                 if (http.GetEndpoint() is RouteEndpoint route) diag.Set("RequestRoute", route.RoutePattern.RawText);
                 if (http.Items[SecretPathMaskingMiddleware.ClientPathItem] is string clientPath && clientPath != http.Request.Path.Value)
                     diag.Set("ClientPath", clientPath);
@@ -89,6 +90,7 @@ public static class Logging
                 {
                     diag.Set("Member", actor.Name);
                     if (actor.MemberId is { } id) diag.Set("MemberId", id);
+                    if (actor.Verified) diag.Set("MemberVerified", true);
                 }
             };
         });

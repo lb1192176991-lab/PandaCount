@@ -1,6 +1,6 @@
 import { Injectable, effect, inject, signal, untracked } from '@angular/core';
-import { type AuditEvent, type Entry, GroupApi, MEMBER_HEADER, unwrap } from './api';
-import { DeviceGroups, type SavedGroup } from './device-groups';
+import { type AuditEvent, type Entry, GroupApi, MEMBER_HEADER, MEMBER_KEY_HEADER, unwrap } from './api';
+import { DeviceGroups, type SavedGroup, memberKeyOf } from './device-groups';
 import { OfflineStore } from './offline-store';
 import { GroupSession } from './session';
 
@@ -95,7 +95,11 @@ export class OfflineSync {
   private async download(group: SavedGroup) {
     // Token esplicito: se durante lo scaricamento si passa a un altro gruppo, le richieste restano di questo.
     const headers: Record<string, string> = { Authorization: `Bearer ${group.token}` };
-    if (group.memberId) headers[MEMBER_HEADER] = group.memberId;
+    if (group.memberId) {
+      headers[MEMBER_HEADER] = group.memberId;
+      const key = memberKeyOf(group);
+      if (key) headers[MEMBER_KEY_HEADER] = key;
+    }
     const c = this.api.client;
 
     const [me, members, balances, settlements, audit] = await Promise.all([

@@ -26,6 +26,7 @@ public sealed class AuditWriter(PandaCountDbContext db, RequestActor actor, Grou
             CreatedAt = time.GetUtcNow(),
             Actor = actor.Name,
             ActorMemberId = actor.MemberId,
+            ActorVerified = actor.Verified,
             Action = action,
             EntityType = entityType,
             EntityId = entityId,
@@ -45,7 +46,8 @@ public sealed class AuditWriter(PandaCountDbContext db, RequestActor actor, Grou
         e.EntityType,
         e.EntityId,
         Parse(e.Before),
-        Parse(e.After));
+        Parse(e.After),
+        e.ActorVerified);
 
     private static JsonElement? Parse(string? json) =>
         json is null ? null : JsonDocument.Parse(json).RootElement.Clone();

@@ -7,6 +7,7 @@ stesso processo. Un solo container, porta 8080.
 - Più gruppi, ognuno con il suo link `https://<host>/g#<token>`; i gruppi si creano dall'amministrazione.
 - Movimenti (spese, trasferimenti, entrate) con divisione in parti uguali, importi esatti o quote.
 - Saldi, rimborsi suggeriti, storico di tutte le modifiche, import da Tricount, export JSON/CSV.
+- Facoltativo, per chi vuole: [nome protetto](#proteggere-il-proprio-nome) da una chiave salvata sul dispositivo.
 
 Documentazione dell'API: [`docs/api.md`](docs/api.md) e [`docs/openapi.json`](docs/openapi.json).
 Sicurezza: [`SECURITY.md`](SECURITY.md).
@@ -44,6 +45,45 @@ senza usare l'app.
 
 Quando esce una versione nuova compare l'avviso «È disponibile una versione nuova» con il pulsante
 **Ricarica**: l'app non si ricarica da sola, per non far perdere un form compilato a metà.
+
+## Proteggere il proprio nome
+
+Chi ha il link del gruppo sceglie da sé «Chi sei?» e può scegliere qualsiasi nome. Chi vuole può
+**proteggere il proprio nome**: da quel momento il nome si usa solo dai dispositivi che ne hanno la chiave.
+È facoltativo e vale nome per nome: chi non lo fa continua come prima. Non servono account, password o
+passkey.
+
+- **Proteggere**: in «Chi sei?» o in «Membri», dopo aver scelto il proprio nome, «Proteggi il mio nome su
+  questo dispositivo» (si può dare un nome al dispositivo, per esempio «Telefono»). Il dispositivo genera
+  una chiave casuale da 256 bit e la manda una volta al server, che ne salva solo l'hash. La chiave resta
+  nel browser, accanto al link del gruppo. Accanto al nome compare un lucchetto, e nello storico le
+  modifiche fatte con la chiave sono segnate come «verificato».
+- **Primo che arriva**: la prima protezione di un nome la fa chiunque abbia il link. Se un nome è stato
+  protetto dalla persona sbagliata, lo azzera l'amministrazione (vedi sotto).
+- **Altro dispositivo**: «Usa il mio nome su un altro dispositivo» crea un **link personale**: il link del
+  gruppo con in coda il membro e una chiave monouso (`/g#<token>.<id membro>.<chiave>`). Aprendolo (o
+  incollandolo nella pagina di benvenuto dell'app installata, per esempio su iPhone) il dispositivo entra
+  nel gruppo già con quel nome e registra una chiave tutta sua. Il link personale **vale una volta sola e
+  scade dopo 7 giorni**; chi lo ha, finché vale, può usare il nome: va mandato solo a sé stessi. Ogni
+  dispositivo compare nell'elenco «Nome protetto» e si può togliere da lì (al massimo 10 dispositivi per
+  nome); tolto l'ultimo, il nome non è più protetto.
+- **Cosa cambia per gli altri**: un nome protetto non si può scegliere in «Chi sei?» senza la chiave, e lo
+  rinomina, archivia o elimina solo chi lo usa. Tutto il resto resta com'è: tutti possono aggiungere e
+  modificare i movimenti, anche quelli che riguardano un membro protetto.
+- **Dispositivo perso, dati del browser svuotati, nome protetto dalla persona sbagliata**: in
+  `/admin` → «Nomi protetti» → «Azzera la protezione». Il nome torna libero; i dispositivi che lo usavano
+  tornano a «Chi sei?» con un messaggio, alla prima richiesta.
+- **Nuovo link del gruppo**: rigenerare il link **non** azzera le protezioni. Le chiavi dei dispositivi
+  restano valide con il link nuovo (chi lo apre su un dispositivo già protetto ritrova il proprio nome); i
+  link personali non ancora usati decadono, perché contenevano il link vecchio. Se il link è stato
+  rigenerato proprio perché un estraneo aveva protetto un nome, quel nome va anche azzerato.
+- **Gruppo archiviato**: chi ha la chiave continua a usare il proprio nome in sola lettura; non si possono
+  proteggere altri nomi, né aggiungere o togliere dispositivi (lo può fare solo l'amministrazione, azzerando).
+- **Offline**: la chiave resta sul dispositivo e i dati salvati si consultano come sempre. «Rimuovi questo
+  gruppo dal dispositivo» elimina anche la chiave: per riprendere il nome servirà un link personale o
+  l'azzeramento.
+
+Cosa protegge e cosa no: [`SECURITY.md`](SECURITY.md).
 
 ## Struttura
 
@@ -178,7 +218,10 @@ nuovo movimento con resto → modifica → elimina/ripristina → export) e regr
 file cambiati, form senza membri o con errore, link incollato nella stessa scheda, link incollato a mano) e
 PWA (`offline.e2e.ts`: app aperta senza rete con movimenti e saldi dell'ultima sincronizzazione, modifiche
 disattivate, ritorno online, gruppi separati e pulizia alla rimozione e al 401, avviso di versione nuova,
-nessuna risposta di `/api` in Cache Storage).
+nessuna risposta di `/api` in Cache Storage) e nomi protetti (`member-keys.e2e.ts`: proteggere il nome,
+secondo dispositivo rifiutato, link personale aperto e incollato, link già usato, reset dall'amministrazione,
+gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra la chiave, link personale
+aperto su un dispositivo con una chiave che non vale più).
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -249,8 +292,10 @@ environment:
 
 Una riga JSON compatta per evento su stdout (formato Serilog "rendered compact"), con `@tr`
 (TraceId) e `@sp` (SpanId) in ogni riga della richiesta. Un evento per richiesta HTTP con metodo,
-rotta, stato, durata e membro (`X-PandaCount-Member`). `/healthz` non viene registrato. Token,
-header `Authorization` e corpi delle richieste non finiscono mai nei log; un percorso del tipo
+rotta, stato, durata e membro (`X-PandaCount-Member`; `MemberVerified` se la richiesta aveva la chiave di un
+nome protetto). `/healthz` non viene registrato. Token, header `Authorization`, chiavi dei nomi protetti
+(header `X-PandaCount-Member-Key` e `X-PandaCount-New-Member-Key`) e corpi delle richieste non finiscono mai
+nei log; un percorso del tipo
 `/g/<token>` (anche `//g/...`, `/g%2F...`) viene scritto come `/g/***` in ogni proprietà, compreso
 il `RequestPath` dello scope di hosting. Al primo avvio su un database vuoto l'errore di EF Core
 sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è un problema.

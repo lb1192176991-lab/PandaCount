@@ -6,12 +6,13 @@ import { GroupSession } from '../core/session';
 import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
+import { NameProtection } from '../shared/name-protection';
 
-/** Gestione dei membri: aggiungi, rinomina, archivia/riattiva. */
+/** Gestione dei membri: aggiungi, rinomina, archivia/riattiva; protezione del proprio nome. */
 @Component({
   selector: 'app-members',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar],
+  imports: [RouterLink, Icon, Avatar, NameProtection],
   template: `
     <a class="back" routerLink="/saldi"><app-icon name="chevronLeft" /> Saldi</a>
     <h1 class="page__title">Membri</h1>
@@ -48,11 +49,14 @@ import { Icon } from '../shared/icon';
               @if (m.id === session.memberId()) {
                 <span class="badge badge--primary">tu</span>
               }
+              @if (m.isProtected) {
+                <span class="badge badge--protected"><app-icon name="lock" /> protetto</span>
+              }
               @if (m.isArchived) {
                 <span class="badge">archiviato</span>
               }
             </span>
-            @if (!session.readOnly()) {
+            @if (!session.readOnly() && canManage(m)) {
               <button type="button" class="btn btn--small btn--ghost" [attr.aria-label]="'Rinomina ' + m.name" [disabled]="offline()" (click)="startEdit(m)">
                 <app-icon name="edit" />
               </button>
@@ -73,6 +77,11 @@ import { Icon } from '../shared/icon';
       }
     </ul>
     <p class="muted small">Un membro archiviato resta nei movimenti passati ma non compare più nelle scelte per i nuovi.</p>
+    @if (hasProtectedOthers()) {
+      <p class="muted small">Un nome protetto lo rinomina o lo archivia solo chi lo usa.</p>
+    }
+
+    <app-name-protection />
   `,
 })
 export class MembersPage {
@@ -86,6 +95,15 @@ export class MembersPage {
   protected readonly editName = signal('');
   protected readonly editing = signal<string | null>(null);
   protected readonly busy = signal(false);
+
+  /** Un membro protetto lo modifica solo chi lo usa da un dispositivo con la chiave (lo decide comunque il server). */
+  protected canManage(m: Member): boolean {
+    return !m.isProtected || (m.id === this.session.memberId() && this.session.selfProtected());
+  }
+
+  protected hasProtectedOthers(): boolean {
+    return this.session.members().some((m) => !this.canManage(m));
+  }
 
   private async run(action: () => Promise<unknown>, ok: string): Promise<boolean> {
     this.busy.set(true);

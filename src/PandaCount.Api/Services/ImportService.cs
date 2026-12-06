@@ -167,7 +167,7 @@ public sealed class ImportService(
             var m = members.NewMember(name);
             db.Members.Add(m);
             byName[name] = m;
-            audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, Mapping.ToDto(m));
+            audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, Mapping.ToSnapshot(m));
         }
 
         var now = time.GetUtcNow();

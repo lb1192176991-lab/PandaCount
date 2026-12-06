@@ -47,6 +47,10 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("actor_member_id");
 
+                    b.Property<bool>("ActorVerified")
+                        .HasColumnType("boolean")
+                        .HasColumnName("actor_verified");
+
                     b.Property<string>("After")
                         .HasColumnType("jsonb")
                         .HasColumnName("after");
@@ -262,6 +266,65 @@ namespace PandaCount.Api.Data.Migrations
                     b.ToTable("members", (string)null);
                 });
 
+            modelBuilder.Entity("PandaCount.Api.Data.MemberKey", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid")
+                        .HasColumnName("id");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("created_at");
+
+                    b.Property<DateTimeOffset?>("ExpiresAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("expires_at");
+
+                    b.Property<Guid>("GroupId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("group_id");
+
+                    b.Property<byte[]>("KeyHash")
+                        .IsRequired()
+                        .HasColumnType("bytea")
+                        .HasColumnName("key_hash");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("kind");
+
+                    b.Property<string>("Label")
+                        .HasMaxLength(60)
+                        .HasColumnType("character varying(60)")
+                        .HasColumnName("label");
+
+                    b.Property<DateTimeOffset?>("LastUsedAt")
+                        .HasColumnType("timestamp with time zone")
+                        .HasColumnName("last_used_at");
+
+                    b.Property<Guid>("MemberId")
+                        .HasColumnType("uuid")
+                        .HasColumnName("member_id");
+
+                    b.HasKey("Id")
+                        .HasName("pk_member_keys");
+
+                    b.HasIndex("GroupId")
+                        .HasDatabaseName("ix_member_keys_group_id");
+
+                    b.HasIndex("MemberId", "KeyHash")
+                        .IsUnique()
+                        .HasDatabaseName("ix_member_keys_member_id_key_hash");
+
+                    b.ToTable("member_keys", null, t =>
+                        {
+                            t.HasCheckConstraint("ck_member_keys_kind", "kind IN ('device', 'link')");
+                        });
+                });
+
             modelBuilder.Entity("PandaCount.Api.Data.AuditEvent", b =>
                 {
                     b.HasOne("PandaCount.Api.Data.Group", null)
@@ -324,6 +387,25 @@ namespace PandaCount.Api.Data.Migrations
                         .HasConstraintName("fk_members_groups_group_id");
 
                     b.Navigation("Group");
+                });
+
+            modelBuilder.Entity("PandaCount.Api.Data.MemberKey", b =>
+                {
+                    b.HasOne("PandaCount.Api.Data.Group", null)
+                        .WithMany()
+                        .HasForeignKey("GroupId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_member_keys_groups_group_id");
+
+                    b.HasOne("PandaCount.Api.Data.Member", "Member")
+                        .WithMany()
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("fk_member_keys_members_member_id");
+
+                    b.Navigation("Member");
                 });
 
             modelBuilder.Entity("PandaCount.Api.Data.Entry", b =>

@@ -4,9 +4,16 @@ using Microsoft.AspNetCore.Mvc;
 namespace PandaCount.Api.Infrastructure;
 
 /// <summary>Errore previsto da restituire al client come ProblemDetails (messaggi in italiano).</summary>
-public sealed class ApiProblemException(int status, string title, IDictionary<string, string[]>? errors = null)
+public sealed class ApiProblemException(
+    int status, string title, IDictionary<string, string[]>? errors = null, string? code = null, TimeSpan? retryAfter = null)
     : Exception(title)
 {
+    /// <summary>Valore di <c>code</c> nel ProblemDetails, per gli errori che il client deve riconoscere (vedi ProblemCodes).</summary>
+    public string? Code { get; } = code;
+
+    /// <summary>Attesa da indicare in <c>Retry-After</c> (429).</summary>
+    public TimeSpan? RetryAfter { get; } = retryAfter;
+
     public int Status { get; } = status;
     public string Title { get; } = title;
     public IDictionary<string, string[]>? Errors { get; } = errors;
@@ -77,9 +84,12 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
         if (exception is not ApiProblemException ex) return false;
 
         http.Response.StatusCode = ex.Status;
+        if (ex.RetryAfter is { } retryAfter)
+            http.Response.Headers.RetryAfter = Math.Ceiling(retryAfter.TotalSeconds).ToString(System.Globalization.CultureInfo.InvariantCulture);
         ProblemDetails pd = ex.Errors is null
             ? new ProblemDetails { Status = ex.Status, Title = ex.Title }
             : new HttpValidationProblemDetails(ex.Errors) { Status = ex.Status, Title = ex.Title };
+        if (ex.Code is not null) pd.Extensions["code"] = ex.Code;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = pd });
     }
 
