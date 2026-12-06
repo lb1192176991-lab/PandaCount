@@ -9,6 +9,7 @@ import { Logo } from '../shared/logo';
 import { plural } from '../core/format';
 import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
+import { GroupCurrency } from './group-currency';
 
 /**
  * Amministrazione dell'istanza. Il token admin vive SOLO in questo componente (memoria della scheda):
@@ -17,7 +18,7 @@ import { ThemePicker } from '../shared/theme-picker';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker],
+  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker, GroupCurrency],
   template: `
     <main class="admin">
       <header class="admin__head">
@@ -113,6 +114,7 @@ import { ThemePicker } from '../shared/theme-picker';
               </p>
               <div class="admin-group__actions">
                 <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="startRename(g)"><app-icon name="edit" /> Rinomina</button>
+                <app-group-currency [group]="g" [client]="client" [disabled]="busy()" [changed]="reloadGroups" />
                 <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="toggleArchive(g)">
                   <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {{ g.isArchived ? 'Riattiva' : 'Archivia' }}
                 </button>
@@ -181,7 +183,7 @@ export class AdminPage {
 
   /** Token admin: solo qui, in memoria. */
   protected readonly token = signal<string | null>(null);
-  private readonly client = createClient<paths>({ baseUrl: inject(API_BASE_URL) });
+  protected readonly client = createClient<paths>({ baseUrl: inject(API_BASE_URL) });
 
   protected readonly tokenInput = signal('');
   protected readonly groups = signal<AdminGroup[]>([]);
@@ -269,6 +271,9 @@ export class AdminPage {
       await this.loadMembers(g);
     }
   }
+
+  /** Per i componenti figli (es. la valuta del gruppo): ricarica l'elenco dopo una loro modifica. */
+  protected readonly reloadGroups = (): void => void this.reload();
 
   private async reload(): Promise<void> {
     const list = await this.act(() => unwrap(this.client.GET('/api/admin/groups')));
