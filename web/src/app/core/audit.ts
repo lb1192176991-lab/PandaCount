@@ -16,7 +16,9 @@ export interface EventView {
   id: number;
   createdAt: string;
   actor: string;
-  icon: 'plus' | 'edit' | 'trash' | 'restore' | 'upload' | 'link' | 'user';
+  /** L'attore è un membro protetto da passkey e la modifica è stata fatta con la sua sessione verificata. */
+  verified: boolean;
+  icon: 'plus' | 'edit' | 'trash' | 'restore' | 'upload' | 'link' | 'user' | 'lock';
   /** Verbo e oggetto ("ha modificato la spesa"). */
   summary: string;
   /** Nome dell'oggetto (descrizione del movimento, nome del membro...). */
@@ -100,6 +102,7 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
     id: ev.id,
     createdAt: ev.createdAt,
     actor: ev.actor,
+    verified: ev.actorVerified === true,
     icon: 'edit',
     summary: '',
     subject: '',
@@ -133,6 +136,22 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
       base.icon = 'user';
       if (ev.action === 'created') return { ...base, summary: 'ha aggiunto il membro' };
       if (ev.action === 'deleted') return { ...base, icon: 'trash', summary: 'ha eliminato il membro' };
+      if (ev.action === 'passkeyRegistered' || ev.action === 'passkeyRemoved') {
+        const label = str(snap['passkey']);
+        const details = label ? [`Passkey: ${label}`] : [];
+        return ev.action === 'passkeyRegistered'
+          ? { ...base, icon: 'lock', summary: 'ha aggiunto una passkey per proteggere il nome', details }
+          : { ...base, icon: 'trash', summary: 'ha rimosso una passkey dal nome', details };
+      }
+      if (ev.action === 'passkeysReset') {
+        const count = num(snap['passkeys']);
+        return {
+          ...base,
+          icon: 'lock',
+          summary: 'ha azzerato le passkey del nome',
+          details: count === null ? [] : [plural(count, 'passkey rimossa', 'passkey rimosse'), 'il nome non è più protetto'],
+        };
+      }
       return { ...base, summary: 'ha modificato il membro', changes: memberChanges(before, after) };
     }
     case 'import': {

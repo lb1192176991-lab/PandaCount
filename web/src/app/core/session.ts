@@ -98,8 +98,9 @@ export class GroupSession {
     try {
       me = await unwrap(this.api.client.GET('/api/me'));
     } catch (e) {
-      // Il membro salvato non esiste più nel gruppo: si torna a "Chi sei?".
-      if (e instanceof ApiError && e.status === 400 && g.memberId) {
+      // Il membro salvato non esiste più nel gruppo (400), oppure è protetto da una passkey e su questo
+      // dispositivo non c'è la sessione verificata (403): si torna a "Chi sei?".
+      if (e instanceof ApiError && (e.status === 400 || e.status === 403) && g.memberId) {
         this.devices.update(g.groupId, { memberId: null, whoChosen: false });
         me = await unwrap(this.api.client.GET('/api/me'));
       } else throw e;

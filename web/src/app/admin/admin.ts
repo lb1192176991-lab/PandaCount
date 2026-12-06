@@ -2,13 +2,15 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { RouterLink } from '@angular/router';
 import createClient from 'openapi-fetch';
 import type { paths } from '../api/schema';
-import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, adminAuthMiddleware, unwrap } from '../core/api';
+import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, type Schemas, adminAuthMiddleware, unwrap } from '../core/api';
 import { Confirm, Toasts, copyText, inputValue } from '../core/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 import { plural } from '../core/format';
 import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
+
+type AdminMember = Schemas['AdminMemberDto'];
 
 /**
  * Amministrazione dell'istanza. Il token admin vive SOLO in questo componente (memoria della scheda):
@@ -117,8 +119,49 @@ import { ThemePicker } from '../shared/theme-picker';
                   <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {{ g.isArchived ? 'Riattiva' : 'Archivia' }}
                 </button>
                 <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="rotate(g)"><app-icon name="refresh" /> Nuovo link</button>
+                <button
+                  type="button"
+                  class="btn btn--small btn--ghost"
+                  [attr.aria-expanded]="members()?.groupId === g.id"
+                  [disabled]="busy()"
+                  (click)="toggleMembers(g)"
+                >
+                  <app-icon name="lock" /> Passkey
+                </button>
                 <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="remove(g)"><app-icon name="trash" /> Elimina</button>
               </div>
+              @if (members(); as open) {
+                @if (open.groupId === g.id) {
+                  <div class="admin-members stack">
+                    <h3 class="card__title">Passkey dei membri</h3>
+                    <ul class="list">
+                      @for (m of open.list; track m.id) {
+                        <li class="list__item">
+                          <span class="list__main">
+                            {{ m.name }}
+                            @if (m.passkeyCount) {
+                              <span class="badge badge--protected"><app-icon name="lock" /> {{ passkeyCount(m) }}</span>
+                            } @else {
+                              <span class="badge">non protetto</span>
+                            }
+                          </span>
+                          @if (m.passkeyCount) {
+                            <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="resetPasskeys(g, m)">
+                              Azzera le passkey<span class="visually-hidden"> di {{ m.name }}</span>
+                            </button>
+                          }
+                        </li>
+                      } @empty {
+                        <li class="list__item muted">Nessun membro.</li>
+                      }
+                    </ul>
+                    <p class="muted small">
+                      Azzerare le passkey serve quando un dispositivo è perso o un nome è stato protetto dalla persona sbagliata: il nome
+                      torna libero e si può proteggere di nuovo.
+                    </p>
+                  </div>
+                }
+              }
             </li>
           } @empty {
             <li class="card muted">Nessun gruppo. Creane uno qui sopra.</li>
@@ -151,6 +194,8 @@ export class AdminPage {
   protected readonly renaming = signal<string | null>(null);
   protected readonly renameText = signal('');
   protected readonly link = signal<{ name: string; url: string } | null>(null);
+  /** Membri (con il numero di passkey) del gruppo aperto con "Passkey". */
+  protected readonly members = signal<{ groupId: string; list: AdminMember[] } | null>(null);
 
   constructor() {
     this.client.use(adminAuthMiddleware(() => this.token() ?? (this.tokenInput().trim() || null), { rateLimited: (s) => this.status.rateLimited(s) }));
@@ -192,6 +237,41 @@ export class AdminPage {
     this.token.set(null);
     this.groups.set([]);
     this.link.set(null);
+    this.members.set(null);
+  }
+
+  protected passkeyCount(m: AdminMember): string {
+    return plural(m.passkeyCount, 'passkey', 'passkey');
+  }
+
+  private async loadMembers(g: AdminGroup): Promise<void> {
+    const list = await this.act(() => unwrap(this.client.GET('/api/admin/groups/{id}/members', { params: { path: { id: g.id } } })));
+    this.members.set(list ? { groupId: g.id, list } : null);
+  }
+
+  protected async toggleMembers(g: AdminGroup): Promise<void> {
+    if (this.members()?.groupId === g.id) this.members.set(null);
+    else await this.loadMembers(g);
+  }
+
+  protected async resetPasskeys(g: AdminGroup, m: AdminMember): Promise<void> {
+    const ok = await this.confirm.ask({
+      title: `Azzerare le passkey di «${m.name}»?`,
+      message: `Nel gruppo «${g.name}» il nome «${m.name}» tornerà libero: chiunque abbia il link potrà sceglierlo, finché non viene protetto di nuovo.`,
+      confirmLabel: 'Azzera le passkey',
+      danger: true,
+    });
+    if (!ok) return;
+    const done = await this.act(async () => {
+      await unwrap(
+        this.client.DELETE('/api/admin/groups/{id}/members/{memberId}/passkeys', { params: { path: { id: g.id, memberId: m.id } } }),
+      );
+      return true;
+    });
+    if (done) {
+      this.toasts.show(`Passkey di «${m.name}» azzerate.`, 'success');
+      await this.loadMembers(g);
+    }
   }
 
   private async reload(): Promise<void> {

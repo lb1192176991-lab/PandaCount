@@ -1,0 +1,36 @@
+/* --- Passkey: nome protetto, evento verificato --- */
+.badge--protected,
+.badge--verified {
+  gap: 0.2rem;
+  background: var(--color-positive-soft);
+  color: var(--color-positive);
+}
+
+.badge--protected .icon,
+.badge--verified .icon {
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+}
+
+.who-chip .who-chip__name + .icon {
+  inline-size: 0.9rem;
+  block-size: 0.9rem;
+  color: var(--color-positive);
+}
+
+.event__icon--lock {
+  background: var(--color-positive-soft);
+  color: var(--color-positive);
+}
+
+.passkey__meta {
+  display: block;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.admin-members {
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}

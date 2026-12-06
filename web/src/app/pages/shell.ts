@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { DeviceGroups } from '../core/device-groups';
+import { Passkeys } from '../core/passkeys';
 import { GroupSession } from '../core/session';
 import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
@@ -57,6 +58,9 @@ import { Logo } from '../shared/logo';
           @if (session.self(); as me) {
             <app-avatar [name]="me.name" [id]="me.id" size="sm" />
             <span class="who-chip__name">{{ me.name }}</span>
+            @if (passkeys.isProtected(me.id)) {
+              <app-icon name="lock" />
+            }
           } @else {
             <app-icon name="eye" />
             <span class="who-chip__name">Ospite</span>
@@ -89,6 +93,7 @@ import { Logo } from '../shared/logo';
 export class GroupShell {
   protected readonly session = inject(GroupSession);
   protected readonly devices = inject(DeviceGroups);
+  protected readonly passkeys = inject(Passkeys);
   private readonly router = inject(Router);
 
   protected readonly nav: { path: string; label: string; icon: IconName }[] = [
@@ -100,7 +105,8 @@ export class GroupShell {
 
   protected readonly whoLabel = computed(() => {
     const me = this.session.self();
-    return me ? `Sei ${me.name}. Cambia` : 'Stai solo guardando. Scegli chi sei';
+    if (!me) return 'Stai solo guardando. Scegli chi sei';
+    return this.passkeys.isProtected(me.id) ? `Sei ${me.name}, nome protetto da una passkey. Cambia` : `Sei ${me.name}. Cambia`;
   });
 
   protected switchTo(groupId: string): void {

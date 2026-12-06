@@ -1,16 +1,18 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { GroupApi, type Member, unwrap } from '../core/api';
+import { Passkeys } from '../core/passkeys';
 import { GroupSession } from '../core/session';
 import { Toasts, inputValue } from '../core/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
+import { PasskeyPanel } from '../shared/passkey-panel';
 
-/** Gestione dei membri: aggiungi, rinomina, archivia/riattiva. */
+/** Gestione dei membri: aggiungi, rinomina, archivia/riattiva; passkey del proprio nome. */
 @Component({
   selector: 'app-members',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar],
+  imports: [RouterLink, Icon, Avatar, PasskeyPanel],
   template: `
     <a class="back" routerLink="/saldi"><app-icon name="chevronLeft" /> Saldi</a>
     <h1 class="page__title">Membri</h1>
@@ -44,6 +46,9 @@ import { Icon } from '../shared/icon';
               @if (m.id === session.memberId()) {
                 <span class="badge badge--primary">tu</span>
               }
+              @if (passkeys.isProtected(m.id)) {
+                <span class="badge badge--protected"><app-icon name="lock" /> protetto</span>
+              }
               @if (m.isArchived) {
                 <span class="badge">archiviato</span>
               }
@@ -69,10 +74,13 @@ import { Icon } from '../shared/icon';
       }
     </ul>
     <p class="muted small">Un membro archiviato resta nei movimenti passati ma non compare più nelle scelte per i nuovi.</p>
+
+    <app-passkey-panel [showUnavailable]="true" />
   `,
 })
 export class MembersPage {
   protected readonly session = inject(GroupSession);
+  protected readonly passkeys = inject(Passkeys);
   private readonly api = inject(GroupApi);
   private readonly toasts = inject(Toasts);
   protected readonly value = inputValue;
