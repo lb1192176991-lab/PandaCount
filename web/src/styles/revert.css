@@ -1,0 +1,50 @@
+/* Annullamento delle modifiche: pulsanti sotto gli eventi dello storico e «Storico» dell'amministrazione. */
+
+/* Allineati al testo dell'evento (dopo l'icona tonda). */
+.event-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-block-start: var(--space-2);
+  margin-inline-start: calc(2.25rem + var(--space-3));
+}
+
+app-entry-history {
+  display: block;
+  margin-block-start: var(--space-4);
+}
+
+app-admin-history {
+  display: block;
+}
+
+.admin-history__toggle {
+  margin-block-start: var(--space-2);
+}
+
+.admin-history {
+  margin-block-start: var(--space-3);
+  padding-block-start: var(--space-3);
+  border-block-start: 1px solid var(--color-border);
+}
+
+.admin-history .filters {
+  margin-block-end: 0;
+}
+
+.revert-to {
+  padding: var(--space-3);
+  border: var(--border-width) solid var(--color-border);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+}
+
+.revert-preview__counts {
+  padding-inline-start: var(--space-4);
+  list-style: disc;
+}
+
+.revert-preview__skipped {
+  font-size: var(--font-size-sm);
+  color: var(--color-text-muted);
+}

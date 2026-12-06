@@ -173,12 +173,14 @@ public sealed class ImportService(
         if (dryRun)
             return new ImportResultDto(true, false, totalRows, toImport.Count, duplicates, newMemberNames, [], skippedDeleted);
 
+        // Lo stesso batchId su tutti gli eventi di questo import: serve ad annullarlo per intero.
+        var batchId = Guid.CreateVersion7();
         foreach (var name in newMemberNames)
         {
             var m = members.NewMember(name);
             db.Members.Add(m);
             byName[name] = m;
-            audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, Mapping.ToSnapshot(m));
+            audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, Mapping.ToSnapshot(m), batchId: batchId);
         }
 
         var now = time.GetUtcNow();
@@ -221,7 +223,7 @@ public sealed class ImportService(
                     entry.Shares.Add(new EntryShare { EntryId = entry.Id, MemberId = byName[name].Id, Member = byName[name], AmountCents = cents });
             }
             db.Entries.Add(entry);
-            audit.Add(AuditAction.Imported, AuditEntityType.Entry, entry.Id.ToString(), null, Mapping.ToDto(entry));
+            audit.Add(AuditAction.Imported, AuditEntityType.Entry, entry.Id.ToString(), null, Mapping.ToDto(entry), batchId: batchId);
         }
 
         var summary = new
@@ -233,7 +235,7 @@ public sealed class ImportService(
             skippedDeleted,
             newMembers = newMemberNames,
         };
-        audit.Add(AuditAction.Imported, AuditEntityType.Import, Guid.CreateVersion7().ToString(), null, summary);
+        audit.Add(AuditAction.Imported, AuditEntityType.Import, Guid.CreateVersion7().ToString(), null, summary, batchId: batchId);
 
         await db.SaveChangesAsync(ct);
         await tx!.CommitAsync(ct);

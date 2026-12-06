@@ -367,6 +367,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit/{eventId}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annulla una modifica: riporta il movimento, il membro o l'import a com'era prima di quell'evento.
+         * @description Lo storico resta append-only: l'annullamento è una modifica nuova, registrata con azione reverted e revertsEventId. Movimento: torna allo snapshot before dell'evento (creato o importato: eliminazione logica), anche se ci sono modifiche successive. Membro: nome e archiviazione di prima; creato: eliminato se senza movimenti; eliminato: ricreato con lo stesso id. Import (solo con batchId): elimina i movimenti del batch non modificati dopo e i membri che aveva creato rimasti senza movimenti. 409 se non c'è nulla da annullare, se l'evento non è annullabile (gruppo, link, chiavi, import senza batchId) o se lo stato di prima non è più applicabile (membri che non esistono più, nome occupato). 403 per i membri con il nome protetto.
+         */
+        post: operations["RevertAuditEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/groups": {
         parameters: {
             query?: never;
@@ -449,6 +469,60 @@ export interface paths {
         post?: never;
         /** Azzera le chiavi di un membro: il nome torna non protetto e i dispositivi che lo usavano tornano a "Chi sei?". */
         delete: operations["AdminResetMemberKeys"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/{id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storico di un gruppo, dal più recente, con gli stessi filtri di GET /api/audit. */
+        get: operations["AdminListGroupAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/{id}/audit/{eventId}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Annulla una modifica come POST /api/audit/{eventId}/revert, con attore admin: senza i vincoli dei nomi protetti, anche in un gruppo archiviato, e in più per rinomina, valuta e archiviazione del gruppo. */
+        post: operations["AdminRevertAuditEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/{id}/revert-to": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Riporta movimenti e membri del gruppo allo stato che avevano in un istante. Con dryRun=true non salva nulla e restituisce l'anteprima.
+         * @description Per ogni movimento o membro con eventi successivi all'istante: torna allo snapshot before del primo evento successivo; se è stato creato dopo, viene eliminato (i membri con movimenti si archiviano). Una sola transazione; la risposta è il riepilogo, con quello che è stato saltato e perché. Nome, valuta e archiviazione del gruppo, link e nomi protetti non cambiano.
+         */
+        post: operations["AdminRevertGroupTo"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -710,6 +784,34 @@ export interface components {
         RegisterMemberKeyRequest: {
             label?: null | string;
             kind?: components["schemas"]["MemberKeyKind"];
+        };
+        RevertResultDto: {
+            dryRun: boolean;
+            /** Format: int32 */
+            entriesRestored: number;
+            /** Format: int32 */
+            entriesDeleted: number;
+            /** Format: int32 */
+            membersRestored: number;
+            /** Format: int32 */
+            membersDeleted: number;
+            /** Format: int32 */
+            membersArchived: number;
+            groupRestored: boolean;
+            skipped: components["schemas"]["RevertSkippedDto"][];
+            eventIds: number[];
+        };
+        RevertSkippedDto: {
+            entityType: components["schemas"]["AuditEntityType"];
+            entityId: string;
+            label: string;
+            reason: string;
+        };
+        RevertToRequest: {
+            /** Format: date-time */
+            timestamp: string;
+            /** @default false */
+            dryRun: boolean;
         };
         SettlementDto: {
             /** Format: uuid */
@@ -2749,6 +2851,85 @@ export interface operations {
             };
         };
     };
+    RevertAuditEvent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path: {
+                eventId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     AdminListGroups: {
         parameters: {
             query?: never;
@@ -3151,6 +3332,231 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminListGroupAuditEvents: {
+        parameters: {
+            query?: {
+                entityType?: "entry" | "member" | "import" | "group";
+                entityId?: string;
+                actor?: string;
+                actorMemberId?: string;
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfAuditEventDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminRevertAuditEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                eventId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResultDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminRevertGroupTo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevertToRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

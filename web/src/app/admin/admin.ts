@@ -9,6 +9,7 @@ import { Logo } from '../shared/logo';
 import { plural } from '../core/format';
 import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
+import { AdminHistory } from './admin-history';
 
 /**
  * Amministrazione dell'istanza. Il token admin vive SOLO in questo componente (memoria della scheda):
@@ -17,7 +18,7 @@ import { ThemePicker } from '../shared/theme-picker';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker],
+  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker, AdminHistory],
   template: `
     <main class="admin">
       <header class="admin__head">
@@ -160,6 +161,7 @@ import { ThemePicker } from '../shared/theme-picker';
                   </div>
                 }
               }
+              <app-admin-history [group]="g" [client]="client" (changed)="refresh()" />
             </li>
           } @empty {
             <li class="card muted">Nessun gruppo. Creane uno qui sopra.</li>
@@ -181,7 +183,7 @@ export class AdminPage {
 
   /** Token admin: solo qui, in memoria. */
   protected readonly token = signal<string | null>(null);
-  private readonly client = createClient<paths>({ baseUrl: inject(API_BASE_URL) });
+  protected readonly client = createClient<paths>({ baseUrl: inject(API_BASE_URL) });
 
   protected readonly tokenInput = signal('');
   protected readonly groups = signal<AdminGroup[]>([]);
@@ -268,6 +270,11 @@ export class AdminPage {
       this.toasts.show(`Protezione di «${m.name}» azzerata.`, 'success');
       await this.loadMembers(g);
     }
+  }
+
+  /** Un componente figlio ha cambiato qualcosa nel gruppo (es. annullamento dallo storico). */
+  protected refresh(): void {
+    void this.reload();
   }
 
   private async reload(): Promise<void> {
