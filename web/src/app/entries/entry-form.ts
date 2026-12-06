@@ -1,0 +1,456 @@
+import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { Router, RouterLink } from '@angular/router';
+import { type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
+import { today } from '../core/format';
+import { MAX_AMOUNT_CENTS, centsToInput, formatCents, parseCents } from '../core/money';
+import { GroupSession } from '../core/session';
+import { type SplitMode, previewSplit, serverOrder } from '../core/split';
+import { Toasts, inputChecked, inputValue } from '../core/ui';
+import { Avatar } from '../shared/avatar';
+import { Icon } from '../shared/icon';
+
+interface ParticipantState {
+  on: boolean;
+  amount: string;
+  weight: number;
+}
+
+const MAX_WEIGHT = 1_000_000;
+
+@Component({
+  selector: 'app-entry-form',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, Icon, Avatar],
+  template: `
+    <a class="back" [routerLink]="id() ? ['/movimenti', id()] : '/movimenti'"><app-icon name="chevronLeft" /> Annulla</a>
+    <h1 class="page__title">{{ id() ? 'Modifica movimento' : 'Nuovo movimento' }}</h1>
+
+    @if (session.readOnly()) {
+      <p class="card" role="alert">Il gruppo è archiviato: non si possono aggiungere o modificare movimenti.</p>
+    } @else if (loadError()) {
+      <p class="card" role="alert">{{ loadError() }}</p>
+    } @else if (ready()) {
+      <form class="form" novalidate (submit)="save($event)">
+        <div class="segmented segmented--full" role="radiogroup" aria-label="Tipo di movimento">
+          @for (t of types; track t.value) {
+            <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="type() === t.value" (click)="setType(t.value)">
+              <app-icon [name]="t.icon" /> <span>{{ t.label }}</span>
+            </button>
+          }
+        </div>
+
+        <label class="field">
+          <span class="field__label">Descrizione</span>
+          <input
+            class="input"
+            maxlength="500"
+            required
+            [placeholder]="type() === 'transfer' ? 'Rimborso' : type() === 'income' ? 'Es. caparra restituita' : 'Es. cena, spesa, benzina'"
+            [value]="description()"
+            (input)="description.set(value($event))"
+            [attr.aria-invalid]="touched() && !description().trim()"
+          />
+        </label>
+
+        <div class="grid-2">
+          <label class="field">
+            <span class="field__label">Importo ({{ session.currency() }})</span>
+            <input
+              class="input input--amount"
+              inputmode="decimal"
+              autocomplete="off"
+              placeholder="0,00"
+              [value]="amountText()"
+              (input)="amountText.set(value($event))"
+              [attr.aria-invalid]="touched() && totalCents() === null"
+              aria-describedby="amount-help"
+            />
+            <span id="amount-help" class="field__help" [class.field__help--error]="amountText() !== '' && totalCents() === null">
+              @if (amountText() !== '' && totalCents() === null) {
+                Importo non valido (massimo due decimali, fino a {{ maxAmount }}).
+              } @else {
+                Es. 12,50
+              }
+            </span>
+          </label>
+          <label class="field">
+            <span class="field__label">Data</span>
+            <input class="input" type="date" required [value]="date()" (change)="date.set(value($event))" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span class="field__label">{{ payerLabel() }}</span>
+            <select class="input" [value]="paidById()" (change)="paidById.set(value($event))">
+              @for (m of members(); track m.id) {
+                <option [value]="m.id" [selected]="m.id === paidById()">{{ m.name }}{{ m.id === session.memberId() ? ' (tu)' : '' }}</option>
+              }
+            </select>
+          </label>
+          @if (simpleTransfer()) {
+            <label class="field">
+              <span class="field__label">A</span>
+              <select class="input" [value]="transferTo()" (change)="transferTo.set(value($event))">
+                <option value="" disabled [selected]="!transferTo()">Scegli…</option>
+                @for (m of members(); track m.id) {
+                  @if (m.id !== paidById()) {
+                    <option [value]="m.id" [selected]="m.id === transferTo()">{{ m.name }}{{ m.id === session.memberId() ? ' (tu)' : '' }}</option>
+                  }
+                }
+              </select>
+            </label>
+          } @else {
+            <label class="field">
+              <span class="field__label">Categoria <span class="muted">(facoltativa)</span></span>
+              <input class="input" list="categories" maxlength="100" [value]="category()" (input)="category.set(value($event))" />
+              <datalist id="categories">
+                @for (c of categories(); track c) {
+                  <option [value]="c"></option>
+                }
+              </datalist>
+            </label>
+          }
+        </div>
+
+        @if (!simpleTransfer()) {
+          <fieldset class="split">
+            <legend class="split__legend">{{ sharesLabel() }}</legend>
+            <div class="segmented segmented--full" role="radiogroup" aria-label="Modalità di divisione">
+              @for (m of modes; track m.value) {
+                <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="mode() === m.value" (click)="mode.set(m.value)">
+                  {{ m.label }}
+                </button>
+              }
+            </div>
+            <div class="split__tools">
+              <span class="muted small">{{ includedCount() }} di {{ members().length }} selezionati</span>
+              <button type="button" class="btn btn--small btn--ghost" (click)="setAll(includedCount() !== members().length)">
+                {{ includedCount() === members().length ? 'Nessuno' : 'Tutti' }}
+              </button>
+            </div>
+            <ul class="participants">
+              @for (m of orderedMembers(); track m.id) {
+                @let p = state()[m.id];
+                <li class="participant" [class.is-off]="!p?.on">
+                  <label class="participant__who">
+                    <input type="checkbox" [checked]="p?.on" (change)="toggle(m.id, checked($event))" />
+                    <app-avatar [name]="m.name" [id]="m.id" size="sm" />
+                    <span class="participant__name">{{ m.name }}</span>
+                  </label>
+                  @if (p?.on) {
+                    @switch (mode()) {
+                      @case ('exact') {
+                        <input
+                          class="input input--small input--amount"
+                          inputmode="decimal"
+                          autocomplete="off"
+                          placeholder="0,00"
+                          [attr.aria-label]="'Quota di ' + m.name"
+                          [value]="p.amount"
+                          (input)="setAmount(m.id, value($event))"
+                          [attr.aria-invalid]="p.amount !== '' && parse(p.amount) === null"
+                        />
+                      }
+                      @case ('weights') {
+                        <span class="stepper" role="group" [attr.aria-label]="'Quote di ' + m.name">
+                          <button type="button" class="stepper__btn" aria-label="Una quota in meno" [disabled]="p.weight <= 1" (click)="setWeight(m.id, p.weight - 1)">−</button>
+                          <input
+                            class="stepper__value"
+                            inputmode="numeric"
+                            [attr.aria-label]="'Numero di quote di ' + m.name"
+                            [value]="p.weight"
+                            (change)="setWeight(m.id, toInt(value($event)))"
+                          />
+                          <button type="button" class="stepper__btn" aria-label="Una quota in più" (click)="setWeight(m.id, p.weight + 1)">+</button>
+                        </span>
+                        <span class="participant__amount">{{ amountFor(m.id) }}</span>
+                      }
+                      @default {
+                        <span class="participant__amount">{{ amountFor(m.id) }}</span>
+                      }
+                    }
+                  }
+                </li>
+              }
+            </ul>
+          </fieldset>
+        }
+
+        @if (serverError()) {
+          <p class="banner banner--danger" role="alert"><app-icon name="alert" /> {{ serverError() }}</p>
+        }
+
+        <div class="form__footer">
+          <div class="remainder" [class]="'remainder remainder--' + remainder().tone" role="status" aria-live="polite">
+            <span class="remainder__main">{{ remainder().main }}</span>
+            @if (remainder().sub) {
+              <span class="remainder__sub">{{ remainder().sub }}</span>
+            }
+          </div>
+          <button type="submit" class="btn btn--primary btn--large" [disabled]="saving()">
+            {{ saving() ? 'Salvataggio…' : id() ? 'Salva modifiche' : 'Aggiungi' }}
+          </button>
+        </div>
+      </form>
+    } @else {
+      <p class="muted center" role="status">Caricamento…</p>
+    }
+  `,
+})
+export class EntryFormPage {
+  /** Id del movimento da modificare (rotta movimenti/:id/modifica). */
+  readonly id = input<string>();
+  protected readonly session = inject(GroupSession);
+  private readonly api = inject(GroupApi);
+  private readonly router = inject(Router);
+  private readonly toasts = inject(Toasts);
+  protected readonly value = inputValue;
+  protected readonly checked = inputChecked;
+  protected readonly parse = parseCents;
+  protected readonly maxAmount = formatCents(MAX_AMOUNT_CENTS);
+
+  protected readonly types: { value: EntryType; label: string; icon: 'receipt' | 'transfer' | 'income' }[] = [
+    { value: 'expense', label: 'Spesa', icon: 'receipt' },
+    { value: 'transfer', label: 'Rimborso', icon: 'transfer' },
+    { value: 'income', label: 'Entrata', icon: 'income' },
+  ];
+  protected readonly modes: { value: SplitMode; label: string }[] = [
+    { value: 'equal', label: 'In parti uguali' },
+    { value: 'exact', label: 'Importi' },
+    { value: 'weights', label: 'Quote' },
+  ];
+
+  protected readonly type = signal<EntryType>('expense');
+  protected readonly description = signal('');
+  protected readonly amountText = signal('');
+  protected readonly date = signal(today());
+  protected readonly category = signal('');
+  protected readonly paidById = signal('');
+  protected readonly transferTo = signal('');
+  protected readonly mode = signal<SplitMode>('equal');
+  protected readonly state = signal<Record<string, ParticipantState>>({});
+  /** Trasferimento con più destinatari (es. importato): si usa l'elenco delle quote. */
+  private readonly multiTransfer = signal(false);
+  private readonly original = signal<Entry | null>(null);
+  protected readonly categories = signal<string[]>([]);
+
+  protected readonly ready = signal(false);
+  protected readonly loadError = signal('');
+  protected readonly serverError = signal('');
+  protected readonly saving = signal(false);
+  protected readonly touched = signal(false);
+
+  protected readonly totalCents = computed(() => parseCents(this.amountText()));
+  protected readonly simpleTransfer = computed(() => this.type() === 'transfer' && !this.multiTransfer());
+
+  /** Membri attivi più gli archiviati già presenti nel movimento che si modifica. */
+  protected readonly members = computed<Member[]>(() => {
+    const e = this.original();
+    const involved = new Set(e ? [e.paidById, ...e.shares.map((s) => s.memberId)] : []);
+    return this.session.members().filter((m) => !m.isArchived || involved.has(m.id));
+  });
+  protected readonly orderedMembers = computed(() => serverOrder(this.members()));
+  protected readonly includedCount = computed(() => this.members().filter((m) => this.state()[m.id]?.on).length);
+
+  protected readonly preview = computed(() => {
+    const total = this.totalCents() ?? 0;
+    const st = this.state();
+    const participants = this.members()
+      .filter((m) => st[m.id]?.on)
+      .map((m) => ({ id: m.id, name: m.name, amountCents: parseCents(st[m.id].amount) ?? 0, weight: st[m.id].weight }));
+    return previewSplit(this.mode(), total, participants);
+  });
+
+  protected readonly remainder = computed<{ main: string; sub: string; tone: 'ok' | 'warn' | 'error' | 'neutral' }>(() => {
+    const total = this.totalCents();
+    const cur = this.session.currency();
+    if (total === null) return { main: 'Inserisci l\'importo', sub: '', tone: 'neutral' };
+    if (this.simpleTransfer()) {
+      const to = this.members().find((m) => m.id === this.transferTo());
+      const from = this.members().find((m) => m.id === this.paidById());
+      return to && from
+        ? { main: `${from.name} dà ${formatCents(total, cur)} a ${to.name}`, sub: '', tone: 'ok' }
+        : { main: 'Scegli a chi vanno i soldi', sub: '', tone: 'warn' };
+    }
+    const p = this.preview();
+    const n = p.lines.length;
+    if (n === 0) return { main: 'Scegli almeno una persona', sub: '', tone: 'warn' };
+    if (this.mode() === 'exact') {
+      const left = p.unassignedCents;
+      if (left === 0) return { main: 'Tutto assegnato', sub: `${formatCents(total, cur)} su ${n} persone`, tone: 'ok' };
+      return left > 0
+        ? { main: `Da assegnare: ${formatCents(left, cur)}`, sub: `Assegnati ${formatCents(total - left, cur)} su ${formatCents(total, cur)}`, tone: 'error' }
+        : { main: `Assegnati ${formatCents(-left, cur)} in più`, sub: `Il totale è ${formatCents(total, cur)}`, tone: 'error' };
+    }
+    const names = p.roundingMemberIds.map((id) => this.members().find((m) => m.id === id)?.name ?? '');
+    const rest = p.roundingCents
+      ? `Resto di ${p.roundingCents} cent: +1 cent a ${names.join(', ')}`
+      : 'Nessun resto da assegnare';
+    if (this.mode() === 'equal') {
+      const base = Math.trunc(total / n);
+      return { main: `${formatCents(base, cur)} a testa · ${n} persone`, sub: rest, tone: 'ok' };
+    }
+    const weights = this.members().filter((m) => this.state()[m.id]?.on).reduce((acc, m) => acc + this.state()[m.id].weight, 0);
+    return { main: `${weights} quote tra ${n} persone`, sub: rest, tone: 'ok' };
+  });
+
+  constructor() {
+    effect(() => {
+      const id = this.id();
+      const members = this.session.members();
+      if (!members.length || untracked(() => this.ready())) return;
+      untracked(() => void this.init(id));
+    });
+  }
+
+  private async init(id: string | undefined): Promise<void> {
+    try {
+      void unwrap(this.api.client.GET('/api/entries/categories'))
+        .then((c) => this.categories.set(c))
+        .catch(() => undefined);
+      if (id) {
+        const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
+        if (e.deletedAt) throw new Error('Il movimento è cancellato: ripristinalo prima di modificarlo.');
+        this.original.set(e);
+        this.fill(e);
+      } else {
+        const self = this.session.self();
+        const active = this.session.activeMembers();
+        this.paidById.set(self && !self.isArchived ? self.id : (serverOrder(active)[0]?.id ?? ''));
+        this.state.set(Object.fromEntries(active.map((m) => [m.id, { on: true, amount: '', weight: 1 }])));
+      }
+      this.ready.set(true);
+    } catch (e) {
+      this.loadError.set(e instanceof Error ? e.message : 'Errore.');
+    }
+  }
+
+  private fill(e: Entry): void {
+    this.type.set(e.type);
+    this.description.set(e.description);
+    this.amountText.set(centsToInput(e.totalCents));
+    this.date.set(e.date);
+    this.category.set(e.category ?? '');
+    this.paidById.set(e.paidById);
+    const shares = new Map(e.shares.map((s) => [s.memberId, s.amountCents]));
+    if (e.type === 'transfer' && e.shares.length === 1) {
+      this.transferTo.set(e.shares[0].memberId);
+    } else if (e.type === 'transfer') {
+      this.multiTransfer.set(true);
+    }
+    const st: Record<string, ParticipantState> = {};
+    for (const m of this.members()) {
+      const amount = shares.get(m.id);
+      st[m.id] = { on: amount !== undefined, amount: amount !== undefined ? centsToInput(amount) : '', weight: 1 };
+    }
+    this.state.set(st);
+    // Se gli importi sono esattamente quelli di una divisione in parti uguali, si riapre in quella modalità.
+    const participants = this.members().filter((m) => shares.has(m.id));
+    const equal = previewSplit('equal', e.totalCents, participants);
+    const isEqual = equal.lines.every((l) => shares.get(l.memberId) === l.amountCents);
+    this.mode.set(isEqual && participants.length > 0 && e.type !== 'transfer' ? 'equal' : 'exact');
+  }
+
+  protected payerLabel(): string {
+    return this.type() === 'transfer' ? 'Da' : this.type() === 'income' ? 'Ricevuta da' : 'Pagato da';
+  }
+
+  protected sharesLabel(): string {
+    return this.type() === 'income' ? 'Spetta a' : this.type() === 'transfer' ? 'A' : 'Diviso tra';
+  }
+
+  protected setType(t: EntryType): void {
+    this.type.set(t);
+    if (t === 'transfer' && !this.description().trim()) this.description.set('Rimborso');
+    if (t !== 'transfer' && this.description() === 'Rimborso') this.description.set('');
+  }
+
+  protected amountFor(memberId: string): string {
+    const line = this.preview().lines.find((l) => l.memberId === memberId);
+    return line ? formatCents(line.amountCents, this.session.currency()) : '';
+  }
+
+  protected toggle(memberId: string, on: boolean): void {
+    this.state.update((s) => ({ ...s, [memberId]: { ...(s[memberId] ?? { amount: '', weight: 1 }), on } }));
+  }
+
+  protected setAll(on: boolean): void {
+    this.state.update((s) => Object.fromEntries(this.members().map((m) => [m.id, { ...(s[m.id] ?? { amount: '', weight: 1 }), on }])));
+  }
+
+  protected setAmount(memberId: string, amount: string): void {
+    this.state.update((s) => ({ ...s, [memberId]: { ...s[memberId], amount } }));
+  }
+
+  protected setWeight(memberId: string, weight: number): void {
+    const w = Math.min(MAX_WEIGHT, Math.max(1, Number.isInteger(weight) ? weight : 1));
+    this.state.update((s) => ({ ...s, [memberId]: { ...s[memberId], weight: w } }));
+  }
+
+  protected toInt(v: string): number {
+    return /^\d+$/.test(v.trim()) ? Number(v.trim()) : 1;
+  }
+
+  /** Corpo della richiesta, o il primo errore da mostrare. */
+  private buildRequest(): Schemas['EntryRequest'] | string {
+    const total = this.totalCents();
+    if (!this.description().trim()) return 'Scrivi una descrizione.';
+    if (total === null) return 'Importo non valido.';
+    if (total === 0) return 'L\'importo deve essere maggiore di zero.';
+    if (!this.paidById()) return 'Scegli chi ha pagato.';
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(this.date())) return 'Scegli una data.';
+    const base = {
+      date: this.date(),
+      type: this.type(),
+      description: this.description().trim(),
+      paidById: this.paidById(),
+      totalCents: total,
+      category: this.simpleTransfer() ? (this.original()?.category ?? null) : this.category().trim() || null,
+    };
+    if (this.simpleTransfer()) {
+      if (!this.transferTo()) return 'Scegli a chi vanno i soldi.';
+      return { ...base, splitMode: 'exact', shares: [{ memberId: this.transferTo(), amountCents: total }] };
+    }
+    const st = this.state();
+    const included = this.members().filter((m) => st[m.id]?.on);
+    if (!included.length) return 'Scegli almeno una persona.';
+    switch (this.mode()) {
+      case 'equal':
+        return { ...base, splitMode: 'equal', shares: included.map((m) => ({ memberId: m.id })) };
+      case 'weights':
+        return { ...base, splitMode: 'weights', shares: included.map((m) => ({ memberId: m.id, weight: st[m.id].weight })) };
+      case 'exact': {
+        const shares = included.map((m) => ({ memberId: m.id, amountCents: parseCents(st[m.id].amount || '0') }));
+        if (shares.some((s) => s.amountCents === null)) return 'Una delle quote non è un importo valido.';
+        if (this.preview().unassignedCents !== 0) return 'La somma delle quote deve essere uguale al totale.';
+        return { ...base, splitMode: 'exact', shares: shares.map((s) => ({ memberId: s.memberId, amountCents: s.amountCents ?? 0 })) };
+      }
+    }
+  }
+
+  protected async save(e: Event): Promise<void> {
+    e.preventDefault();
+    this.touched.set(true);
+    this.serverError.set('');
+    const req = this.buildRequest();
+    if (typeof req === 'string') {
+      this.serverError.set(req);
+      return;
+    }
+    this.saving.set(true);
+    try {
+      const id = this.id();
+      const saved = id
+        ? await unwrap(this.api.client.PUT('/api/entries/{id}', { params: { path: { id } }, body: req }))
+        : await unwrap(this.api.client.POST('/api/entries', { body: req }));
+      this.session.changed();
+      this.toasts.show(id ? 'Modifiche salvate.' : 'Movimento aggiunto.', 'success');
+      await this.router.navigate(['/movimenti', saved.id], { replaceUrl: true });
+    } catch (err) {
+      this.serverError.set(err instanceof Error ? err.message : 'Errore.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+}

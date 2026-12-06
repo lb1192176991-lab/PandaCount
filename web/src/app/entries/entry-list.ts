@@ -1,0 +1,323 @@
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { type Balance, type Entry, type EntryType, GroupApi, unwrap } from '../core/api';
+import { ENTRY_TYPE_LABEL } from '../core/format';
+import { GroupSession } from '../core/session';
+import { inputChecked, inputValue } from '../core/ui';
+import { Icon, type IconName } from '../shared/icon';
+import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
+
+const PAGE_SIZE = 100;
+
+interface MonthGroup {
+  month: string;
+  entries: Entry[];
+  expensesCents: number;
+}
+
+@Component({
+  selector: 'app-entry-list',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe],
+  template: `
+    @if (selfBalance(); as b) {
+      <a class="summary" routerLink="/saldi" [class.summary--positive]="b.balanceCents > 0" [class.summary--negative]="b.balanceCents < 0">
+        <span class="summary__label">Il tuo saldo</span>
+        <span class="summary__amount">{{ b.balanceCents | money: session.currency() : true }}</span>
+        <span class="summary__hint">{{ b.balanceCents > 0 ? 'ti devono' : b.balanceCents < 0 ? 'devi dare' : 'sei in pari' }}</span>
+        <app-icon name="chevronRight" />
+      </a>
+    }
+
+    <div class="toolbar">
+      <label class="search">
+        <app-icon name="search" />
+        <span class="visually-hidden">Cerca nei movimenti</span>
+        <input
+          class="search__input"
+          type="search"
+          placeholder="Cerca"
+          enterkeyhint="search"
+          [value]="q()"
+          (input)="setQuery(value($event))"
+        />
+      </label>
+      <button
+        type="button"
+        class="btn btn--ghost btn--icon-text"
+        [attr.aria-expanded]="filtersOpen()"
+        aria-controls="filtri"
+        (click)="filtersOpen.set(!filtersOpen())"
+      >
+        <app-icon name="filter" />
+        <span>Filtri</span>
+        @if (activeFilters()) {
+          <span class="badge badge--primary">{{ activeFilters() }}</span>
+        }
+      </button>
+    </div>
+
+    @if (filtersOpen()) {
+      <section id="filtri" class="card filters" aria-label="Filtri">
+        <label class="field">
+          <span class="field__label">Membro</span>
+          <select class="input" [value]="memberId()" (change)="memberId.set(value($event))">
+            <option value="">Tutti</option>
+            @for (m of session.members(); track m.id) {
+              <option [value]="m.id">{{ m.name }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Tipo</span>
+          <select class="input" [value]="type()" (change)="type.set(asType(value($event)))">
+            <option value="">Tutti</option>
+            <option value="expense">Spese</option>
+            <option value="transfer">Rimborsi</option>
+            <option value="income">Entrate</option>
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Dal</span>
+          <input class="input" type="date" [value]="from()" (change)="from.set(value($event))" />
+        </label>
+        <label class="field">
+          <span class="field__label">Al</span>
+          <input class="input" type="date" [value]="to()" (change)="to.set(value($event))" />
+        </label>
+        <label class="check">
+          <input type="checkbox" [checked]="includeDeleted()" (change)="includeDeleted.set(checked($event))" />
+          <span>Mostra anche i cancellati</span>
+        </label>
+        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()">Azzera filtri</button>
+      </section>
+    }
+
+    @if (error()) {
+      <div class="card stack" role="alert">
+        <p>{{ error() }}</p>
+        <button type="button" class="btn btn--ghost" (click)="load(true)">Riprova</button>
+      </div>
+    }
+
+    @if (loaded() && !entries().length && !error()) {
+      <div class="empty">
+        <app-icon name="receipt" />
+        @if (activeFilters() || q()) {
+          <p>Nessun movimento corrisponde alla ricerca.</p>
+        } @else {
+          <p>Ancora nessun movimento.</p>
+          @if (!session.readOnly()) {
+            <p class="muted">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
+          }
+        }
+      </div>
+    }
+
+    @for (g of months(); track g.month) {
+      <section class="month" [attr.aria-labelledby]="'m-' + g.month">
+        <h2 class="month__head" [id]="'m-' + g.month">
+          <span>{{ g.month | month }}</span>
+          @if (g.expensesCents) {
+            <span class="month__total">spese {{ g.expensesCents | money: session.currency() }}</span>
+          }
+        </h2>
+        <ul class="entries">
+          @for (e of g.entries; track e.id) {
+            <li>
+              <a class="entry" [routerLink]="['/movimenti', e.id]" [class.entry--deleted]="!!e.deletedAt">
+                <span class="entry__icon" [class]="'entry__icon entry__icon--' + e.type">
+                  <app-icon [name]="typeIcon(e.type)" />
+                </span>
+                <span class="entry__body">
+                  <span class="entry__title">{{ e.description }}</span>
+                  <span class="entry__meta">
+                    {{ subtitle(e) }} · {{ e.date | day: 'short' }}
+                    @if (e.deletedAt) {
+                      · <span class="badge badge--danger">cancellato</span>
+                    }
+                  </span>
+                </span>
+                <span class="entry__amounts">
+                  <span class="entry__amount">{{ e.totalCents | money: session.currency() }}</span>
+                  @if (selfImpact(e); as s) {
+                    <span class="entry__mine" [class.is-positive]="s.positive">{{ s.text }}</span>
+                  }
+                </span>
+              </a>
+            </li>
+          }
+        </ul>
+      </section>
+    }
+
+    @if (hasMore()) {
+      <button type="button" class="btn btn--ghost btn--block" [disabled]="loading()" (click)="load(false)">
+        {{ loading() ? 'Caricamento…' : 'Carica altri' }}
+      </button>
+    }
+    @if (loading() && !entries().length) {
+      <p class="muted center" role="status">Caricamento…</p>
+    }
+
+    @if (!session.readOnly()) {
+      <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento">
+        <app-icon name="plus" />
+        <span class="fab__label">Nuovo</span>
+      </a>
+    }
+  `,
+})
+export class EntryListPage {
+  protected readonly session = inject(GroupSession);
+  private readonly api = inject(GroupApi);
+  protected readonly value = inputValue;
+  protected readonly checked = inputChecked;
+
+  protected readonly q = signal('');
+  private readonly debouncedQ = signal('');
+  protected readonly memberId = signal('');
+  protected readonly type = signal<EntryType | ''>('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  protected readonly includeDeleted = signal(false);
+  protected readonly filtersOpen = signal(false);
+
+  protected readonly entries = signal<Entry[]>([]);
+  protected readonly total = signal(0);
+  protected readonly loading = signal(false);
+  protected readonly loaded = signal(false);
+  protected readonly error = signal('');
+  private readonly balances = signal<Balance[]>([]);
+  private page = 1;
+  private request = 0;
+  private debounce: ReturnType<typeof setTimeout> | undefined;
+
+  protected readonly hasMore = computed(() => this.entries().length < this.total());
+  protected readonly activeFilters = computed(
+    () => [this.memberId(), this.type(), this.from(), this.to()].filter(Boolean).length + (this.includeDeleted() ? 1 : 0),
+  );
+  protected readonly selfBalance = computed(() => {
+    const id = this.session.memberId();
+    return id ? (this.balances().find((b) => b.memberId === id) ?? null) : null;
+  });
+
+  protected readonly months = computed<MonthGroup[]>(() => {
+    const groups: MonthGroup[] = [];
+    for (const e of this.entries()) {
+      const month = e.date.slice(0, 7);
+      let g = groups[groups.length - 1];
+      if (!g || g.month !== month) groups.push((g = { month, entries: [], expensesCents: 0 }));
+      g.entries.push(e);
+      if (e.type === 'expense' && !e.deletedAt) g.expensesCents += e.totalCents;
+    }
+    return groups;
+  });
+
+  constructor() {
+    effect(() => {
+      // Ricarica quando cambiano filtri, gruppo o dati.
+      this.debouncedQ();
+      this.memberId();
+      this.type();
+      this.from();
+      this.to();
+      this.includeDeleted();
+      this.session.version();
+      this.session.group();
+      untracked(() => void this.load(true));
+    });
+    inject(DestroyRef).onDestroy(() => clearTimeout(this.debounce));
+  }
+
+  protected setQuery(v: string): void {
+    this.q.set(v);
+    clearTimeout(this.debounce);
+    this.debounce = setTimeout(() => this.debouncedQ.set(v.trim()), 250);
+  }
+
+  protected resetFilters(): void {
+    this.memberId.set('');
+    this.type.set('');
+    this.from.set('');
+    this.to.set('');
+    this.includeDeleted.set(false);
+  }
+
+  protected asType(v: string): EntryType | '' {
+    return v === 'expense' || v === 'transfer' || v === 'income' ? v : '';
+  }
+
+  async load(reset: boolean): Promise<void> {
+    const id = ++this.request;
+    if (reset) this.page = 1;
+    this.loading.set(true);
+    this.error.set('');
+    try {
+      const [result, balances] = await Promise.all([
+        unwrap(
+          this.api.client.GET('/api/entries', {
+            params: {
+              query: {
+                q: this.debouncedQ() || undefined,
+                memberId: this.memberId() || undefined,
+                type: this.type() || undefined,
+                from: this.from() || undefined,
+                to: this.to() || undefined,
+                includeDeleted: this.includeDeleted() || undefined,
+                page: this.page,
+                pageSize: PAGE_SIZE,
+              },
+            },
+          }),
+        ),
+        reset && this.session.memberId() ? unwrap(this.api.client.GET('/api/balances')).then((b) => b.balances) : Promise.resolve(null),
+      ]);
+      if (id !== this.request) return;
+      this.entries.set(reset ? result.items : [...this.entries(), ...result.items]);
+      this.total.set(result.totalCount);
+      if (balances) this.balances.set(balances);
+      this.page += 1;
+      this.loaded.set(true);
+    } catch (e) {
+      if (id === this.request) this.error.set(e instanceof Error ? e.message : 'Errore.');
+    } finally {
+      if (id === this.request) this.loading.set(false);
+    }
+  }
+
+  protected typeIcon(type: EntryType): IconName {
+    return type === 'transfer' ? 'transfer' : type === 'income' ? 'income' : 'receipt';
+  }
+
+  protected subtitle(e: Entry): string {
+    const me = this.session.memberId();
+    const payer = e.paidById === me ? 'tu' : e.paidByName;
+    if (e.type === 'transfer') {
+      const to = e.shares.map((s) => (s.memberId === me ? 'te' : s.memberName)).join(', ');
+      return `${payer} → ${to}`;
+    }
+    if (e.type === 'income') return `${ENTRY_TYPE_LABEL['income']} · ricevuta da ${payer}`;
+    return `pagato da ${payer}`;
+  }
+
+  /** Effetto del movimento sul proprio saldo, per la colonna di destra. */
+  protected selfImpact(e: Entry): { text: string; positive: boolean } | null {
+    const me = this.session.memberId();
+    if (!me || e.deletedAt) return null;
+    const share = e.shares.find((s) => s.memberId === me)?.amountCents ?? 0;
+    const sign = e.type === 'income' ? -1 : 1;
+    const delta = sign * ((e.paidById === me ? e.totalCents : 0) - share);
+    if (delta === 0 && share === 0 && e.paidById !== me) return null;
+    const money = new MoneyPipe();
+    if (delta === 0) return { text: 'pari', positive: false };
+    if (e.type === 'transfer') {
+      return delta > 0
+        ? { text: `hai dato ${money.transform(delta, this.session.currency())}`, positive: true }
+        : { text: `hai ricevuto ${money.transform(-delta, this.session.currency())}`, positive: false };
+    }
+    return delta > 0
+      ? { text: `ti devono ${money.transform(delta, this.session.currency())}`, positive: true }
+      : { text: `tua quota ${money.transform(-delta, this.session.currency())}`, positive: false };
+  }
+}

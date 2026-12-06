@@ -1,0 +1,142 @@
+/*
+ * Tema di PandaCount: TUTTE le scelte visive stanno qui, come custom properties.
+ * I componenti usano solo queste variabili (mai colori, raggi o font scritti a mano).
+ *
+ * Chiaro e scuro: ogni colore è light-dark(<chiaro>, <scuro>). Quale valore vale lo decide
+ * color-scheme: di default segue il sistema; con data-theme="light|dark" su <html> (selettore
+ * "Aspetto" nell'app, scelta ricordata) si forza uno dei due.
+ *
+ * Per un tema diverso basta cambiare i valori qui sotto (o sovrascriverli in un file caricato dopo).
+ */
+
+:root {
+  color-scheme: light dark;
+
+  /* --- Tipografia (font di sistema, nessuna risorsa esterna) --- */
+  --font-sans: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', 'Noto Sans', Arial, sans-serif;
+  --font-mono: ui-monospace, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
+  --font-size-xs: 0.75rem;
+  --font-size-sm: 0.875rem;
+  --font-size-md: 1rem;
+  --font-size-lg: 1.125rem;
+  --font-size-xl: 1.375rem;
+  --font-size-2xl: 1.75rem;
+  --font-size-3xl: 2.375rem;
+  --font-weight-normal: 400;
+  --font-weight-medium: 560;
+  --font-weight-bold: 700;
+  --line-height: 1.45;
+  --line-height-tight: 1.2;
+  --letter-spacing-tight: -0.015em;
+  --letter-spacing-caps: 0.06em;
+
+  /* --- Spaziature --- */
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.5rem;
+  --space-6: 2rem;
+  --space-7: 3rem;
+
+  /* --- Forme --- */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 20px;
+  --radius-pill: 999px;
+  --border-width: 1px;
+  --focus-width: 3px;
+
+  /* --- Dimensioni --- */
+  --tap-size: 44px; /* target tattile minimo */
+  --tap-size-lg: 52px;
+  --content-width: 46rem;
+  --topbar-height: 56px;
+  --tabbar-height: 64px;
+  --avatar-size: 40px;
+  --avatar-size-sm: 30px;
+  --avatar-size-lg: 64px;
+  --icon-size: 1.25rem;
+  --icon-stroke: 2;
+  --bar-height: 10px;
+
+  /* --- Movimento --- */
+  --duration-fast: 120ms;
+  --duration: 200ms;
+  --easing: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* --- Colori: light-dark(chiaro, scuro) --- */
+  --color-bg: light-dark(#f4f5f0, #101311);
+  --color-surface: light-dark(#ffffff, #1a1e1b);
+  --color-surface-2: light-dark(#eef0ea, #232824);
+  --color-surface-3: light-dark(#e3e6de, #2d332e);
+  --color-border: light-dark(#dfe2d9, #313732);
+  --color-border-strong: light-dark(#b9bfb2, #4a524b);
+  --color-text: light-dark(#191c19, #eef1ec);
+  --color-text-muted: light-dark(#5b625a, #a5ada4);
+  --color-text-inverse: light-dark(#ffffff, #101311);
+
+  --color-primary: light-dark(#2d6a45, #7fd19f);
+  --color-primary-hover: light-dark(#235737, #98ddb2);
+  --color-primary-contrast: light-dark(#ffffff, #0b2416);
+  --color-primary-soft: light-dark(#e1f0e5, #1e3527);
+  --color-primary-soft-text: light-dark(#1f5134, #a6e3bd);
+
+  --color-positive: light-dark(#1d7044, #6fd59a);
+  --color-positive-soft: light-dark(#dcf1e3, #18352a);
+  --color-negative: light-dark(#b3372b, #ff8f80);
+  --color-negative-soft: light-dark(#fbe4e0, #3d201d);
+  --color-warning: light-dark(#8a5a00, #f3c564);
+  --color-warning-soft: light-dark(#fbefd3, #3a2f15);
+  --color-info: light-dark(#2759a6, #8db6f5);
+  --color-info-soft: light-dark(#e1ebfa, #1c2a40);
+
+  --color-focus: light-dark(#2563eb, #8fb4ff);
+  --color-overlay: light-dark(rgb(20 24 20 / 0.45), rgb(0 0 0 / 0.6));
+  --color-topbar: light-dark(rgb(244 245 240 / 0.88), rgb(16 19 17 / 0.88));
+  --color-tabbar: light-dark(rgb(255 255 255 / 0.94), rgb(26 30 27 / 0.94));
+  --color-shadow: light-dark(rgb(30 40 30 / 0.12), rgb(0 0 0 / 0.5));
+
+  /* Logo (panda) */
+  --color-logo-face: light-dark(#ffffff, #f2f4ef);
+  --color-logo-ink: light-dark(#1b1e1b, #1b1e1b);
+  --color-logo-ring: light-dark(#1b1e1b, #f2f4ef);
+
+  /* Avatar: otto tinte, testo e sfondo */
+  --avatar-0-bg: light-dark(#dcefe2, #1f3b2a);
+  --avatar-0-fg: light-dark(#1d5a35, #a5e4bd);
+  --avatar-1-bg: light-dark(#e3e8fb, #222c47);
+  --avatar-1-fg: light-dark(#2d4597, #b3c3fa);
+  --avatar-2-bg: light-dark(#fbe6d9, #43281a);
+  --avatar-2-fg: light-dark(#8c4316, #f7c19f);
+  --avatar-3-bg: light-dark(#f4e2f5, #3d2140);
+  --avatar-3-fg: light-dark(#7e2f86, #ebb6f0);
+  --avatar-4-bg: light-dark(#fdf1c9, #3b3114);
+  --avatar-4-fg: light-dark(#7a5a00, #f3d77d);
+  --avatar-5-bg: light-dark(#d8f0f2, #173a3e);
+  --avatar-5-fg: light-dark(#14636b, #96dde4);
+  --avatar-6-bg: light-dark(#fbe0e4, #43202a);
+  --avatar-6-fg: light-dark(#9b2944, #f7b2c1);
+  --avatar-7-bg: light-dark(#e8e9e4, #2e322e);
+  --avatar-7-fg: light-dark(#454b44, #ced3cc);
+
+  /* --- Ombre --- */
+  --shadow-sm: 0 1px 2px var(--color-shadow);
+  --shadow-md: 0 4px 14px -4px var(--color-shadow), 0 1px 3px var(--color-shadow);
+  --shadow-lg: 0 18px 40px -12px var(--color-shadow), 0 2px 6px var(--color-shadow);
+}
+
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration: 0ms;
+  }
+}

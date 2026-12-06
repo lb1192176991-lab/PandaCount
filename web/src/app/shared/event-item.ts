@@ -1,0 +1,56 @@
+import { ChangeDetectionStrategy, Component, input } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import type { EventView } from '../core/audit';
+import { Icon } from './icon';
+import { DateTimePipe } from './pipes';
+
+/** Un evento dello storico, con il confronto prima/dopo delle modifiche. */
+@Component({
+  selector: 'app-event-item',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  imports: [Icon, RouterLink, DateTimePipe],
+  template: `
+    @let e = event();
+    <span class="event__icon" [class]="'event__icon event__icon--' + e.icon"><app-icon [name]="e.icon" /></span>
+    <div class="event__body">
+      <p class="event__line">
+        <strong>{{ e.actor }}</strong> {{ e.summary }}
+        @if (e.subject) {
+          @if (e.entryId && linkEntries()) {
+            <a class="event__subject" [routerLink]="['/movimenti', e.entryId]">«{{ e.subject }}»</a>
+          } @else {
+            <span class="event__subject">«{{ e.subject }}»</span>
+          }
+        }
+      </p>
+      <p class="event__time">
+        <time [attr.datetime]="e.createdAt">{{ e.createdAt | dateTime }}</time>
+        @for (d of e.details; track $index) {
+          · {{ d }}
+        }
+      </p>
+      @if (e.changes.length) {
+        <table class="diff">
+          <caption class="visually-hidden">Modifiche</caption>
+          <thead class="visually-hidden">
+            <tr><th scope="col">Campo</th><th scope="col">Prima</th><th scope="col">Dopo</th></tr>
+          </thead>
+          <tbody>
+            @for (c of e.changes; track c.label) {
+              <tr>
+                <th scope="row" class="diff__label">{{ c.label }}</th>
+                <td class="diff__before"><del>{{ c.before || '—' }}</del></td>
+                <td class="diff__after"><ins>{{ c.after || '—' }}</ins></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
+    </div>
+  `,
+  host: { class: 'event' },
+})
+export class EventItem {
+  readonly event = input.required<EventView>();
+  readonly linkEntries = input(true);
+}

@@ -19,3 +19,11 @@ tricount*.json
 
 # Le fixture sintetiche dei test sono ammesse
 !tests/**/Fixtures/*.json
+
+# Frontend (web/): dipendenze e output di build
+web/node_modules/
+web/dist/
+web/.angular/
+web/coverage/
+web/test-results/
+web/playwright-report/

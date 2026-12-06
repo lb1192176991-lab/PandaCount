@@ -1,0 +1,162 @@
+import type { AuditEvent } from './api';
+import { ENTRY_TYPE_LABEL, formatDay } from './format';
+import { formatCents } from './money';
+
+// Descrizione leggibile degli eventi dello storico e confronto prima/dopo. Tutto è testo semplice:
+// i valori finiscono nel template con l'interpolazione di Angular, mai come HTML.
+
+export interface FieldChange {
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface EventView {
+  id: number;
+  createdAt: string;
+  actor: string;
+  icon: 'plus' | 'edit' | 'trash' | 'restore' | 'upload' | 'link' | 'user';
+  /** Verbo e oggetto ("ha modificato la spesa"). */
+  summary: string;
+  /** Nome dell'oggetto (descrizione del movimento, nome del membro...). */
+  subject: string;
+  /** Movimento a cui portare con il link, se esiste. */
+  entryId: string | null;
+  changes: FieldChange[];
+  /** Righe di dettaglio (es. riepilogo dell'import). */
+  details: string[];
+}
+
+type Snapshot = Record<string, unknown>;
+
+function obj(v: unknown): Snapshot | null {
+  return typeof v === 'object' && v !== null && !Array.isArray(v) ? (v as Snapshot) : null;
+}
+
+function str(v: unknown): string {
+  return typeof v === 'string' ? v : typeof v === 'number' || typeof v === 'boolean' ? String(v) : '';
+}
+
+function num(v: unknown): number | null {
+  return typeof v === 'number' && Number.isSafeInteger(v) ? v : null;
+}
+
+function sharesText(v: unknown, currency: string): string {
+  if (!Array.isArray(v)) return '';
+  return v
+    .map(obj)
+    .filter((s): s is Snapshot => s !== null)
+    .map((s) => `${str(s['memberName'])} ${formatCents(num(s['amountCents']) ?? 0, currency)}`)
+    .join(', ');
+}
+
+const ENTRY_FIELDS: { key: string; label: string; format: (v: unknown, currency: string) => string }[] = [
+  { key: 'description', label: 'Descrizione', format: (v) => str(v) },
+  { key: 'type', label: 'Tipo', format: (v) => ENTRY_TYPE_LABEL[str(v)] ?? str(v) },
+  { key: 'date', label: 'Data', format: (v) => formatDay(str(v)) },
+  { key: 'totalCents', label: 'Totale', format: (v, c) => (num(v) === null ? '' : formatCents(num(v)!, c)) },
+  { key: 'paidByName', label: 'Pagato da', format: (v) => str(v) },
+  { key: 'category', label: 'Categoria', format: (v) => str(v) || '—' },
+  { key: 'shares', label: 'Quote', format: (v, c) => sharesText(v, c) },
+];
+
+const MEMBER_FIELDS: { key: string; label: string; format: (v: unknown) => string }[] = [
+  { key: 'name', label: 'Nome', format: (v) => str(v) },
+  { key: 'isArchived', label: 'Archiviato', format: (v) => (v === true ? 'sì' : 'no') },
+];
+
+/** Campi cambiati tra due snapshot di un movimento. */
+export function entryChanges(before: unknown, after: unknown, currency: string): FieldChange[] {
+  const b = obj(before);
+  const a = obj(after);
+  if (!b || !a) return [];
+  const changes: FieldChange[] = [];
+  for (const f of ENTRY_FIELDS) {
+    const bv = f.format(b[f.key], currency);
+    const av = f.format(a[f.key], currency);
+    if (bv !== av) changes.push({ label: f.label, before: bv, after: av });
+  }
+  return changes;
+}
+
+function memberChanges(before: unknown, after: unknown): FieldChange[] {
+  const b = obj(before);
+  const a = obj(after);
+  if (!b || !a) return [];
+  return MEMBER_FIELDS.map((f) => ({ label: f.label, before: f.format(b[f.key]), after: f.format(a[f.key]) })).filter(
+    (c) => c.before !== c.after,
+  );
+}
+
+const ENTRY_NOUN: Record<string, string> = { expense: 'la spesa', transfer: 'il rimborso', income: "l'entrata" };
+
+export function describeEvent(ev: AuditEvent, currency: string): EventView {
+  const before = obj(ev.before);
+  const after = obj(ev.after);
+  const snap = after ?? before ?? {};
+  const base: EventView = {
+    id: ev.id,
+    createdAt: ev.createdAt,
+    actor: ev.actor,
+    icon: 'edit',
+    summary: '',
+    subject: '',
+    entryId: null,
+    changes: [],
+    details: [],
+  };
+
+  switch (ev.entityType) {
+    case 'entry': {
+      const noun = ENTRY_NOUN[str(snap['type'])] ?? 'il movimento';
+      const total = num(snap['totalCents']);
+      base.subject = str(snap['description']);
+      base.entryId = ev.entityId ?? null;
+      if (total !== null) base.details.push(formatCents(total, currency));
+      switch (ev.action) {
+        case 'created':
+          return { ...base, icon: 'plus', summary: `ha aggiunto ${noun}` };
+        case 'imported':
+          return { ...base, icon: 'upload', summary: `ha importato ${noun}` };
+        case 'deleted':
+          return { ...base, icon: 'trash', summary: `ha cancellato ${noun}` };
+        case 'restored':
+          return { ...base, icon: 'restore', summary: `ha ripristinato ${noun}` };
+        default:
+          return { ...base, icon: 'edit', summary: `ha modificato ${noun}`, details: [], changes: entryChanges(before, after, currency) };
+      }
+    }
+    case 'member': {
+      base.subject = str(snap['name']);
+      base.icon = 'user';
+      if (ev.action === 'created') return { ...base, summary: 'ha aggiunto il membro' };
+      if (ev.action === 'deleted') return { ...base, icon: 'trash', summary: 'ha eliminato il membro' };
+      return { ...base, summary: 'ha modificato il membro', changes: memberChanges(before, after) };
+    }
+    case 'import': {
+      const s = after ?? {};
+      const newMembers = Array.isArray(s['newMembers']) ? s['newMembers'].map(str) : [];
+      const details = [
+        `${num(s['imported']) ?? 0} movimenti importati`,
+        `${num(s['duplicates']) ?? 0} duplicati saltati`,
+      ];
+      if (newMembers.length) details.push(`Membri nuovi: ${newMembers.join(', ')}`);
+      return { ...base, icon: 'upload', summary: 'ha importato da Tricount', details };
+    }
+    case 'group': {
+      base.subject = str(snap['name']);
+      if (ev.action === 'tokenRotated') return { ...base, icon: 'link', summary: 'ha rigenerato il link del gruppo' };
+      if (ev.action === 'created') return { ...base, icon: 'plus', summary: 'ha creato il gruppo' };
+      const changes: FieldChange[] = [];
+      if (before && after) {
+        if (str(before['name']) !== str(after['name'])) changes.push({ label: 'Nome', before: str(before['name']), after: str(after['name']) });
+        const ba = before['isArchived'] === true;
+        const aa = after['isArchived'] === true;
+        if (ba !== aa) changes.push({ label: 'Archiviato', before: ba ? 'sì' : 'no', after: aa ? 'sì' : 'no' });
+      }
+      return { ...base, summary: 'ha modificato il gruppo', changes };
+    }
+    default:
+      return { ...base, summary: `${ev.action} ${ev.entityType}` };
+  }
+}
