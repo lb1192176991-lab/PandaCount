@@ -201,6 +201,54 @@ Nel CSV le celle che iniziano con `=`, `+`, `-`, `@`, tab o a capo sono precedut
 
 Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503`.
 
+### Backup e ripristino (amministrazione, `Admin__Token`)
+| Metodo | Percorso | Corpo | Risposta |
+|---|---|---|---|
+| GET | `/api/admin/groups/{id}/backup` | | `GroupBackupDto` come file JSON (`Content-Disposition: attachment`, nome `pandacount-backup-<8 cifre dell'id>-<data>.json`). `404` se il gruppo non esiste. |
+| POST | `/api/admin/groups/restore?newIds=false` | il file di backup come `application/json`, oppure `multipart/form-data` con **un solo** file nel campo `file` | `201 RestoreGroupResultDto` (con `Location`) — **il link nuovo si vede solo qui** |
+
+Il backup contiene il gruppo, i membri, i movimenti (anche eliminati), tutto lo storico e l'hash delle chiavi di
+dispositivo dei nomi protetti. Non contiene il token del gruppo, il suo hash né le chiavi dei link personali.
+
+Il ripristino crea sempre un gruppo **nuovo** con un token nuovo, in una sola transazione (tutto o niente):
+
+- `newIds=false` (default): mantiene tutti gli id del file. `409` con `code` `backup_group_exists` se esiste già
+  un gruppo con quell'id; `409` con `code` `backup_ids_in_use` se esistono già (in un altro gruppo) membri, movimenti
+  o chiavi con gli id del file, o un id citato dallo storico. Le chiavi dei nomi protetti vengono ripristinate:
+  i dispositivi che avevano la chiave continuano a funzionare con il link nuovo.
+- `newIds=true`: rigenera tutti gli id e rimappa i riferimenti (pagante, quote, `actorMemberId`, `entityId`,
+  `batchId` e gli id dentro gli snapshot `before`/`after`: i campi `id` e quelli che finiscono per `Id`). Il nome
+  del gruppo prende il suffisso ` (copia)` (se resta entro 100 caratteri) e le chiavi dei nomi protetti si scartano
+  (`memberKeys: 0` nella risposta).
+- Lo storico viene reinserito con `createdAt` originale e nello stesso ordine; gli id degli eventi sono sempre nuovi
+  e `revertsEventId` viene rimappato. In coda si aggiunge un evento `restored` di tipo `group`, attore `admin`,
+  con il riepilogo in `after` (`source: "backup"`, `originalGroupId`, `newIds`, conteggi).
+- `tokenRotatedAt` del gruppo è l'istante del ripristino; `createdAt` e l'archiviazione sono quelli del file.
+
+Errori: `400` (ValidationProblem: in `errors` un elenco per percorso, es. `entries[3]`, con messaggi tipo
+«Movimento 4: la somma delle quote…»; al massimo 30 errori, poi la validazione si ferma) per JSON non valido,
+file che non è un backup, `formatVersion` diversa da 1, campi mancanti o fuori dalle regole dell'API, riferimenti
+a membri che non sono nel file, somma delle quote diversa dal totale, valuta estera incoerente, `revertsEventId`
+che non indica un evento precedente del file; `413` oltre i 25 MB; `415` per altri tipi di contenuto. Limiti di
+conteggio (`400`): 5.000 membri, 20.000 chiavi, 100.000 movimenti, 500.000 eventi, 200 quote per movimento.
+I testi vengono normalizzati come nell'API (spazi esterni tolti); i campi sconosciuti vengono ignorati.
+
+```text
+GroupBackupDto   { format: "pandacount-backup", formatVersion: 1, exportedAt,
+                   group:      { id, name, currency, createdAt, archivedAt|null },
+                   members:    { id, name, createdAt, archivedAt|null }[],
+                   memberKeys: { id, memberId, keyHash, label|null, createdAt, lastUsedAt|null }[],
+                                  // solo chiavi di dispositivo; keyHash = SHA-256 in base64 (32 byte)
+                   entries:    { id, date, type, description, category|null, paidById, totalCents,
+                                 originalCurrency|null, originalTotalCents|null, exchangeRate|null,
+                                 version, createdAt, updatedAt, deletedAt|null,
+                                 shares: { memberId, amountCents, originalAmountCents|null }[] }[],
+                   auditEvents: { id, createdAt, actor, actorMemberId|null, actorVerified, action, entityType,
+                                  entityId|null, before|null, after|null, revertsEventId|null, batchId|null }[] }
+                                  // id vale solo dentro il file (per revertsEventId)
+RestoreGroupResultDto { group: AdminGroupDto, link: GroupLinkDto, newIds, members, entries, auditEvents, memberKeys }
+```
+
 ## DTO principali
 
 ```text

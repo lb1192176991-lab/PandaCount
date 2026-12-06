@@ -454,6 +454,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/groups/{id}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scarica il backup completo di un gruppo: membri, movimenti (anche eliminati), storico e hash delle chiavi dei nomi protetti.
+         * @description Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database.
+         */
+        get: operations["AdminBackupGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).
+         * @description Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 25 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).
+         */
+        post: operations["AdminRestoreGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -506,6 +546,91 @@ export interface components {
             revertsEventId?: null | number;
             /** Format: uuid */
             batchId?: null | string;
+        };
+        BackupAuditEventDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            actor: string;
+            /** Format: uuid */
+            actorMemberId: null | string;
+            actorVerified: boolean;
+            action: components["schemas"]["AuditAction"];
+            entityType: components["schemas"]["AuditEntityType"];
+            entityId: null | string;
+            before: null | components["schemas"]["JsonElement"];
+            after: null | components["schemas"]["JsonElement"];
+            /** Format: int64 */
+            revertsEventId: null | number;
+            /** Format: uuid */
+            batchId: null | string;
+        };
+        BackupEntryDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            type: components["schemas"]["EntryType"];
+            description: string;
+            category: null | string;
+            /** Format: uuid */
+            paidById: string;
+            /** Format: int64 */
+            totalCents: number;
+            originalCurrency: null | string;
+            /** Format: int64 */
+            originalTotalCents: null | number;
+            /** Format: double */
+            exchangeRate: null | number;
+            /** Format: int32 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            deletedAt: null | string;
+            shares: components["schemas"]["BackupShareDto"][];
+        };
+        BackupGroupDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            currency: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            archivedAt: null | string;
+        };
+        BackupMemberDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            archivedAt: null | string;
+        };
+        BackupMemberKeyDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            memberId: string;
+            keyHash: string;
+            label: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: null | string;
+        };
+        BackupShareDto: {
+            /** Format: uuid */
+            memberId: string;
+            /** Format: int64 */
+            amountCents: number;
+            /** Format: int64 */
+            originalAmountCents: null | number;
         };
         BalanceDto: {
             /** Format: uuid */
@@ -602,6 +727,18 @@ export interface components {
         };
         /** @enum {unknown} */
         EntryType: "expense" | "transfer" | "income";
+        GroupBackupDto: {
+            format: string;
+            /** Format: int32 */
+            formatVersion: number;
+            /** Format: date-time */
+            exportedAt: string;
+            group: components["schemas"]["BackupGroupDto"];
+            members: components["schemas"]["BackupMemberDto"][];
+            memberKeys: components["schemas"]["BackupMemberKeyDto"][];
+            entries: components["schemas"]["BackupEntryDto"][];
+            auditEvents: components["schemas"]["BackupAuditEventDto"][];
+        };
         GroupDto: {
             /** Format: uuid */
             id: string;
@@ -710,6 +847,19 @@ export interface components {
         RegisterMemberKeyRequest: {
             label?: null | string;
             kind?: components["schemas"]["MemberKeyKind"];
+        };
+        RestoreGroupResultDto: {
+            group: components["schemas"]["AdminGroupDto"];
+            link: components["schemas"]["GroupLinkDto"];
+            newIds: boolean;
+            /** Format: int32 */
+            members: number;
+            /** Format: int32 */
+            entries: number;
+            /** Format: int32 */
+            auditEvents: number;
+            /** Format: int32 */
+            memberKeys: number;
         };
         SettlementDto: {
             /** Format: uuid */
@@ -3151,6 +3301,250 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminBackupGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupBackupDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminRestoreGroup: {
+        parameters: {
+            query?: {
+                newIds?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    format: string;
+                    /** Format: int32 */
+                    formatVersion: number;
+                    /** Format: date-time */
+                    exportedAt: string;
+                    group: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                        currency: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        archivedAt: null | string;
+                    };
+                    members: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        archivedAt: null | string;
+                    }[];
+                    memberKeys: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        memberId: string;
+                        keyHash: string;
+                        label: null | string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        lastUsedAt: null | string;
+                    }[];
+                    entries: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: date */
+                        date: string;
+                        /** @enum {unknown} */
+                        type: "expense" | "transfer" | "income";
+                        description: string;
+                        category: null | string;
+                        /** Format: uuid */
+                        paidById: string;
+                        /** Format: int64 */
+                        totalCents: number;
+                        originalCurrency: null | string;
+                        /** Format: int64 */
+                        originalTotalCents: null | number;
+                        /** Format: double */
+                        exchangeRate: null | number;
+                        /** Format: int32 */
+                        version: number;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        /** Format: date-time */
+                        deletedAt: null | string;
+                        shares: {
+                            /** Format: uuid */
+                            memberId: string;
+                            /** Format: int64 */
+                            amountCents: number;
+                            /** Format: int64 */
+                            originalAmountCents: null | number;
+                        }[];
+                    }[];
+                    auditEvents: {
+                        /** Format: int64 */
+                        id: number;
+                        /** Format: date-time */
+                        createdAt: string;
+                        actor: string;
+                        /** Format: uuid */
+                        actorMemberId: null | string;
+                        actorVerified: boolean;
+                        /** @enum {unknown} */
+                        action: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
+                        /** @enum {unknown} */
+                        entityType: "entry" | "member" | "import" | "group";
+                        entityId: null | string;
+                        before: unknown;
+                        after: unknown;
+                        /** Format: int64 */
+                        revertsEventId: null | number;
+                        /** Format: uuid */
+                        batchId: null | string;
+                    }[];
+                };
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreGroupResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
                 headers: {
                     [name: string]: unknown;
                 };
