@@ -1,3 +1,4 @@
+using System.Net;
 using System.Net.Http.Json;
 using System.Text;
 using System.Text.Json;
@@ -52,6 +53,47 @@ public class LoggingTests
         // Information per export e rotazione.
         Assert.Contains(events, e => e.Level == LogEventLevel.Information && e.MessageTemplate.Text.StartsWith("Export"));
         Assert.Contains(events, e => e.Level == LogEventLevel.Information && e.MessageTemplate.Text.Contains("rigenerato"));
+    }
+
+    [Fact]
+    public async Task First_start_on_empty_database_logs_no_errors()
+    {
+        // Database vuoto già creato, come con il container postgres e POSTGRES_DB.
+        await using var app = new TestApp();
+        {
+            var adminCs = new Npgsql.NpgsqlConnectionStringBuilder(app.ConnectionString) { Database = "postgres" }.ConnectionString;
+            await using var conn = new Npgsql.NpgsqlConnection(adminCs);
+            await conn.OpenAsync();
+            await using var cmd = new Npgsql.NpgsqlCommand($"CREATE DATABASE \"{app.DatabaseName}\"", conn);
+            await cmd.ExecuteNonQueryAsync();
+        }
+        Assert.Equal(HttpStatusCode.OK, (await app.Anonymous().GetAsync("/healthz")).StatusCode);
+        var errors = app.Logs.Events.Where(e => e.Level >= LogEventLevel.Error).ToList();
+        Assert.True(errors.Count == 0, string.Join("\n", errors.Select(e => e.Properties.GetValueOrDefault("SourceContext") + ": " + e.RenderMessage())));
+    }
+
+    [Theory]
+    [InlineData("//g/SEGRETOXYZ")]
+    [InlineData("/g%2FSEGRETOXYZ")]
+    [InlineData("/g%2fSEGRETOXYZ")]
+    [InlineData("/G/SEGRETOXYZ")]
+    [InlineData("///g//SEGRETOXYZ")]
+    [InlineData("/g%252FSEGRETOXYZ")]
+    public async Task Token_in_path_is_masked_in_every_log_property(string path)
+    {
+        // Con i log di hosting di ASP.NET Core a Information compaiono anche "Request starting" (proprietà Path)
+        // e lo scope di hosting (RequestPath), creati prima di qualsiasi middleware.
+        await using var app = new TestApp(new() { ["Serilog:MinimumLevel:Override:Microsoft.AspNetCore"] = "Information" });
+        var res = await app.Anonymous().GetAsync(new Uri("http://localhost" + path)); // assoluto: "//g/..." sarebbe un host
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+        await app.Logs.WaitForAsync(e => e.Properties.TryGetValue("ClientPath", out var p) && p.ToString().Contains("/g/***"));
+        await app.Logs.WaitForAsync(e => e.MessageTemplate.Text.StartsWith("Request finished"));
+
+        var events = app.Logs.Events;
+        Assert.Contains(events, e => e.Properties.ContainsKey("RequestPath") && e.MessageTemplate.Text.StartsWith("Request starting"));
+        var json = RenderJson(events);
+        Assert.DoesNotContain("SEGRETOXYZ", json);
+        Assert.DoesNotContain("SEGRETOXYZ", string.Join("\n", events.Select(e => e.RenderMessage())));
     }
 
     [Fact]

@@ -36,7 +36,9 @@ public static class Logging
             .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
             .ReadFrom.Configuration(config)
             .ReadFrom.Services(services)
-            .Enrich.FromLogContext();
+            .Enrich.FromLogContext()
+            .Enrich.With<SecretPathEnricher>()
+            .Filter.ByExcluding(IsExpectedMigrationProbe);
 
         var json = config.GetValue<bool?>("Serilog:Json") ?? !env.IsDevelopment();
         if (json)
@@ -45,6 +47,25 @@ public static class Logging
             lc.WriteTo.Console(outputTemplate:
                 "[{Timestamp:HH:mm:ss} {Level:u3}] {SourceContext}: {Message:lj} {Properties:j}{NewLine}{Exception}");
     }
+
+    /// <summary>Proprietà messa nel LogContext durante le migrazioni all'avvio.</summary>
+    public const string StartupMigrationProperty = "StartupMigration";
+
+    /// <summary>
+    /// Al primo avvio su un database vuoto EF Core legge la tabella <c>ef_migrations</c>, che ancora non esiste,
+    /// e registra l'errore del comando a livello Error anche se subito dopo crea tutto senza problemi.
+    /// Si scarta solo quell'evento: emesso durante le migrazioni all'avvio (proprietà nel LogContext),
+    /// categoria <c>Microsoft.EntityFrameworkCore.Database.Command</c>, evento CommandError (20102),
+    /// comando che legge <c>ef_migrations</c>. Qualsiasi altro errore resta visibile.
+    /// </summary>
+    public static bool IsExpectedMigrationProbe(LogEvent e) =>
+        e.Level >= LogEventLevel.Error
+        && e.Properties.ContainsKey(StartupMigrationProperty)
+        && e.Properties.GetValueOrDefault("SourceContext") is ScalarValue { Value: "Microsoft.EntityFrameworkCore.Database.Command" }
+        && e.Properties.GetValueOrDefault("EventId") is StructureValue eventId
+        && eventId.Properties.Any(p => p.Name == "Id" && p.Value is ScalarValue { Value: 20102 })
+        && e.Properties.GetValueOrDefault("commandText") is ScalarValue { Value: string sql }
+        && sql.Contains("ef_migrations", StringComparison.Ordinal);
 
     /// <summary>Un evento per richiesta HTTP con metodo, rotta, stato, durata, membro e TraceId.</summary>
     public static IApplicationBuilder UsePandaCountRequestLogging(this IApplicationBuilder app) =>
