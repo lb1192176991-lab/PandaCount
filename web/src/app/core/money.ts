@@ -81,7 +81,7 @@ export function parseAmount(input: string): AmountParse {
     } else if (dots === 0 || validThousands(s)) {
       units = s;
     } else if (dots === 1 && /^\d*\.\d{3,}$/.test(s)) {
-      return invalid('Importo ambiguo: per i decimali usa la virgola (massimo due decimali, es. 0,13); per le migliaia gruppi di tre cifre (1.234).');
+      return invalid('Importo ambiguo: per i decimali usa la virgola (massimo due decimali, es. 12,50); per le migliaia gruppi di tre cifre (1.234).');
     } else {
       return invalid(THOUSANDS_ERROR);
     }
