@@ -163,6 +163,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -315,6 +325,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -503,6 +523,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -635,6 +665,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -709,6 +749,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -766,6 +816,16 @@
                   "items": {
                     "type": "string"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -837,6 +897,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1014,6 +1084,26 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1092,6 +1182,16 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1178,6 +1278,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1232,6 +1342,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BalancesResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1292,6 +1412,16 @@
                   "items": {
                     "$ref": "#/components/schemas/SettlementDto"
                   }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1436,6 +1566,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1450,8 +1590,8 @@
         "tags": [
           "Import ed export"
         ],
-        "summary": "Importa il JSON esportato da Tricount (corpo JSON o multipart con campo 'file').",
-        "description": "Con dryRun=true non salva nulla e restituisce l'anteprima. Con errori risponde 422 e non importa niente.",
+        "summary": "Importa il JSON esportato da Tricount (corpo JSON, oppure multipart con uno o più file nel campo 'file').",
+        "description": "Si possono inviare insieme il file delle spese e quello dei rimborsi (type \"reimbursement\", salvati come transfer): anteprima e transazione sono uniche, il limite di 5 MB vale per la somma dei file. Con dryRun=true non salva nulla e restituisce l'anteprima. Con errori risponde 422 e non importa niente. Le righe con \"deleted\": true si saltano e si contano in skippedDeleted.",
         "operationId": "ImportTricount",
         "parameters": [
           {
@@ -1478,6 +1618,14 @@
               "schema": {
                 "type": "array",
                 "items": {
+                  "required": [
+                    "date",
+                    "type",
+                    "description",
+                    "paid_by",
+                    "total",
+                    "shares"
+                  ],
                   "type": "object",
                   "properties": {
                     "date": {
@@ -1499,6 +1647,8 @@
                       "type": "string"
                     },
                     "total": {
+                      "maximum": 1000000000,
+                      "minimum": 0,
                       "type": "number",
                       "format": "double"
                     },
@@ -1508,6 +1658,9 @@
                         "type": "number",
                         "format": "double"
                       }
+                    },
+                    "deleted": {
+                      "type": "boolean"
                     }
                   }
                 }
@@ -1521,8 +1674,11 @@
                 "type": "object",
                 "properties": {
                   "file": {
-                    "type": "string",
-                    "format": "binary"
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    }
                   }
                 }
               }
@@ -1593,6 +1749,16 @@
           },
           "415": {
             "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -1717,6 +1883,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -1827,7 +2003,18 @@
             "content": {
               "text/csv": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileContentHttpResult"
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -1956,6 +2143,16 @@
                 }
               }
             }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -2074,7 +2271,18 @@
             "content": {
               "text/csv": {
                 "schema": {
-                  "$ref": "#/components/schemas/FileContentHttpResult"
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -2728,17 +2936,6 @@
           }
         }
       },
-      "EntityTagHeaderValue": {
-        "type": "object",
-        "properties": {
-          "tag": {
-            "$ref": "#/components/schemas/StringSegment"
-          },
-          "isWeak": {
-            "type": "boolean"
-          }
-        }
-      },
       "EntryDto": {
         "required": [
           "id",
@@ -2837,6 +3034,8 @@
             "format": "uuid"
           },
           "totalCents": {
+            "maximum": 100000000000,
+            "minimum": 0,
             "type": "integer",
             "format": "int64"
           },
@@ -2884,50 +3083,6 @@
           "transfer",
           "income"
         ]
-      },
-      "FileContentHttpResult": {
-        "type": "object",
-        "properties": {
-          "contentType": {
-            "type": "string"
-          },
-          "fileDownloadName": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "lastModified": {
-            "type": [
-              "null",
-              "string"
-            ],
-            "format": "date-time"
-          },
-          "entityTag": {
-            "oneOf": [
-              {
-                "type": "null"
-              },
-              {
-                "$ref": "#/components/schemas/EntityTagHeaderValue"
-              }
-            ]
-          },
-          "enableRangeProcessing": {
-            "type": "boolean"
-          },
-          "fileLength": {
-            "type": [
-              "null",
-              "integer"
-            ],
-            "format": "int64"
-          },
-          "fileContents": {
-            "$ref": "#/components/schemas/ReadOnlyMemoryOfbyte"
-          }
-        }
       },
       "GroupDto": {
         "required": [
@@ -3021,7 +3176,8 @@
           "entriesToImport",
           "duplicates",
           "newMembers",
-          "errors"
+          "errors",
+          "skippedDeleted"
         ],
         "type": "object",
         "properties": {
@@ -3054,6 +3210,10 @@
             "items": {
               "$ref": "#/components/schemas/ImportRowError"
             }
+          },
+          "skippedDeleted": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -3070,6 +3230,12 @@
           },
           "message": {
             "type": "string"
+          },
+          "file": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -3215,9 +3381,6 @@
           }
         }
       },
-      "ReadOnlyMemoryOfbyte": {
-        "type": "string"
-      },
       "SettlementDto": {
         "required": [
           "fromMemberId",
@@ -3259,6 +3422,8 @@
             "format": "uuid"
           },
           "amountCents": {
+            "maximum": 100000000000,
+            "minimum": 0,
             "type": [
               "null",
               "integer"
@@ -3266,6 +3431,8 @@
             "format": "int64"
           },
           "weight": {
+            "maximum": 1000000,
+            "minimum": 1,
             "type": [
               "null",
               "integer"
@@ -3281,35 +3448,15 @@
           "weights"
         ]
       },
-      "StringSegment": {
-        "type": "object",
-        "properties": {
-          "buffer": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "offset": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "length": {
-            "type": "integer",
-            "format": "int32"
-          },
-          "value": {
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "hasValue": {
-            "type": "boolean"
-          }
-        }
-      },
       "TricountEntry": {
+        "required": [
+          "date",
+          "type",
+          "description",
+          "paid_by",
+          "total",
+          "shares"
+        ],
         "type": "object",
         "properties": {
           "date": {
@@ -3331,6 +3478,8 @@
             "type": "string"
           },
           "total": {
+            "maximum": 1000000000,
+            "minimum": 0,
             "type": "number",
             "format": "double"
           },
@@ -3340,6 +3489,9 @@
               "type": "number",
               "format": "double"
             }
+          },
+          "deleted": {
+            "type": "boolean"
           }
         }
       },

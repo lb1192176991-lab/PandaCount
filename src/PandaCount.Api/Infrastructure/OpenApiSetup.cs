@@ -78,11 +78,26 @@ public static class OpenApiSetup
                                     Required = new HashSet<string> { "file" },
                                     Properties = new Dictionary<string, IOpenApiSchema>
                                     {
-                                        ["file"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                                        // Uno o più file con lo stesso nome di campo (es. spese + rimborsi).
+                                        ["file"] = new OpenApiSchema
+                                        {
+                                            Type = JsonSchemaType.Array,
+                                            Items = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                                        },
                                     },
                                 },
                             },
                         },
+                    };
+                }
+
+                // Export CSV: file binario (testo UTF-8 con BOM), non un oggetto.
+                if (op.OperationId is "ExportEntriesCsv" or "ExportAuditCsv"
+                    && op.Responses?.TryGetValue("200", out var ok) == true && ok is OpenApiResponse okResponse)
+                {
+                    okResponse.Content = new Dictionary<string, OpenApiMediaType>
+                    {
+                        ["text/csv"] = new() { Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" } },
                     };
                 }
 
