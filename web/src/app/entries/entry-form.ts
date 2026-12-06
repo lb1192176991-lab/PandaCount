@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router, RouterLink } from '@angular/router';
 import { type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
 import { today } from '../core/format';
-import { MAX_AMOUNT_CENTS, centsToInput, formatCents, parseCents } from '../core/money';
+import { centsToInput, formatCents, parseAmount, parseCents } from '../core/money';
 import { GroupSession } from '../core/session';
 import { type SplitMode, previewSplit, serverOrder } from '../core/split';
 import { Toasts, inputChecked, inputValue } from '../core/ui';
@@ -78,8 +78,8 @@ const MAX_WEIGHT = 1_000_000;
               aria-describedby="amount-help"
             />
             <span id="amount-help" class="field__help" [class.field__help--error]="amountText() !== '' && totalCents() === null">
-              @if (amountText() !== '' && totalCents() === null) {
-                Importo non valido (massimo due decimali, fino a {{ maxAmount }}).
+              @if (amountText() !== '' && amountError(); as err) {
+                {{ err }}
               } @else {
                 Es. 12,50
               }
@@ -220,7 +220,6 @@ export class EntryFormPage {
   protected readonly value = inputValue;
   protected readonly checked = inputChecked;
   protected readonly parse = parseCents;
-  protected readonly maxAmount = formatCents(MAX_AMOUNT_CENTS);
 
   protected readonly types: { value: EntryType; label: string; icon: 'receipt' | 'transfer' | 'income' }[] = [
     { value: 'expense', label: 'Spesa', icon: 'receipt' },
@@ -254,6 +253,7 @@ export class EntryFormPage {
   protected readonly touched = signal(false);
 
   protected readonly totalCents = computed(() => parseCents(this.amountText()));
+  protected readonly amountError = computed(() => parseAmount(this.amountText()).error ?? '');
   protected readonly simpleTransfer = computed(() => this.type() === 'transfer' && !this.multiTransfer());
 
   /** Membri attivi più gli archiviati già presenti nel movimento che si modifica. */
@@ -423,7 +423,7 @@ export class EntryFormPage {
   private buildRequest(): Schemas['EntryRequest'] | string {
     const total = this.totalCents();
     if (!this.description().trim()) return 'Scrivi una descrizione.';
-    if (total === null) return 'Importo non valido.';
+    if (total === null) return this.amountError() || 'Importo non valido.';
     if (total === 0) return 'L\'importo deve essere maggiore di zero.';
     if (!this.paidById()) return 'Scegli chi ha pagato.';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(this.date())) return 'Scegli una data.';

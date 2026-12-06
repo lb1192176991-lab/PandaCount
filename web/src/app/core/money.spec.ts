@@ -1,4 +1,4 @@
-import { MAX_AMOUNT_CENTS, centsToDecimalString, centsToInput, formatCents, parseCents } from './money';
+import { MAX_AMOUNT_CENTS, centsToDecimalString, centsToInput, formatCents, parseAmount, parseCents } from './money';
 
 const nbsp = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
 
@@ -25,17 +25,36 @@ describe('parseCents', () => {
     ['0,1', 10],
     ['1,15', 115],
     ['4,35', 435],
-    ['1,005'.slice(0, 4), 100],
+    ['1,00', 100],
+    ['12,', 1200],
+    ['0.12', 12],
+    ['1.000,5', 100050],
   ])('"%s" → %i centesimi', (input, cents) => {
     expect(parseCents(input)).toBe(cents);
   });
 
-  it.each(['', ' ', 'abc', '-5', '12,345', '1,2,3', '12.345,6.7', '1.23.4', '12,5a', '1.000.000.000,01', '99999999999', '1e3', 'NaN', '12..5'])(
+  it.each([
+    '', ' ', 'abc', '-5', '12,345', '1,2,3', '12.345,6.7', '1.23.4', '12,5a', '1.000.000.000,01', '99999999999', '1e3', 'NaN', '12..5',
+    // ambigui o malformati
+    '0.125', '12.3456', '.125', ',', '.', '€', '+', '0.123', '01.234', '1234.567', '1.2345', '1.23,4', '1,005', '12,3.4', '1.234.56',
+  ])(
     'rifiuta "%s"',
     (input) => {
       expect(parseCents(input)).toBeNull();
     },
   );
+});
+
+describe('parseAmount', () => {
+  it('spiega perché un importo è rifiutato', () => {
+    expect(parseAmount('0.125').error).toContain('ambiguo');
+    expect(parseAmount(',').error).toContain('cifre');
+    expect(parseAmount('1,005').error).toContain('due decimali');
+    expect(parseAmount('01.234').error).toContain('migliaia');
+    expect(parseAmount('-5').error).toContain('negativo');
+    expect(parseAmount('99999999999').error).toContain('troppo grande');
+    expect(parseAmount('12,50')).toEqual({ cents: 1250 });
+  });
 });
 
 describe('formatCents', () => {

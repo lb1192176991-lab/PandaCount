@@ -46,52 +46,66 @@ export function centsToInput(cents: number): string {
   return centsToDecimalString(cents).replace('.', ',');
 }
 
+export type AmountParse = { cents: number; error?: undefined } | { cents: null; error: string };
+
 /**
- * Converte l'importo scritto dall'utente in centesimi. Accetta "12", "12,5", "12,50", "1.234,56",
- * "1234.56", "€ 12", "12 €". Restituisce null se il testo non è un importo valido, negativo, con più
- * di due decimali o oltre il massimo ammesso.
+ * Converte l'importo scritto dall'utente in centesimi, con regole senza ambiguità:
+ * - la virgola è il separatore decimale ("12,5", "1.234,56");
+ * - un punto è decimale solo se è l'unico separatore ed è seguito da 1 o 2 cifre ("12.5", "1234.56");
+ * - i punti valgono come migliaia solo in gruppi corretti: parte intera di 1–3 cifre senza zero
+ *   iniziale, poi gruppi di esattamente 3 cifre ("1.234", "1.234.567");
+ * - tutto il resto ("0.125", "12.3456", "1.23.4", ",", "€") è rifiutato con un messaggio.
+ * Ammessi anche spazi, "+" e il simbolo dell'euro ("€ 12", "12 €").
  */
-export function parseCents(input: string): number | null {
+export function parseAmount(input: string): AmountParse {
+  const invalid = (error: string): AmountParse => ({ cents: null, error });
   let s = input.replace(/[\s\u00a0\u202f\u20ac]/g, '');
-  if (s === '') return null;
   if (s.startsWith('+')) s = s.slice(1);
-  if (!/^[\d.,]+$/.test(s)) return null;
+  if (!/\d/.test(s)) return invalid('Scrivi un importo in cifre, es. 12,50.');
+  if (s.startsWith('-')) return invalid("L'importo non può essere negativo.");
+  if (!/^[\d.,]+$/.test(s)) return invalid('Usa solo cifre, la virgola per i decimali e il punto per le migliaia.');
 
   let units: string;
   let decimals = '';
   const commas = s.split(',').length - 1;
-  if (commas > 1) return null;
+  if (commas > 1) return invalid('Una sola virgola, per i decimali (es. 1.234,50).');
   if (commas === 1) {
-    // Formato italiano: la virgola è il separatore decimale, i punti separano le migliaia.
-    const [intPart, decPart] = s.split(',');
-    if (!validThousands(intPart, '.')) return null;
-    units = intPart.replace(/\./g, '');
-    decimals = decPart;
+    [units, decimals] = s.split(',');
+    if (decimals.includes('.')) return invalid('Dopo la virgola vanno solo i decimali (es. 1.234,50).');
+    if (units.includes('.') && !validThousands(units)) return invalid(THOUSANDS_ERROR);
   } else {
     const dots = s.split('.').length - 1;
-    if (dots === 0) {
-      units = s;
-    } else if (dots === 1 && /\.\d{1,2}$/.test(s)) {
+    if (dots === 1 && /^\d+\.\d{1,2}$/.test(s)) {
       // "12.5" o "12.50": punto decimale (tastiere che non hanno la virgola).
       [units, decimals] = s.split('.');
-    } else if (validThousands(s, '.')) {
-      units = s.replace(/\./g, '');
+    } else if (dots === 0 || validThousands(s)) {
+      units = s;
+    } else if (dots === 1 && /^\d*\.\d{3,}$/.test(s)) {
+      return invalid('Importo ambiguo: per i decimali usa la virgola (massimo due decimali, es. 0,13); per le migliaia gruppi di tre cifre (1.234).');
     } else {
-      return null;
+      return invalid(THOUSANDS_ERROR);
     }
   }
 
+  units = units.replace(/\./g, '');
+  if (decimals.length > 2) return invalid('Al massimo due decimali.');
   if (units === '') units = '0';
-  if (!/^\d+$/.test(units) || !/^\d{0,2}$/.test(decimals)) return null;
   units = units.replace(/^0+(?=\d)/, '');
-  if (units.length > 10) return null; // oltre 9.999.999.999 è comunque sopra il massimo
+  const tooBig = invalid(`Importo troppo grande: il massimo è ${formatCents(MAX_AMOUNT_CENTS)}.`);
+  if (units.length > 10) return tooBig; // oltre 9.999.999.999 è comunque sopra il massimo
   const cents = Number(units) * 100 + Number(decimals.padEnd(2, '0'));
-  return cents <= MAX_AMOUNT_CENTS ? cents : null;
+  return cents <= MAX_AMOUNT_CENTS ? { cents } : tooBig;
 }
 
-/** "1.234.567" (o "1234567"): gruppi da tre cifre dopo il primo. */
-function validThousands(s: string, sep: string): boolean {
-  if (!s.includes(sep)) return true;
-  const groups = s.split(sep);
-  return /^\d{1,3}$/.test(groups[0]) && groups.slice(1).every((g) => /^\d{3}$/.test(g));
+/** Centesimi, o null se il testo non è un importo valido (il motivo lo dà parseAmount). */
+export function parseCents(input: string): number | null {
+  return parseAmount(input).cents;
+}
+
+const THOUSANDS_ERROR = 'Separatore delle migliaia non valido: usa gruppi di tre cifre (1.234.567) e la virgola per i decimali.';
+
+/** "1.234.567": parte intera di 1–3 cifre senza zero iniziale, poi gruppi di esattamente tre cifre. */
+function validThousands(s: string): boolean {
+  const groups = s.split('.');
+  return groups.length > 1 && /^[1-9]\d{0,2}$/.test(groups[0]) && groups.slice(1).every((g) => /^\d{3}$/.test(g));
 }
