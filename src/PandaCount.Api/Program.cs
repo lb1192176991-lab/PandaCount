@@ -12,12 +12,13 @@ var builder = WebApplication.CreateBuilder(args);
 StartupInitializer.ValidateConfiguration(builder.Configuration, builder.Environment);
 
 // Log: Serilog configurato da appsettings/variabili d'ambiente (Serilog__MinimumLevel__Default, ...).
-builder.Services.AddSerilog((services, lc) => Logging.Configure(lc, builder.Configuration, builder.Environment, services));
+builder.Services.AddSerilog((services, lc) => Logging.Configure(lc, builder.Configuration, builder.Environment, services),
+    preserveStaticLogger: true);
 
 builder.WebHost.ConfigureKestrel(k =>
 {
     k.AddServerHeader = false;
-    k.Limits.MaxRequestBodySize = 1024 * 1024; // 1 MB; l'import ha un limite dedicato di 5 MB
+    k.Limits.MaxRequestBodySize = BodySizeLimitMiddleware.DefaultLimit; // 1 MB; l'import ha un limite dedicato di 5 MB
 });
 builder.Services.Configure<FormOptions>(o =>
 {
@@ -35,6 +36,8 @@ builder.Services.ConfigureHttpJsonOptions(o =>
     // Lo schema OpenAPI riflette required/nullable reali, e il server li fa rispettare in ingresso.
     o.SerializerOptions.RespectNullableAnnotations = true;
     o.SerializerOptions.RespectRequiredConstructorParameters = true;
+    // Numeri solo come numeri JSON (niente stringhe): lo schema OpenAPI resta "integer" e non "integer | string".
+    o.SerializerOptions.NumberHandling = System.Text.Json.Serialization.JsonNumberHandling.Strict;
 });
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<ApiProblemExceptionHandler>();
@@ -84,6 +87,7 @@ app.UseStaticFiles(new StaticFileOptions
 app.UseRouting();
 app.UseRateLimiter();
 app.UseRequestTimeouts();
+app.UseMiddleware<BodySizeLimitMiddleware>();
 app.UseMiddleware<AccessTokenMiddleware>();
 
 // OpenAPI solo in sviluppo (o con OpenApi__Enabled=true); la copia di riferimento è docs/openapi.json.

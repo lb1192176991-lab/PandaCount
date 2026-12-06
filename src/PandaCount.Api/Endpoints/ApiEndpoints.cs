@@ -153,8 +153,6 @@ public static class ApiEndpoints
             .WithName("ImportTricount")
             .WithSummary("Importa il JSON esportato da Tricount (corpo JSON o multipart con campo 'file').")
             .WithDescription("Con dryRun=true non salva nulla e restituisce l'anteprima. Con errori risponde 422 e non importa niente.")
-            .Accepts<List<TricountEntry>>("application/json")
-            .Accepts<ImportFileForm>("multipart/form-data")
             .ProducesProblem(StatusCodes.Status400BadRequest)
             .ProducesProblem(StatusCodes.Status413PayloadTooLarge)
             .ProducesProblem(StatusCodes.Status415UnsupportedMediaType)
@@ -241,12 +239,6 @@ public static class ApiEndpoints
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
-    }
-
-    /// <summary>Form multipart per l'import: il file JSON nel campo <c>file</c>.</summary>
-    public sealed class ImportFileForm
-    {
-        public required IFormFile File { get; init; }
     }
 
     private static async Task<Results<Ok<ImportResultDto>, UnprocessableEntity<ImportResultDto>, ProblemHttpResult>> ImportTricount(

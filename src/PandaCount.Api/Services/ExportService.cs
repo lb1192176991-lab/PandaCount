@@ -53,8 +53,8 @@ public sealed class ExportService(EntryService entries, AuditService audit)
 
         var sb = new StringBuilder();
         var header = new List<string> { "Data", "Tipo", "Descrizione", "Categoria", "Pagato da", "Totale" };
-        header.AddRange(memberNames);
-        if (filter.IncludeDeleted) header.Add("Cancellato il");
+        header.AddRange(memberNames.Select(Text));
+        if (filter.IncludeDeleted == true) header.Add("Cancellato il");
         AppendRow(sb, header);
 
         foreach (var e in list)
@@ -70,7 +70,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
                 Money.FormatCsv(e.TotalCents),
             };
             row.AddRange(memberNames.Select(n => shares.TryGetValue(n, out var c) ? Money.FormatCsv(c) : ""));
-            if (filter.IncludeDeleted) row.Add(e.DeletedAt is { } d ? FormatLocal(d) : "");
+            if (filter.IncludeDeleted == true) row.Add(e.DeletedAt is { } d ? FormatLocal(d) : "");
             AppendRow(sb, row);
         }
 

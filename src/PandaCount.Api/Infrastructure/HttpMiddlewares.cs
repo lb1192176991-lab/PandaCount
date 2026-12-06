@@ -9,10 +9,15 @@ public sealed class SecretPathMaskingMiddleware(RequestDelegate next)
 {
     public const string MaskedLinkPath = "/g/***";
 
+    /// <summary>Chiave in HttpContext.Items con il percorso richiesto dal client (già mascherato).</summary>
+    public const string ClientPathItem = "PandaCount.ClientPath";
+
     public Task InvokeAsync(HttpContext http)
     {
         if (http.Request.Path.StartsWithSegments("/g", out var rest) && rest.HasValue && rest.Value!.Length > 1)
             http.Request.Path = MaskedLinkPath;
+        // Il fallback SPA riscrive il percorso in /index.html: si conserva quello originale per il log.
+        http.Items[ClientPathItem] = http.Request.Path.Value;
         return next(http);
     }
 }

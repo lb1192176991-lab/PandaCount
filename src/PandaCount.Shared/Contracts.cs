@@ -44,7 +44,7 @@ public enum AuditAction
     [JsonStringEnumMemberName("deleted")] Deleted,
     [JsonStringEnumMemberName("restored")] Restored,
     [JsonStringEnumMemberName("imported")] Imported,
-    [JsonStringEnumMemberName("token_rotated")] TokenRotated,
+    [JsonStringEnumMemberName("tokenRotated")] TokenRotated,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AuditEntityType>))]
@@ -114,7 +114,7 @@ public sealed record AdminGroupDto(
 public sealed record CreateGroupRequest(string Name, string? Currency = null);
 
 /// <summary>Modifica di un gruppo: i campi null restano invariati. Un gruppo archiviato è in sola lettura.</summary>
-public sealed record UpdateGroupRequest(string? Name, bool? IsArchived);
+public sealed record UpdateGroupRequest(string? Name = null, bool? IsArchived = null);
 
 /// <summary>Cancellazione definitiva: va ripetuto il nome esatto del gruppo.</summary>
 public sealed record DeleteGroupRequest(string ConfirmName);
@@ -132,7 +132,7 @@ public sealed record MemberDto(Guid Id, string Name, bool IsArchived, DateTimeOf
 public sealed record CreateMemberRequest(string Name);
 
 /// <summary>Modifica di un membro: i campi null restano invariati.</summary>
-public sealed record UpdateMemberRequest(string? Name, bool? IsArchived);
+public sealed record UpdateMemberRequest(string? Name = null, bool? IsArchived = null);
 
 public sealed record EntryShareDto(Guid MemberId, string MemberName, long AmountCents);
 
@@ -157,11 +157,11 @@ public sealed record EntryRequest(
     DateOnly Date,
     EntryType Type,
     string Description,
-    string? Category,
     Guid PaidById,
     long TotalCents,
     SplitMode SplitMode,
-    IReadOnlyList<ShareInput> Shares);
+    IReadOnlyList<ShareInput> Shares,
+    string? Category = null);
 
 public sealed record BalanceDto(Guid MemberId, string MemberName, bool IsArchived, long PaidCents, long OwedCents, long BalanceCents);
 

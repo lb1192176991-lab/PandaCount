@@ -9,16 +9,25 @@ namespace PandaCount.Api.Services;
 public sealed class EntryFilter
 {
     /// <summary>Testo cercato in descrizione e categoria (senza distinzione maiuscole/minuscole).</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "q")]
     public string? Q { get; set; }
 
     /// <summary>Movimenti in cui il membro è pagante o ha una quota.</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "memberId")]
     public Guid? MemberId { get; set; }
 
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")]
     public DateOnly? From { get; set; }
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")]
     public DateOnly? To { get; set; }
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "category")]
     public string? Category { get; set; }
-    public EntryType? Type { get; set; }
-    public bool IncludeDeleted { get; set; }
+    /// <summary>Tipo di movimento: expense, transfer o income.</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "type")]
+    public string? Type { get; set; }
+    /// <summary>Include i movimenti cancellati (default false).</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "includeDeleted")]
+    public bool? IncludeDeleted { get; set; }
 }
 
 public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
@@ -32,11 +41,11 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             .Include(e => e.Shares).ThenInclude(s => s.Member)
             .Where(e => e.GroupId == group.GroupId);
 
-        if (!f.IncludeDeleted) q = q.Where(e => e.DeletedAt == null);
+        if (f.IncludeDeleted != true) q = q.Where(e => e.DeletedAt == null);
         if (f.From is { } from) q = q.Where(e => e.Date >= from);
         if (f.To is { } to) q = q.Where(e => e.Date <= to);
         if (!string.IsNullOrWhiteSpace(f.Category)) q = q.Where(e => e.Category == f.Category);
-        if (f.Type is { } type) q = q.Where(e => e.Type == type);
+        if (QueryEnums.Parse<EntryType>(f.Type, "type") is { } type) q = q.Where(e => e.Type == type);
         if (f.MemberId is { } mid) q = q.Where(e => e.PaidById == mid || e.Shares.Any(s => s.MemberId == mid));
         if (!string.IsNullOrWhiteSpace(f.Q))
         {

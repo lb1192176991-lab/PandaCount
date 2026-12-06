@@ -1,0 +1,126 @@
+[
+  {
+    "date": "2026-12-05",
+    "type": "expense",
+    "description": "Pizza 🍕 da Gino",
+    "category": "FOOD_AND_DRINK",
+    "paid_by": "Anna",
+    "total": 33.34,
+    "shares": {
+      "Anna": 11.12,
+      "Bruno": 11.11,
+      "Carla": 11.11
+    }
+  },
+  {
+    "date": "2026-12-01",
+    "type": "expense",
+    "description": "Benzina ⛽",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Bruno",
+    "total": 60.01,
+    "shares": {
+      "Anna": 20.01,
+      "Bruno": 20,
+      "Dario": 20
+    }
+  },
+  {
+    "date": "2026-11-28",
+    "type": "expense",
+    "description": "Spesa Esselunga 🛒🥖",
+    "category": "GROCERIES",
+    "paid_by": "Carla",
+    "total": 35.32,
+    "shares": {
+      "Anna": 7.07,
+      "Bruno": 7.07,
+      "Carla": 7.06,
+      "Dario": 7.06,
+      "Elena": 7.06
+    }
+  },
+  {
+    "date": "2026-11-20",
+    "type": "expense",
+    "description": "Caffè ☕ e brioche",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Dario",
+    "total": 3.37,
+    "shares": {
+      "Elena": 0.07,
+      "Anna": 3.3
+    }
+  },
+  {
+    "date": "2026-11-15",
+    "type": "expense",
+    "description": "Biglietti concerto 🎸🤘",
+    "category": "ENTERTAINMENT",
+    "paid_by": "Elena",
+    "total": 228,
+    "shares": {
+      "Anna": 57,
+      "Bruno": 57,
+      "Carla": 57,
+      "Dario": 57
+    }
+  },
+  {
+    "date": "2026-11-10",
+    "type": "expense",
+    "description": "Àperitivo «speciale» — ñ",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Anna",
+    "total": 20,
+    "shares": {
+      "Bruno": 10.01,
+      "Carla": 9.99
+    }
+  },
+  {
+    "date": "2026-11-02",
+    "type": "expense",
+    "description": "Regalo 🎁 per Elena",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Bruno",
+    "total": 25,
+    "shares": {
+      "Anna": 8.34,
+      "Bruno": 8.33,
+      "Carla": 8.33
+    }
+  },
+  {
+    "date": "2026-10-30",
+    "type": "transfer",
+    "description": "Rimborso 💸",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Dario",
+    "total": 25.5,
+    "shares": {
+      "Elena": 25.5
+    }
+  },
+  {
+    "date": "2026-10-25",
+    "type": "income",
+    "description": "Cauzione restituita 🏠",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Carla",
+    "total": 100.01,
+    "shares": {
+      "Anna": 50,
+      "Carla": 50.01
+    }
+  },
+  {
+    "date": "2026-10-20",
+    "type": "expense",
+    "description": "Voce vuota",
+    "category": "UNCATEGORIZED",
+    "paid_by": "Elena",
+    "total": 0,
+    "shares": {}
+  }
+]

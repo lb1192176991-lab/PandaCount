@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using Microsoft.OpenApi;
+using PandaCount.Api.Services;
 using PandaCount.Shared;
 
 namespace PandaCount.Api.Infrastructure;
@@ -11,6 +12,7 @@ namespace PandaCount.Api.Infrastructure;
 public static class OpenApiSetup
 {
     public const string BearerScheme = "LinkToken";
+    public const string AdminScheme = "AdminToken";
 
     public static IServiceCollection AddPandaCountOpenApi(this IServiceCollection services) =>
         services.AddOpenApi(o =>
@@ -32,21 +34,68 @@ public static class OpenApiSetup
                 {
                     Type = SecuritySchemeType.Http,
                     Scheme = "bearer",
-                    Description = "Token del link condiviso del gruppo (la parte dopo /g/).",
+                    Description = "Token del link condiviso del gruppo (la parte dopo /g#).",
+                };
+                doc.Components.SecuritySchemes[AdminScheme] = new OpenApiSecurityScheme
+                {
+                    Type = SecuritySchemeType.Http,
+                    Scheme = "bearer",
+                    Description = "Token di amministrazione dell'istanza (Admin__Token), solo per /api/admin/*.",
                 };
                 return Task.CompletedTask;
             });
 
-            o.AddOperationTransformer((op, ctx, _) =>
+            o.AddOperationTransformer(async (op, ctx, ct) =>
             {
-                var path = ctx.Description.RelativePath ?? "";
-                if (!path.StartsWith("api/", StringComparison.Ordinal)) return Task.CompletedTask;
+                // Parametri di query enum: stessi valori stringa del JSON.
+                foreach (var p in op.Parameters?.OfType<OpenApiParameter>() ?? [])
+                {
+                    if (p.In == ParameterLocation.Query && QueryEnums.Parameters.TryGetValue(p.Name ?? "", out var enumType))
+                    {
+                        p.Schema = new OpenApiSchema
+                        {
+                            Type = JsonSchemaType.String,
+                            Enum = QueryEnums.WireValues(enumType).Select(v => (JsonNode)JsonValue.Create(v)!).ToList(),
+                        };
+                    }
+                }
 
+                // Import: corpo JSON (array di movimenti Tricount) oppure multipart con il campo "file".
+                if (op.OperationId == "ImportTricount")
+                {
+                    var rows = await ctx.GetOrCreateSchemaAsync(typeof(List<TricountEntry>), null, ct);
+                    op.RequestBody = new OpenApiRequestBody
+                    {
+                        Required = true,
+                        Content = new Dictionary<string, OpenApiMediaType>
+                        {
+                            ["application/json"] = new() { Schema = rows },
+                            ["multipart/form-data"] = new()
+                            {
+                                Schema = new OpenApiSchema
+                                {
+                                    Type = JsonSchemaType.Object,
+                                    Required = new HashSet<string> { "file" },
+                                    Properties = new Dictionary<string, IOpenApiSchema>
+                                    {
+                                        ["file"] = new OpenApiSchema { Type = JsonSchemaType.String, Format = "binary" },
+                                    },
+                                },
+                            },
+                        },
+                    };
+                }
+
+                var path = ctx.Description.RelativePath ?? "";
+                if (!path.StartsWith("api/", StringComparison.Ordinal)) return;
+
+                var isAdmin = path.StartsWith("api/admin/", StringComparison.Ordinal) || path == "api/admin";
                 op.Security ??= [];
                 op.Security.Add(new OpenApiSecurityRequirement
                 {
-                    [new OpenApiSecuritySchemeReference(BearerScheme, ctx.Document)] = [],
+                    [new OpenApiSecuritySchemeReference(isAdmin ? AdminScheme : BearerScheme, ctx.Document)] = [],
                 });
+                if (isAdmin) return;
 
                 op.Parameters ??= [];
                 op.Parameters.Add(new OpenApiParameter
@@ -57,7 +106,6 @@ public static class OpenApiSetup
                     Description = "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
                     Schema = new OpenApiSchema { Type = JsonSchemaType.String, Format = "uuid" },
                 });
-                return Task.CompletedTask;
             });
         });
 }

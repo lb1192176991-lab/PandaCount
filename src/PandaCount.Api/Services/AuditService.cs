@@ -7,19 +7,28 @@ namespace PandaCount.Api.Services;
 
 public sealed class AuditFilter
 {
-    public AuditEntityType? EntityType { get; set; }
+    /// <summary>entry, member, import o group.</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "entityType")]
+    public string? EntityType { get; set; }
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "entityId")]
     public string? EntityId { get; set; }
 
     /// <summary>Nome dell'attore (uguaglianza esatta).</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "actor")]
     public string? Actor { get; set; }
 
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "actorMemberId")]
     public Guid? ActorMemberId { get; set; }
-    public AuditAction? Action { get; set; }
+    /// <summary>created, updated, deleted, restored, imported o tokenRotated.</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "action")]
+    public string? Action { get; set; }
 
     /// <summary>Eventi da questo istante (incluso).</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "from")]
     public DateTimeOffset? From { get; set; }
 
     /// <summary>Eventi fino a questo istante (escluso).</summary>
+    [Microsoft.AspNetCore.Mvc.FromQuery(Name = "to")]
     public DateTimeOffset? To { get; set; }
 }
 
@@ -29,11 +38,11 @@ public sealed class AuditService(PandaCountDbContext db, GroupContext group)
     public IQueryable<AuditEvent> Query(AuditFilter f)
     {
         var q = db.AuditEvents.AsNoTracking().Where(a => a.GroupId == group.GroupId);
-        if (f.EntityType is { } t) q = q.Where(a => a.EntityType == t);
+        if (QueryEnums.Parse<AuditEntityType>(f.EntityType, "entityType") is { } t) q = q.Where(a => a.EntityType == t);
         if (!string.IsNullOrWhiteSpace(f.EntityId)) q = q.Where(a => a.EntityId == f.EntityId);
         if (!string.IsNullOrWhiteSpace(f.Actor)) q = q.Where(a => a.Actor == f.Actor);
         if (f.ActorMemberId is { } mid) q = q.Where(a => a.ActorMemberId == mid);
-        if (f.Action is { } action) q = q.Where(a => a.Action == action);
+        if (QueryEnums.Parse<AuditAction>(f.Action, "action") is { } action) q = q.Where(a => a.Action == action);
         if (f.From is { } from) q = q.Where(a => a.CreatedAt >= from.ToUniversalTime());
         if (f.To is { } to) q = q.Where(a => a.CreatedAt < to.ToUniversalTime());
         return q.OrderByDescending(a => a.Id);

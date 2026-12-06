@@ -12,8 +12,25 @@ namespace PandaCount.Api.Infrastructure;
 /// </summary>
 public static class Logging
 {
+    // Garantisce che ASP.NET Core crei sempre l'Activity della richiesta (TraceId/SpanId nei log)
+    // anche senza OpenTelemetry: basta un listener sulla sua ActivitySource.
+    private static readonly System.Diagnostics.ActivityListener AspNetCoreActivities = CreateListener();
+
+    private static System.Diagnostics.ActivityListener CreateListener()
+    {
+        var listener = new System.Diagnostics.ActivityListener
+        {
+            ShouldListenTo = s => s.Name == "Microsoft.AspNetCore",
+            Sample = (ref System.Diagnostics.ActivityCreationOptions<System.Diagnostics.ActivityContext> _) =>
+                System.Diagnostics.ActivitySamplingResult.PropagationData,
+        };
+        System.Diagnostics.ActivitySource.AddActivityListener(listener);
+        return listener;
+    }
+
     public static void Configure(LoggerConfiguration lc, IConfiguration config, IHostEnvironment env, IServiceProvider services)
     {
+        _ = AspNetCoreActivities;
         lc.MinimumLevel.Information()
             .MinimumLevel.Override("Microsoft.AspNetCore", LogEventLevel.Warning)
             .MinimumLevel.Override("Microsoft.EntityFrameworkCore", LogEventLevel.Warning)
@@ -33,6 +50,8 @@ public static class Logging
     public static IApplicationBuilder UsePandaCountRequestLogging(this IApplicationBuilder app) =>
         app.UseSerilogRequestLogging(o =>
         {
+            // Logger dell'app (non quello statico globale), così anche più istanze nello stesso processo (test) restano separate.
+            o.Logger = app.ApplicationServices.GetService<Serilog.ILogger>();
             o.MessageTemplate = "HTTP {RequestMethod} {RequestPath} risposto {StatusCode} in {Elapsed:0.0} ms";
             o.GetLevel = (http, _, ex) =>
                 http.Request.Path.StartsWithSegments("/healthz") ? LogEventLevel.Verbose // fuori dal log: lo chiama Prometheus di continuo
@@ -42,6 +61,8 @@ public static class Logging
             {
                 // RequestPath è già mascherato da SecretPathMaskingMiddleware; Authorization non si registra mai.
                 if (http.GetEndpoint() is RouteEndpoint route) diag.Set("RequestRoute", route.RoutePattern.RawText);
+                if (http.Items[SecretPathMaskingMiddleware.ClientPathItem] is string clientPath && clientPath != http.Request.Path.Value)
+                    diag.Set("ClientPath", clientPath);
                 var actor = http.RequestServices.GetService<RequestActor>();
                 if (actor is not null)
                 {
