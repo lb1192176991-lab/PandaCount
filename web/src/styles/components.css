@@ -151,6 +151,12 @@
   font-size: var(--font-size-sm);
 }
 
+/* Segreto in un campo di testo, mascherato via CSS: senza <input type="password"> il gestore delle
+   password di Chromium non propone di salvarlo (ignora autocomplete="off" sui campi password). */
+.input--secret {
+  -webkit-text-security: disc;
+}
+
 .input--amount {
   font-variant-numeric: tabular-nums;
   text-align: end;

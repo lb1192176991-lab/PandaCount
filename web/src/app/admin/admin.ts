@@ -32,7 +32,19 @@ import { ThemePicker } from '../shared/theme-picker';
           <p class="muted">Inserisci il token di amministrazione dell'istanza (<code>Admin__Token</code>). Resta solo in questa scheda.</p>
           <label class="field">
             <span class="field__label">Token di amministrazione</span>
-            <input class="input input--mono" type="password" autocomplete="off" spellcheck="false" [value]="tokenInput()" (input)="tokenInput.set(value($event))" />
+            <!-- type="text" mascherato via CSS: con type="password" Chromium propone di salvare il token. -->
+            <input
+              class="input input--mono input--secret"
+              type="text"
+              autocomplete="off"
+              autocapitalize="off"
+              spellcheck="false"
+              data-1p-ignore
+              data-lpignore="true"
+              data-bwignore
+              [value]="tokenInput()"
+              (input)="tokenInput.set(value($event))"
+            />
           </label>
           @if (error()) {
             <p class="banner banner--danger" role="alert">{{ error() }}</p>
