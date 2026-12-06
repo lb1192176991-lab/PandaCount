@@ -19,7 +19,7 @@ public sealed class SecretPathMaskingMiddleware(RequestDelegate next)
     public Task InvokeAsync(HttpContext http)
     {
         var path = http.Request.Path.Value;
-        if (SecretPaths.Mask(path) is var masked && !ReferenceEquals(masked, path))
+        if (SecretPaths.Mask(path) is { } masked && !ReferenceEquals(masked, path))
         {
             http.Request.Path = masked;
             // Anche il request target grezzo (usato da alcuni log), se il server lo espone.
