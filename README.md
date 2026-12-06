@@ -90,7 +90,7 @@ Solo variabili d'ambiente (o `appsettings`).
 |---|---|---|
 | `ConnectionStrings__PandaCount` | sì | Formato Npgsql: `Host=...;Database=pandacount;Username=pandacount;Password=...`. L'utente deve essere owner del database: l'app crea solo le tabelle. |
 | `Admin__Token` | sì fuori da Development | Segreto per `/api/admin/*`, almeno 32 caratteri (es. `openssl rand -base64 48`). Senza, l'app non parte. |
-| `Proxy__KnownNetworks` | consigliata dietro proxy | CIDR da cui accettare `X-Forwarded-For`/`X-Forwarded-Proto`, separati da virgola (es. `172.18.0.0/16`). Senza, gli header inoltrati sono ignorati e il rate limit vede l'IP del proxy. |
+| `Proxy__KnownNetworks` | consigliata dietro proxy | Reti dei reverse proxy da cui accettare `X-Forwarded-For`/`X-Forwarded-Proto`. Formato sotto. Senza, gli header inoltrati sono ignorati, il limite sui tentativi falliti vede solo l'IP del proxy e all'avvio compare un Warning (fuori da Development). |
 | `TZ` | no | Fuso orario per date e ore nei CSV (es. `Europe/Rome`). |
 | `Serilog__MinimumLevel__Default` | no | Livello di log (`Information` di default). Anche `Serilog__MinimumLevel__Override__<categoria>`. |
 | `Serilog__Json` | no | `true`/`false`: forza il formato JSON. Default: JSON fuori da Development, testo leggibile in Development. |
@@ -99,12 +99,35 @@ Solo variabili d'ambiente (o `appsettings`).
 | `Access__ImportExportPerMinute` | no | Import ed export per token (default 20/min). |
 | `OpenApi__Enabled` | no | Espone `/openapi/v1.json` anche fuori da Development (default no). |
 
+### `Proxy__KnownNetworks`
+
+Una sola variabile d'ambiente di tipo stringa con una o più reti in notazione CIDR, separate da
+virgole (sono accettati anche `;` e spazi). Un singolo host si scrive con `/32` (IPv4) o `/128` (IPv6).
+
+```yaml
+environment:
+  Proxy__KnownNetworks: "192.168.1.1/32"                         # un solo proxy
+  # Proxy__KnownNetworks: "172.18.0.0/16,192.168.1.1/32,fd00::/8" # più reti
+```
+
+- Va indicata la rete da cui il proxy si connette a PandaCount (es. la rete Docker condivisa con
+  Traefik/Caddy), non quella dei client.
+- Un CIDR non valido ferma l'avvio con un messaggio che lo indica.
+- `X-Forwarded-For` di una richiesta che arriva da un indirizzo fuori da queste reti viene ignorato,
+  quindi un client non può falsificare il proprio IP.
+- Da un proxy dichiarato si usa solo l'ultimo indirizzo di `X-Forwarded-For` (un solo livello di proxy).
+- Il limite sui tentativi con token sbagliato (`Access__FailedAttemptsPerMinute`) vale per indirizzo
+  IPv4 e per prefisso `/64` IPv6. Un token valido passa sempre, anche da un IP bloccato.
+
 ### Log
 
 Una riga JSON compatta per evento su stdout (formato Serilog "rendered compact"), con `@tr`
 (TraceId) e `@sp` (SpanId) in ogni riga della richiesta. Un evento per richiesta HTTP con metodo,
 rotta, stato, durata e membro (`X-PandaCount-Member`). `/healthz` non viene registrato. Token,
-header `Authorization` e corpi delle richieste non finiscono mai nei log.
+header `Authorization` e corpi delle richieste non finiscono mai nei log; un percorso del tipo
+`/g/<token>` (anche `//g/...`, `/g%2F...`) viene scritto come `/g/***` in ogni proprietà, compreso
+il `RequestPath` dello scope di hosting. Al primo avvio su un database vuoto l'errore di EF Core
+sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è un problema.
 
 ### Container
 
@@ -120,16 +143,27 @@ Dall'interfaccia (pagina Import) oppure con l'API, nel gruppo del token usato:
 
 ```bash
 TOKEN=...   # la parte dopo /g#
-# anteprima: movimenti, membri nuovi, duplicati
-curl -s -H "Authorization: Bearer $TOKEN" -F "file=@export.json;type=application/json" \
+# anteprima: movimenti, membri nuovi, duplicati (spese e rimborsi insieme)
+curl -s -H "Authorization: Bearer $TOKEN" \
+  -F "file=@spese.json;type=application/json" -F "file=@rimborsi.json;type=application/json" \
   "http://localhost:8080/api/import/tricount?dryRun=true"
 # import vero
-curl -s -H "Authorization: Bearer $TOKEN" -F "file=@export.json;type=application/json" \
+curl -s -H "Authorization: Bearer $TOKEN" \
+  -F "file=@spese.json;type=application/json" -F "file=@rimborsi.json;type=application/json" \
   "http://localhost:8080/api/import/tricount"
 ```
 
 - Il file è l'array JSON esportato da Tricount (`date`, `type`, `description`, `category`,
   `paid_by`, `total`, `shares`). Gli importi sono letti come decimali esatti e convertiti in centesimi.
+- Tricount esporta due file: spese e rimborsi. Vanno caricati **insieme** (più campi `file` nella
+  stessa richiesta): un'unica anteprima, un'unica transazione, 5 MB in tutto. Le righe con
+  `"type": "reimbursement"` (chi sta in `paid_by` ha dato i soldi ai membri in `shares`) diventano
+  movimenti `transfer`. Senza il file dei rimborsi i saldi non tornano con quelli di Tricount.
+- Le righe con `"deleted": true` (export di PandaCount con `includeDeleted=true`) vengono saltate e
+  contate in `skippedDeleted`.
+- Descrizione, categoria e nomi vengono normalizzati come nell'API (spazi esterni tolti); descrizione
+  vuota, caratteri di controllo, importi oltre 1.000.000.000,00, più di 200 quote in una riga o più di
+  500 membri nuovi rendono l'import non valido.
 - Tutto o niente: se una riga è sbagliata (quote ≠ totale, data non valida, tipo sconosciuto...)
   non si importa nulla e la risposta (`422`) elenca le righe da correggere.
 - Si può rilanciare: i movimenti identici già presenti vengono contati come duplicati e saltati.

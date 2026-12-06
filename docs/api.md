@@ -12,7 +12,12 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 - Date dei movimenti `AAAA-MM-GG`; timestamp ISO 8601 in UTC.
 - Errori come `application/problem+json` (`ProblemDetails`); per la validazione `errors` è un
   dizionario `campo → [messaggi]` con i nomi dei campi in camelCase. Messaggi in italiano.
-- Tutte le risposte di `/api/*` hanno `Cache-Control: no-store`.
+- Tutte le risposte di `/api/*` hanno `Cache-Control: no-store`, anche `413` e `429`.
+- Importo massimo di un movimento e di una quota: `100000000000` centesimi (1.000.000.000,00 €);
+  pesi da 1 a 1.000.000; al massimo 200 quote per movimento. Oltre → `400`.
+- Testi (nomi, descrizioni, categorie, filtri `q`, `category`, `actor`, `entityId`) con caratteri di
+  controllo (es. NUL) → `400`.
+- `page` oltre l'ultima pagina restituisce `items` vuoto (nessun errore anche con valori enormi).
 
 ## Accesso
 
@@ -26,8 +31,10 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
   `localStorage`, lo toglie dall'URL con `history.replaceState` e lo manda in ogni chiamata.
 - Gli export si scaricano con `fetch` e l'header `Authorization`, mai con il token in query string.
 - `401` token mancante o sbagliato; `429` troppi tentativi sbagliati dallo stesso IP (o troppe
-  richieste per token, o troppi import/export): rispettare `Retry-After`.
-- Un gruppo archiviato è in sola lettura: le richieste di modifica rispondono `409`.
+  richieste per token, o troppi import/export): rispettare `Retry-After`. Il limite sui tentativi
+  sbagliati non blocca mai un token valido.
+- Un gruppo archiviato è in sola lettura: tutte le richieste di modifica (POST/PUT/DELETE) rispondono `409`.
+- `409` anche per una modifica concorrente che viola un vincolo (es. due "Aggiungi membro" con lo stesso nome).
 - Un id che appartiene a un altro gruppo risponde sempre `404`.
 
 ## Endpoint
@@ -77,9 +84,9 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 ### Import ed export (limite dedicato di richieste al minuto)
 | Metodo | Percorso | Note |
 |---|---|---|
-| POST | `/api/import/tricount?dryRun=false` | Corpo JSON (array Tricount) oppure `multipart/form-data` con campo `file`. Max 5 MB, 10.000 righe. `200 ImportResultDto`; con righe sbagliate `422 ImportResultDto` con `errors` e niente importato. |
-| GET | `/api/export/entries.json` | Array nel formato Tricount (reimportabile). Filtri come l'elenco movimenti. |
-| GET | `/api/export/entries.csv` | `;`, BOM UTF-8, importi `1234,50`, una colonna per membro. |
+| POST | `/api/import/tricount?dryRun=false` | Corpo JSON (array Tricount) oppure `multipart/form-data` con **uno o più** file nel campo `file` (es. spese + rimborsi). Max 5 MB in tutto, 10.000 righe in tutto. `200 ImportResultDto`; con righe sbagliate `422 ImportResultDto` con `errors` (con `file`) e niente importato. |
+| GET | `/api/export/entries.json` | Array nel formato Tricount (reimportabile). Filtri come l'elenco movimenti. I `transfer` escono come `"type": "reimbursement"`; con `includeDeleted=true` i cancellati hanno `"deleted": true`. |
+| GET | `/api/export/entries.csv` | `;`, BOM UTF-8, importi `1234,50`, una colonna per membro. Nell'OpenAPI: `string`/`binary`. |
 | GET | `/api/export/audit.json` | `AuditEventDto[]`, filtri come `/api/audit`. |
 | GET | `/api/export/audit.csv` | Storico in CSV. |
 
@@ -125,7 +132,9 @@ AuditEventDto    { id, createdAt, actor, actorMemberId|null, action, entityType,
    entityType = entry | member | import | group
 
 ImportResultDto  { dryRun, imported, totalRows, entriesToImport, duplicates, newMembers: string[],
-                   errors: { row, message }[] }   // row parte da 1; 0 = errore sul file intero
+                   errors: { row, message, file|null }[], skippedDeleted }
+                   // row parte da 1 in ogni file; 0 = errore sul file intero; file = nome nel multipart
+                   // totalRows = entriesToImport + duplicates + skippedDeleted
 
 PagedResult<T>   { items: T[], page, pageSize, totalCount }
 
@@ -151,8 +160,13 @@ Saldo positivo = il membro deve ricevere; negativo = deve dare. Per ogni movimen
 
 ```json
 [{ "date": "2026-12-05", "type": "expense", "description": "Pizza 🍕", "category": "UNCATEGORIZED",
-   "paid_by": "Anna", "total": 33.34, "shares": { "Anna": 11.12, "Bruno": 11.11, "Carla": 11.11 } }]
+   "paid_by": "Anna", "total": 33.34, "shares": { "Anna": 11.12, "Bruno": 11.11, "Carla": 11.11 } },
+ { "date": "2026-12-06", "type": "reimbursement", "description": "Rimborso", "category": "UNCATEGORIZED",
+   "paid_by": "Bruno", "total": 40, "shares": { "Anna": 40 } }]
 ```
 
-Duplicato = stessa data, descrizione, pagante, totale e quote di un movimento non cancellato
-dello stesso gruppo. I membri mancanti vengono creati per nome.
+`type`: `expense`, `income`, `transfer` o `reimbursement` (= `transfer`). Campo facoltativo
+`deleted` (solo export con `includeDeleted=true`): l'import salta quelle righe.
+
+Duplicato = stessa data, tipo, descrizione, pagante, totale e quote di un movimento non cancellato
+dello stesso gruppo (dopo la normalizzazione: spazi esterni tolti). I membri mancanti vengono creati per nome.

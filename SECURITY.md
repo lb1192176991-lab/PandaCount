@@ -16,8 +16,10 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
 - L'amministrazione (`/api/admin/*`) usa un segreto separato (`Admin__Token`, almeno 32 caratteri),
   confrontato a tempo costante.
 - Ogni query è filtrata sul gruppo ricavato dal token; un id di un altro gruppo risponde 404.
-- Rate limiting: tentativi con token sbagliato per IP, richieste per token, import/export.
-  `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
+- Rate limiting: tentativi con token sbagliato per IP (IPv6: per /64; un token valido passa sempre),
+  richieste per token, import/export. `X-Forwarded-For` è accettato solo dai proxy in `Proxy__KnownNetworks`.
+- L'immagine pubblicata è la stessa scansionata da Trivy: push per digest, scansione del digest,
+  solo dopo i tag. Nelle pull request la pipeline non ha permessi di scrittura.
 - Header: CSP stretta senza `unsafe-inline`/`unsafe-eval`, HSTS, `nosniff`, `Referrer-Policy:
   no-referrer`, `Permissions-Policy`, COOP/CORP `same-origin`, `X-Robots-Tag: noindex`, niente `Server`.
   Nessun cookie e nessun CORS.
