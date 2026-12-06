@@ -103,9 +103,9 @@
 }
 
 .tabbar__link .icon {
-  inline-size: 1.5rem;
-  block-size: 1.5rem;
-  padding: 2px 14px;
+  inline-size: var(--icon-size-lg);
+  block-size: var(--icon-size-lg);
+  padding: var(--tab-indicator-pad-block) var(--tab-indicator-pad-inline);
   box-sizing: content-box;
   border-radius: var(--radius-pill);
   transition: background-color var(--duration) var(--easing);
@@ -176,7 +176,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
-  min-block-size: 56px;
+  min-block-size: var(--fab-size);
   padding: 0 var(--space-5) 0 var(--space-4);
   border-radius: var(--radius-pill);
   background: var(--color-primary);
@@ -188,8 +188,8 @@
 }
 
 .fab .icon {
-  inline-size: 1.5rem;
-  block-size: 1.5rem;
+  inline-size: var(--icon-size-lg);
+  block-size: var(--icon-size-lg);
 }
 
 .fab:active {

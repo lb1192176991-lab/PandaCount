@@ -142,7 +142,7 @@
   display: flex;
   align-items: center;
   gap: var(--space-3);
-  min-block-size: 64px;
+  min-block-size: var(--row-size-lg);
   padding: var(--space-3) var(--space-4);
   color: var(--color-text);
   text-decoration: none;
@@ -416,15 +416,15 @@
 .diff__before del {
   color: var(--color-negative);
   background: var(--color-negative-soft);
-  border-radius: 4px;
-  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-1);
 }
 
 .diff__after ins {
   color: var(--color-positive);
   background: var(--color-positive-soft);
-  border-radius: 4px;
-  padding: 0 4px;
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-1);
 }
 
 .collapsed {
