@@ -1,6 +1,6 @@
 import { MAX_AMOUNT_CENTS, centsToDecimalString, centsToInput, formatCents, parseCents } from './money';
 
-const nbsp = (s: string) => s.replace(/[  ]/g, ' ');
+const nbsp = (s: string) => s.replace(/[\u00a0\u202f]/g, ' ');
 
 describe('parseCents', () => {
   it.each([
