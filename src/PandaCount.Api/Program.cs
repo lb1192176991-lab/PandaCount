@@ -61,6 +61,8 @@ builder.Services.AddScoped<ImportService>();
 builder.Services.AddScoped<ExportService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<AdminService>();
+// Passkey facoltative per membro (Passkeys__RpId): impostazioni, sessione verificata, limite di richieste.
+builder.Services.AddPandaCountPasskeys(builder.Configuration);
 
 var app = builder.Build();
 

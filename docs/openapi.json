@@ -1614,7 +1614,10 @@
                 "deleted",
                 "restored",
                 "imported",
-                "tokenRotated"
+                "tokenRotated",
+                "passkeyRegistered",
+                "passkeyRemoved",
+                "passkeysReset"
               ],
               "type": "string"
             }
@@ -1696,6 +1699,671 @@
           },
           "400": {
             "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys": {
+      "get": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Stato delle passkey: funzione attiva o no, membri protetti, membro verificato in questo browser e sue passkey.",
+        "operationId": "GetPasskeyState",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyStateDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys/register/options": {
+      "post": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Opzioni per registrare una passkey per un membro (PublicKeyCredential.parseCreationOptionsFromJSON).",
+        "description": "La prima passkey di un membro la registra chiunque abbia il link; per aggiungerne altre serve la sessione verificata di quel membro (403 senza). 409 se le passkey non sono configurate sul server o il membro è archiviato.",
+        "operationId": "BeginPasskeyRegistration",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyMemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptionsDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys/register": {
+      "post": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Conclude la registrazione e apre la sessione verificata (cookie HttpOnly). La challenge vale una volta sola.",
+        "operationId": "FinishPasskeyRegistration",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyRegisterRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys/login/options": {
+      "post": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Opzioni per verificare la passkey di un membro protetto (PublicKeyCredential.parseRequestOptionsFromJSON).",
+        "operationId": "BeginPasskeyLogin",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyMemberRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeyOptionsDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys/login": {
+      "post": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Verifica la passkey e apre la sessione verificata (cookie HttpOnly). La challenge vale una volta sola.",
+        "operationId": "FinishPasskeyLogin",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PasskeyLoginRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PasskeySessionDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys/logout": {
+      "post": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Chiude la sessione verificata di questo browser.",
+        "operationId": "PasskeyLogout",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "Passkey"
+        ],
+        "summary": "Il membro verificato rimuove una sua passkey. Tolta l'ultima, il nome non è più protetto.",
+        "operationId": "DeletePasskey",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2206,7 +2874,10 @@
                 "deleted",
                 "restored",
                 "imported",
-                "tokenRotated"
+                "tokenRotated",
+                "passkeyRegistered",
+                "passkeyRemoved",
+                "passkeysReset"
               ],
               "type": "string"
             }
@@ -2341,7 +3012,10 @@
                 "deleted",
                 "restored",
                 "imported",
-                "tokenRotated"
+                "tokenRotated",
+                "passkeyRegistered",
+                "passkeyRemoved",
+                "passkeysReset"
               ],
               "type": "string"
             }
@@ -2816,6 +3490,165 @@
           }
         ]
       }
+    },
+    "/api/admin/groups/{id}/members": {
+      "get": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Membri di un gruppo con il numero di passkey registrate.",
+        "operationId": "AdminListGroupMembers",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AdminMemberDto"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/members/{memberId}/passkeys": {
+      "delete": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Azzera le passkey di un membro: il nome torna non protetto e le sessioni verificate decadono.",
+        "operationId": "AdminResetMemberPasskeys",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "memberId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "204": {
+            "description": "No Content"
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -2872,6 +3705,31 @@
           }
         }
       },
+      "AdminMemberDto": {
+        "required": [
+          "id",
+          "name",
+          "isArchived",
+          "passkeyCount"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "isArchived": {
+            "type": "boolean"
+          },
+          "passkeyCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "AuditAction": {
         "enum": [
           "created",
@@ -2879,7 +3737,10 @@
           "deleted",
           "restored",
           "imported",
-          "tokenRotated"
+          "tokenRotated",
+          "passkeyRegistered",
+          "passkeyRemoved",
+          "passkeysReset"
         ]
       },
       "AuditEntityType": {
@@ -2953,6 +3814,10 @@
                 "$ref": "#/components/schemas/JsonElement"
               }
             ]
+          },
+          "actorVerified": {
+            "type": "boolean",
+            "default": false
           }
         }
       },
@@ -3493,6 +4358,164 @@
           }
         }
       },
+      "PasskeyDto": {
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "lastUsedAt",
+          "isBackedUp"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "isBackedUp": {
+            "type": "boolean"
+          }
+        }
+      },
+      "PasskeyLoginRequest": {
+        "required": [
+          "challengeId",
+          "credential"
+        ],
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "PasskeyMemberRequest": {
+        "required": [
+          "memberId"
+        ],
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "PasskeyOptionsDto": {
+        "required": [
+          "challengeId",
+          "options"
+        ],
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "options": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "PasskeyRegisterRequest": {
+        "required": [
+          "challengeId",
+          "credential"
+        ],
+        "type": "object",
+        "properties": {
+          "challengeId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/JsonElement"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "PasskeySessionDto": {
+        "required": [
+          "memberId",
+          "expiresAt"
+        ],
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PasskeyStateDto": {
+        "required": [
+          "enabled",
+          "protectedMemberIds",
+          "verifiedMemberId",
+          "sessionExpiresAt",
+          "passkeys"
+        ],
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "protectedMemberIds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "verifiedMemberId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "sessionExpiresAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PasskeyDto"
+            }
+          }
+        }
+      },
       "ProblemDetails": {
         "type": "object",
         "properties": {
@@ -3709,6 +4732,9 @@
     },
     {
       "name": "Storico"
+    },
+    {
+      "name": "Passkey"
     },
     {
       "name": "Import ed export"

@@ -89,6 +89,7 @@ public static class Logging
                 {
                     diag.Set("Member", actor.Name);
                     if (actor.MemberId is { } id) diag.Set("MemberId", id);
+                    if (actor.Verified) diag.Set("MemberVerified", true);
                 }
             };
         });

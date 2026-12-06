@@ -153,7 +153,14 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         "geolocation=(), gyroscope=(), magnetometer=(), microphone=(), midi=(), payment=(), " +
         "picture-in-picture=(), publickey-credentials-get=(), screen-wake-lock=(), usb=(), xr-spatial-tracking=()";
 
-    public Task InvokeAsync(HttpContext http)
+    /// <summary>
+    /// Con le passkey configurate (<c>Passkeys__RpId</c>) WebAuthn è concesso alla sola origine dell'app;
+    /// senza, resta vietato come tutto il resto.
+    /// </summary>
+    public static readonly string PermissionsPolicyWithPasskeys =
+        PermissionsPolicy.Replace("publickey-credentials-get=()", "publickey-credentials-create=(self), publickey-credentials-get=(self)");
+
+    public Task InvokeAsync(HttpContext http, PasskeySettings passkeys)
     {
         // Deciso qui, all'inizio della pipeline, prima di routing e fallback SPA: così anche i 413 del limite
         // sul corpo e i 429 del rate limiter (che rispondono prima del controllo del token) hanno no-store.
@@ -168,7 +175,7 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
             h.XContentTypeOptions = "nosniff";
             h.XFrameOptions = "DENY";
             h["Referrer-Policy"] = "no-referrer";
-            h["Permissions-Policy"] = PermissionsPolicy;
+            h["Permissions-Policy"] = passkeys.Enabled ? PermissionsPolicyWithPasskeys : PermissionsPolicy;
             h["Cross-Origin-Opener-Policy"] = "same-origin";
             h["Cross-Origin-Resource-Policy"] = "same-origin";
             h["X-Robots-Tag"] = "noindex, nofollow";

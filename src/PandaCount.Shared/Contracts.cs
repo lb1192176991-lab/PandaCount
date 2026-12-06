@@ -46,6 +46,15 @@ public enum AuditAction
     [JsonStringEnumMemberName("restored")] Restored,
     [JsonStringEnumMemberName("imported")] Imported,
     [JsonStringEnumMemberName("tokenRotated")] TokenRotated,
+
+    /// <summary>Un membro ha registrato una passkey (entità <c>member</c>).</summary>
+    [JsonStringEnumMemberName("passkeyRegistered")] PasskeyRegistered,
+
+    /// <summary>Un membro ha rimosso una sua passkey.</summary>
+    [JsonStringEnumMemberName("passkeyRemoved")] PasskeyRemoved,
+
+    /// <summary>L'amministrazione ha azzerato le passkey di un membro.</summary>
+    [JsonStringEnumMemberName("passkeysReset")] PasskeysReset,
 }
 
 [JsonConverter(typeof(JsonStringEnumConverter<AuditEntityType>))]
@@ -127,7 +136,10 @@ public static class Limits
 /// <summary>Nomi degli header HTTP usati dal client.</summary>
 public static class PandaCountHeaders
 {
-    /// <summary>Id del membro scelto in "Chi sei?". Facoltativo, non è un'identità verificata.</summary>
+    /// <summary>
+    /// Id del membro scelto in "Chi sei?". Facoltativo. Non è un'identità verificata, tranne per i membri
+    /// protetti da passkey: per loro vale solo insieme al cookie di sessione ottenuto con la passkey.
+    /// </summary>
     public const string Member = "X-PandaCount-Member";
 }
 
@@ -225,7 +237,8 @@ public sealed record AuditEventDto(
     AuditEntityType EntityType,
     string? EntityId,
     JsonElement? Before,
-    JsonElement? After);
+    JsonElement? After,
+    bool ActorVerified = false);
 
 /// <summary>Errore di una riga dell'import. <c>Row</c> parte da 1 (0 = errore sul file intero); <c>File</c> è il nome del file nel multipart.</summary>
 public sealed record ImportRowError(int Row, string Message, string? File = null);

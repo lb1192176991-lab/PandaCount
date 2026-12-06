@@ -30,8 +30,10 @@ public static class ApiEndpoints
         MapEntries(tenant.MapGroup("/entries").WithTags("Movimenti"));
         MapBalances(tenant.MapGroup("").WithTags("Saldi"));
         MapAudit(tenant.MapGroup("/audit").WithTags("Storico"));
+        PasskeyEndpoints.MapPasskeys(tenant.MapGroup("/passkeys").WithTags("Passkey"));
         MapImportExport(tenant.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
         MapAdmin(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
+        PasskeyEndpoints.MapAdminPasskeys(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
 
         // Qualsiasi altro /api/* risponde 404 (e non l'index.html del frontend).
         api.Map("/{**rest}", () => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Endpoint inesistente."))

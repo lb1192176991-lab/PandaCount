@@ -66,6 +66,8 @@ public sealed class AdminService(
         // Nello storico finisce solo il fatto, mai il token né il suo hash.
         audit.AddFor(group.Id, AuditAction.TokenRotated, AuditEntityType.Group, group.Id.ToString(), null, null);
         await db.SaveChangesAsync(ct);
+        // Link nuovo: anche le sessioni verificate con passkey vanno riaperte (le passkey restano).
+        await db.PasskeySessions.IgnoreQueryFilters().Where(s => s.GroupId == id).ExecuteDeleteAsync(ct);
         logger.LogInformation("Amministrazione: rigenerato il link del gruppo {GroupId}.", group.Id);
         return Link(token);
     }
