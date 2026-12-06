@@ -32,7 +32,8 @@
             "styles": [
               "src/styles.css"
             ],
-            "subresourceIntegrity": false
+            "subresourceIntegrity": false,
+            "deployUrl": "/"
           },
           "configurations": {
             "production": {

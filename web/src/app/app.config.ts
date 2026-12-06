@@ -1,4 +1,5 @@
 import { type ApplicationConfig, InjectionToken, provideBrowserGlobalErrorListeners } from '@angular/core';
+import { APP_BASE_HREF } from '@angular/common';
 import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 import { routes } from './app.routes';
 
@@ -16,6 +17,8 @@ export function appConfig(pending: PendingLink): ApplicationConfig {
     providers: [
       provideBrowserGlobalErrorListeners(),
       provideRouter(routes, withComponentInputBinding(), withInMemoryScrolling({ scrollPositionRestoration: 'enabled' })),
+      // Niente <base href> in index.html: la CSP ha base-uri 'none'. Script e stili usano URL assoluti (deployUrl).
+      { provide: APP_BASE_HREF, useValue: '/' },
       { provide: PENDING_LINK, useValue: pending },
     ],
   };
