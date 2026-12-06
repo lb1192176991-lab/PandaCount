@@ -24,7 +24,7 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   `history.replaceState`, si verifica con `/api/me` e solo allora si salva in `localStorage`; non va mai
   in URL né nella console. Gli export si scaricano con `fetch` e l'header `Authorization`. Il token di
   amministrazione resta solo nella memoria della pagina `/admin` (mai `localStorage`/`sessionStorage`).
-  Nessun `innerHTML` né `bypassSecurityTrust*`: i dati sono sempre testo (controllato da lint in CI).
+  Nessun `innerHTML` né `bypassSecurityTrust*`: i dati sono sempre testo. `scripts/check-security.mjs` (lint in CI) vieta anche attributi `style`, URL con binding (`[href]`, `[attr.href]`...), `setAttribute`, `window.open` e navigazioni con `location`, con eccezioni esplicite e motivate.
 - Header: CSP stretta senza `unsafe-inline`/`unsafe-eval`, Trusted Types limitati alle policy di
   Angular (`trusted-types angular angular#bundler`), HSTS, `nosniff`, `Referrer-Policy:
   no-referrer`, `Permissions-Policy`, COOP/CORP `same-origin`, `X-Robots-Tag: noindex`, niente `Server`.
