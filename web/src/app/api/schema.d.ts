@@ -264,6 +264,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Statistiche del periodo (from/to come nell'elenco dei movimenti): spese totali, per categoria, per mese e per membro, media e spesa più grande, entrate a parte, trasferimenti esclusi. Importi nella valuta del gruppo. */
+        get: operations["GetStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -523,6 +540,13 @@ export interface components {
             currency: string;
             balances: components["schemas"]["BalanceDto"][];
         };
+        CategoryStatDto: {
+            category: null | string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+        };
         CreatedGroupDto: {
             group: components["schemas"]["AdminGroupDto"];
             link: components["schemas"]["GroupLinkDto"];
@@ -533,6 +557,15 @@ export interface components {
         };
         CreateMemberRequest: {
             name: string;
+        };
+        CurrencyStatDto: {
+            currency: string;
+            /** Format: int64 */
+            originalTotalCents: number;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
         };
         DeleteGroupRequest: {
             confirmName: string;
@@ -645,6 +678,17 @@ export interface components {
             file?: null | string;
         };
         JsonElement: unknown;
+        LargestExpenseDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            description: string;
+            category: null | string;
+            paidByName: string;
+            /** Format: int64 */
+            totalCents: number;
+        };
         MeDto: {
             group: components["schemas"]["GroupDto"];
             member: null | components["schemas"]["MemberDto"];
@@ -674,12 +718,33 @@ export interface components {
         };
         /** @enum {unknown} */
         MemberKeyKind: "device" | "link";
+        MemberStatDto: {
+            /** Format: uuid */
+            memberId: string;
+            memberName: string;
+            isArchived: boolean;
+            /** Format: int64 */
+            paidCents: number;
+            /** Format: int64 */
+            shareCents: number;
+        };
         MonthlyTotalDto: {
             month: string;
             /** Format: int64 */
             expensesCents: number;
             /** Format: int32 */
             expenseCount: number;
+        };
+        MonthStatDto: {
+            month: string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+            /** Format: int64 */
+            incomeCents: number;
+            /** Format: int32 */
+            incomeCount: number;
         };
         PagedResultOfAuditEventDto: {
             items: components["schemas"]["AuditEventDto"][];
@@ -731,6 +796,32 @@ export interface components {
         };
         /** @enum {unknown} */
         SplitMode: "exact" | "equal" | "weights";
+        StatsDto: {
+            currency: string;
+            /** Format: date */
+            from: null | string;
+            /** Format: date */
+            to: null | string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+            /** Format: int64 */
+            incomeCents: number;
+            /** Format: int32 */
+            incomeCount: number;
+            /** Format: int32 */
+            transferCount: number;
+            /** Format: int32 */
+            entryCount: number;
+            /** Format: int64 */
+            averageExpenseCents: number;
+            largestExpense: null | components["schemas"]["LargestExpenseDto"];
+            categories: components["schemas"]["CategoryStatDto"][];
+            months: components["schemas"]["MonthStatDto"][];
+            members: components["schemas"]["MemberStatDto"][];
+            originalCurrencies: components["schemas"]["CurrencyStatDto"][];
+        };
         TricountEntry: {
             date: string;
             type: string;
@@ -2248,6 +2339,68 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SettlementDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    GetStats: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsDto"];
                 };
             };
             /** @description Bad Request */

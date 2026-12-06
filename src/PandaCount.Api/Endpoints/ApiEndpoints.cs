@@ -31,6 +31,7 @@ public static class ApiEndpoints
         MapMemberKeys(tenant.MapGroup("/members/{id:guid}/keys").WithTags("Nomi protetti"));
         MapEntries(tenant.MapGroup("/entries").WithTags("Movimenti"));
         MapBalances(tenant.MapGroup("").WithTags("Saldi"));
+        tenant.MapGroup("/stats").WithTags("Statistiche").MapStats();
         MapAudit(tenant.MapGroup("/audit").WithTags("Storico"));
         MapImportExport(tenant.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
         MapAdmin(api.MapGroup("/admin/groups").WithTags("Amministrazione"));

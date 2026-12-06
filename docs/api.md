@@ -172,6 +172,44 @@ Limite noto: tutte le valute sono trattate con 2 decimali (i "centesimi" di JPY 
 | GET | `/api/balances` | `BalancesResponse` (somma dei saldi sempre 0) |
 | GET | `/api/settlements` | `SettlementDto[]`. "Segna come pagato" = `POST /api/entries` con `type: transfer`, `paidById: fromMemberId`, `splitMode: exact`, una quota a `toMemberId` di `amountCents`. |
 
+### Statistiche
+| Metodo | Percorso | Risposta |
+|---|---|---|
+| GET | `/api/stats` | `StatsDto`; periodo con `from` e `to` (`AAAA-MM-GG`, estremi compresi, entrambi facoltativi: gli stessi dell'elenco dei movimenti) |
+
+Regole di `GET /api/stats`:
+
+- contano solo i movimenti **non eliminati** del periodo; tutti gli importi sono in centesimi nella **valuta del
+  gruppo** (per i movimenti in valuta estera: il totale convertito);
+- **spese** = movimenti `expense`: `expensesCents`, `expenseCount`, `averageExpenseCents` (media per spesa,
+  arrotondata al centesimo con la metà lontano da zero; 0 senza spese) e `largestExpense` (`null` senza spese; a
+  parità di importo la più recente);
+- **entrate** (`income`) a parte: `incomeCents`, `incomeCount`; i **trasferimenti** (`transfer`) non entrano in
+  nessun importo: c'è solo `transferCount`. `entryCount` = spese + entrate + trasferimenti;
+- `categories`: spese per categoria, dalla più grande (`category: null` = senza categoria);
+- `months`: un elemento per ogni mese (`"AAAA-MM"`) con spese o entrate, in ordine di tempo, con
+  `expensesCents`, `expenseCount`, `incomeCents`, `incomeCount`; i mesi senza movimenti non compaiono;
+- `members`: chi compare nelle spese del periodo, in ordine di nome: `paidCents` (quanto ha pagato) e
+  `shareCents` (la sua parte, somma delle sue quote). La somma di ognuna delle due colonne è `expensesCents`;
+- `originalCurrencies`: per ogni valuta estera usata nelle spese, `originalTotalCents` (somma nella valuta
+  originale), `expensesCents` (la stessa somma convertita) ed `expenseCount`;
+- un intervallo con `from` dopo `to` non è un errore: nessun movimento, tutto a zero. Una data non valida è `400`.
+
+Le somme sono aggregazioni in SQL (`GROUP BY`): il server non carica i movimenti in memoria.
+
+```json
+{
+  "currency": "EUR", "from": "2026-01-01", "to": "2026-12-31",
+  "expensesCents": 9114, "expenseCount": 4, "incomeCents": 2000, "incomeCount": 1,
+  "transferCount": 1, "entryCount": 6, "averageExpenseCents": 2279,
+  "largestExpense": { "id": "…", "date": "2026-12-04", "description": "Taxi", "category": "Viaggi", "paidByName": "Anna", "totalCents": 4613 },
+  "categories": [{ "category": "Viaggi", "expensesCents": 4613, "expenseCount": 1 }, { "category": null, "expensesCents": 500, "expenseCount": 1 }],
+  "months": [{ "month": "2026-12", "expensesCents": 4613, "expenseCount": 1, "incomeCents": 2000, "incomeCount": 1 }],
+  "members": [{ "memberId": "…", "memberName": "Anna", "isArchived": false, "paidCents": 8113, "shareCents": 4308 }],
+  "originalCurrencies": [{ "currency": "USD", "originalTotalCents": 5000, "expensesCents": 4613, "expenseCount": 1 }]
+}
+```
+
 ### Storico
 | Metodo | Percorso | Risposta |
 |---|---|---|

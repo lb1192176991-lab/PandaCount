@@ -57,6 +57,7 @@ builder.Services.AddScoped<EntryService>();
 builder.Services.AddScoped<MemberService>();
 builder.Services.AddScoped<MemberKeyService>();
 builder.Services.AddScoped<BalanceService>();
+builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<ImportService>();
 builder.Services.AddScoped<ExportService>();

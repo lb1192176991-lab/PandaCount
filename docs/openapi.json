@@ -2166,6 +2166,99 @@
         ]
       }
     },
+    "/api/stats": {
+      "get": {
+        "tags": [
+          "Statistiche"
+        ],
+        "summary": "Statistiche del periodo (from/to come nell'elenco dei movimenti): spese totali, per categoria, per mese e per membro, media e spesa più grande, entrate a parte, trasferimenti esclusi. Importi nella valuta del gruppo.",
+        "operationId": "GetStats",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -3932,6 +4025,30 @@
           }
         }
       },
+      "CategoryStatDto": {
+        "required": [
+          "category",
+          "expensesCents",
+          "expenseCount"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "CreatedGroupDto": {
         "required": [
           "group",
@@ -3972,6 +4089,32 @@
         "properties": {
           "name": {
             "type": "string"
+          }
+        }
+      },
+      "CurrencyStatDto": {
+        "required": [
+          "currency",
+          "originalTotalCents",
+          "expensesCents",
+          "expenseCount"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "originalTotalCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },
@@ -4358,6 +4501,43 @@
         }
       },
       "JsonElement": { },
+      "LargestExpenseDto": {
+        "required": [
+          "id",
+          "date",
+          "description",
+          "category",
+          "paidByName",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paidByName": {
+            "type": "string"
+          },
+          "totalCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MeDto": {
         "required": [
           "group",
@@ -4463,6 +4643,36 @@
           "link"
         ]
       },
+      "MemberStatDto": {
+        "required": [
+          "memberId",
+          "memberName",
+          "isArchived",
+          "paidCents",
+          "shareCents"
+        ],
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberName": {
+            "type": "string"
+          },
+          "isArchived": {
+            "type": "boolean"
+          },
+          "paidCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shareCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MonthlyTotalDto": {
         "required": [
           "month",
@@ -4479,6 +4689,37 @@
             "format": "int64"
           },
           "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MonthStatDto": {
+        "required": [
+          "month",
+          "expensesCents",
+          "expenseCount",
+          "incomeCents",
+          "incomeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomeCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "incomeCount": {
             "type": "integer",
             "format": "int32"
           }
@@ -4659,6 +4900,107 @@
           "weights"
         ]
       },
+      "StatsDto": {
+        "required": [
+          "currency",
+          "from",
+          "to",
+          "expensesCents",
+          "expenseCount",
+          "incomeCents",
+          "incomeCount",
+          "transferCount",
+          "entryCount",
+          "averageExpenseCents",
+          "largestExpense",
+          "categories",
+          "months",
+          "members",
+          "originalCurrencies"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomeCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "incomeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "transferCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "entryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "averageExpenseCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "largestExpense": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LargestExpenseDto"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDto"
+            }
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthStatDto"
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberStatDto"
+            }
+          },
+          "originalCurrencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyStatDto"
+            }
+          }
+        }
+      },
       "TricountEntry": {
         "required": [
           "date",
@@ -4808,6 +5150,9 @@
     },
     {
       "name": "Saldi"
+    },
+    {
+      "name": "Statistiche"
     },
     {
       "name": "Storico"
