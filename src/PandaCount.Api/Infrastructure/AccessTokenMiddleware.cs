@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
@@ -8,83 +7,6 @@ using PandaCount.Api.Data;
 using PandaCount.Shared;
 
 namespace PandaCount.Api.Infrastructure;
-
-/// <summary>
-/// Chi sta scrivendo, per lo storico modifiche. Non è un'identità verificata, tranne quando
-/// <see cref="Verified"/> è true (nome protetto e chiave valida nella richiesta).
-/// </summary>
-public sealed class RequestActor
-{
-    public const string Anonymous = "anonimo";
-    public const string Admin = "admin";
-
-    public string Name { get; set; } = Anonymous;
-    public Guid? MemberId { get; set; }
-
-    /// <summary>True se il nome del membro è protetto e la richiesta ha presentato una sua chiave valida.</summary>
-    public bool Verified { get; set; }
-
-    /// <summary>Id della chiave presentata (per indicare "questo dispositivo" nell'elenco delle chiavi).</summary>
-    public Guid? KeyId { get; set; }
-}
-
-public sealed class AccessOptions
-{
-    /// <summary>Tentativi con token sbagliato (gruppo o admin) ammessi per IP ogni minuto; poi 429.</summary>
-    public int FailedAttemptsPerMinute { get; set; } = 10;
-
-    /// <summary>Richieste al minuto per singolo token (limite generale).</summary>
-    public int RequestsPerMinutePerToken { get; set; } = 600;
-
-    /// <summary>Import ed export al minuto per singolo token.</summary>
-    public int ImportExportPerMinute { get; set; } = 20;
-}
-
-/// <summary>
-/// Limite stretto sui tentativi falliti, per IP (IPv6: per /64), con il rate limiter di System.Threading.RateLimiting
-/// (lo stesso usato dal middleware di ASP.NET Core). Si consuma un permesso solo quando il token è sbagliato.
-/// </summary>
-public sealed class FailedAccessLimiter : IDisposable
-{
-    private readonly PartitionedRateLimiter<string> _limiter;
-
-    public FailedAccessLimiter(IOptions<AccessOptions> options)
-    {
-        var permits = Math.Max(1, options.Value.FailedAttemptsPerMinute);
-        _limiter = PartitionedRateLimiter.Create<string, string>(ip =>
-            RateLimitPartition.GetFixedWindowLimiter(ip, _ => new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = permits,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0,
-                AutoReplenishment = true,
-            }));
-    }
-
-    /// <summary>Registra un tentativo fallito. Restituisce false (con i secondi di attesa) se il limite è superato.</summary>
-    public bool TryRegisterFailure(string ip, out TimeSpan retryAfter)
-    {
-        using var lease = _limiter.AttemptAcquire(ip);
-        retryAfter = lease.TryGetMetadata(MetadataName.RetryAfter, out var r) ? r : TimeSpan.FromMinutes(1);
-        return lease.IsAcquired;
-    }
-
-    /// <summary>
-    /// Chiave del limite per un indirizzo: l'IPv4 così com'è, per IPv6 il prefisso /64
-    /// (un singolo host IPv6 di solito controlla un'intera /64 e potrebbe cambiare indirizzo a ogni tentativo).
-    /// </summary>
-    public static string PartitionKey(System.Net.IPAddress? address)
-    {
-        if (address is null) return "sconosciuto";
-        if (address.IsIPv4MappedToIPv6) address = address.MapToIPv4();
-        if (address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetworkV6) return address.ToString();
-        var bytes = address.GetAddressBytes();
-        Array.Clear(bytes, 8, 8);
-        return new System.Net.IPAddress(bytes) + "/64";
-    }
-
-    public void Dispose() => _limiter.Dispose();
-}
 
 /// <summary>
 /// Protegge <c>/api/*</c>:
@@ -295,10 +217,4 @@ public sealed class AccessTokenMiddleware(RequestDelegate next)
         if (code is not null) problem.Extensions["code"] = code;
         await problems.WriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = problem });
     }
-}
-
-public sealed class AdminOptions
-{
-    /// <summary>Segreto dell'istanza per /api/admin/* (almeno 32 caratteri). Obbligatorio fuori da Development.</summary>
-    public string? Token { get; set; }
 }

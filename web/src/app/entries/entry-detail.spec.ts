@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { GroupApi } from '../core/api';
-import { GroupSession } from '../core/session';
+import { GroupApi } from '../core/http/api';
+import { GroupSession } from '../core/group/session';
 import { EntryDetailPage } from './entry-detail';
 
 type Resolver = (r: { data?: unknown; error?: unknown; response: Response }) => void;

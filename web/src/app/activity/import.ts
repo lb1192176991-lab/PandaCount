@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/api';
-import { plural } from '../core/format';
-import { Connectivity } from '../core/connectivity';
-import { GroupSession } from '../core/session';
-import { Toasts } from '../core/ui';
+import type { ImportResult } from '../core/http/api';
+import { TricountImport } from '../core/http/tricount-import';
+import { plural } from '../core/domain/format';
+import { Connectivity } from '../core/http/connectivity';
+import { GroupSession } from '../core/group/session';
+import { Toasts, messageOf } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -21,19 +22,19 @@ interface Analysis {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icon],
   template: `
-    <a class="back" routerLink="/gruppo"><app-icon name="chevronLeft" /> Gruppo</a>
+    <a class="back" routerLink="/gruppo" i18n="@@activity.import.back"><app-icon name="chevronLeft" /> Gruppo</a>
     <div class="page__head">
-      <h1 class="page__title">Importa da Tricount</h1>
-      <p class="muted">
+      <h1 class="page__title" i18n="@@activity.import.title">Importa da Tricount</h1>
+      <p class="muted" i18n="@@activity.import.intro">
         Tricount esporta due file JSON: <strong>spese</strong> e <strong>rimborsi</strong>. Selezionali insieme: senza i rimborsi
         i saldi non tornano. Puoi ripetere l'importazione: i movimenti già presenti vengono saltati.
       </p>
     </div>
 
     @if (session.readOnly()) {
-      <p class="card" role="alert">Il gruppo è archiviato: non si può importare.</p>
+      <p class="card" role="alert" i18n="@@activity.import.archived">Il gruppo è archiviato: non si può importare.</p>
     } @else if (offline()) {
-      <p class="card" role="alert">Sei offline: per importare serve la rete.</p>
+      <p class="card" role="alert" i18n="@@activity.import.offline">Sei offline: per importare serve la rete.</p>
     } @else {
       <label class="dropzone" [class.dropzone--filled]="files().length">
         <input
@@ -45,8 +46,8 @@ interface Analysis {
           (change)="pick($event)"
         />
         <app-icon name="upload" />
-        <span class="dropzone__title">{{ files().length ? 'Cambia file' : 'Scegli i file JSON' }}</span>
-        <span class="muted small">Massimo 5 MB in totale</span>
+        <span class="dropzone__title" i18n="@@activity.import.pick">{files().length, plural, =0 {Scegli i file JSON} other {Cambia file}}</span>
+        <span class="muted small" i18n="@@activity.import.maxSize">Massimo 5 MB in totale</span>
       </label>
 
       @if (files().length) {
@@ -62,25 +63,25 @@ interface Analysis {
       }
 
       @if (analyzing()) {
-        <p class="muted center" role="status">Analisi dei file…</p>
+        <p class="muted center" role="status" i18n="@@activity.import.analyzing">Analisi dei file…</p>
       }
 
       @if (preview(); as p) {
         <section class="card stack" aria-live="polite">
-          <h2 class="card__title">{{ p.imported ? 'Importazione completata' : p.errors.length ? 'Ci sono errori' : 'Anteprima' }}</h2>
+          <h2 class="card__title">{{ previewTitle(p) }}</h2>
           <dl class="stats">
-            <div><dt>Righe lette</dt><dd>{{ p.totalRows }}</dd></div>
-            <div><dt>{{ p.imported ? 'Movimenti importati' : 'Da importare' }}</dt><dd>{{ p.entriesToImport }}</dd></div>
-            <div><dt>Duplicati saltati</dt><dd>{{ p.duplicates }}</dd></div>
+            <div><dt i18n="@@activity.import.stats.rows">Righe lette</dt><dd>{{ p.totalRows }}</dd></div>
+            <div><dt i18n="@@activity.import.stats.entries">{p.imported, select, true {Movimenti importati} other {Da importare}}</dt><dd>{{ p.entriesToImport }}</dd></div>
+            <div><dt i18n="@@activity.import.stats.duplicates">Duplicati saltati</dt><dd>{{ p.duplicates }}</dd></div>
             @if (p.skippedDeleted) {
-              <div><dt>Già eliminati, saltati</dt><dd>{{ p.skippedDeleted }}</dd></div>
+              <div><dt i18n="@@activity.import.stats.skippedDeleted">Già eliminati, saltati</dt><dd>{{ p.skippedDeleted }}</dd></div>
             }
           </dl>
           @if (p.newMembers.length) {
-            <p><strong>Membri nuovi ({{ p.newMembers.length }}):</strong> {{ p.newMembers.join(', ') }}</p>
+            <p><strong i18n="@@activity.import.newMembers">Membri nuovi ({{ p.newMembers.length }}):</strong> {{ p.newMembers.join(', ') }}</p>
           }
           @if (p.errors.length) {
-            <p>Nessun movimento è stato importato. Correggi queste righe:</p>
+            <p i18n="@@activity.import.errors.intro">Nessun movimento è stato importato. Correggi queste righe:</p>
             <ul class="errors">
               @for (err of p.errors; track $index) {
                 <li>
@@ -93,10 +94,10 @@ interface Analysis {
             </ul>
           }
           @if (p.imported) {
-            <a class="btn btn--primary" routerLink="/saldi">Vai ai saldi <app-icon name="arrowRight" /></a>
+            <a class="btn btn--primary" routerLink="/saldi" i18n="@@activity.import.goToBalances">Vai ai saldi <app-icon name="arrowRight" /></a>
           } @else if (!p.errors.length) {
             <button type="button" class="btn btn--primary btn--large" [disabled]="importing() || p.entriesToImport === 0" (click)="confirm()">
-              {{ importing() ? 'Importazione in corso…' : p.entriesToImport ? 'Importa ' + count(p.entriesToImport) : 'Niente di nuovo da importare' }}
+              {{ confirmLabel(p) }}
             </button>
           }
         </section>
@@ -106,7 +107,7 @@ interface Analysis {
 })
 export class ImportPage {
   protected readonly session = inject(GroupSession);
-  private readonly api = inject(GroupApi);
+  private readonly importer = inject(TricountImport);
   private readonly toasts = inject(Toasts);
   protected readonly offline = inject(Connectivity).offline;
   protected readonly files = signal<File[]>([]);
@@ -126,13 +127,25 @@ export class ImportPage {
     return bytes < 1024 ? `${bytes} B` : `${Math.ceil(bytes / 1024)} kB`;
   }
 
-  protected count(n: number): string {
-    return plural(n, 'movimento', 'movimenti');
+  /** Titolo del riquadro dell'anteprima (o dell'esito). */
+  protected previewTitle(p: ImportResult): string {
+    if (p.imported) return $localize`:@@activity.import.preview.done:Importazione completata`;
+    if (p.errors.length) return $localize`:@@activity.import.preview.errors:Ci sono errori`;
+    return $localize`:@@activity.import.preview.title:Anteprima`;
+  }
+
+  /** Testo del pulsante che conferma l'importazione. */
+  protected confirmLabel(p: ImportResult): string {
+    if (this.importing()) return $localize`:@@activity.import.confirm.busy:Importazione in corso…`;
+    const n = p.entriesToImport;
+    if (!n) return $localize`:@@activity.import.confirm.nothing:Niente di nuovo da importare`;
+    const count = plural(n, $localize`:@@common.count.entries.one:${n}:count: movimento`, $localize`:@@common.count.entries.other:${n}:count: movimenti`);
+    return $localize`:@@activity.import.confirm.label:Importa ${count}:count:`;
   }
 
   /** Dove sta l'errore: "spese.json, riga 3", "spese.json", "riga 3" oppure niente. */
   protected where(err: { file?: string | null; row: number }): string {
-    return [err.file, err.row ? `riga ${err.row}` : ''].filter(Boolean).join(', ');
+    return [err.file, err.row ? $localize`:@@activity.import.errors.row:riga ${err.row}:row:` : ''].filter(Boolean).join(', ');
   }
 
   protected pick(e: Event): void {
@@ -149,11 +162,11 @@ export class ImportPage {
     this.analyzing.set(false);
     if (!files.length) return;
     if (files.reduce((a, f) => a + f.size, 0) > MAX_BYTES) {
-      this.error.set('I file superano i 5 MB in totale.');
+      this.error.set($localize`:@@activity.import.error.tooLarge:I file superano i 5 MB in totale.`);
       return;
     }
     this.analyzing.set(true);
-    this.send(files, true).then(
+    this.importer.send(files, true).then(
       (result) => {
         if (selection !== this.selection) return;
         this.analysis.set({ files, result });
@@ -161,7 +174,7 @@ export class ImportPage {
       },
       (err: unknown) => {
         if (selection !== this.selection) return;
-        this.error.set(err instanceof Error ? err.message : 'Importazione non riuscita.');
+        this.error.set(messageOf(err, $localize`:@@activity.import.error.failed:Importazione non riuscita.`));
         this.analyzing.set(false);
       },
     );
@@ -175,42 +188,21 @@ export class ImportPage {
     this.importing.set(true);
     this.error.set('');
     try {
-      const result = await this.send(a.files, false);
+      const result = await this.importer.send(a.files, false);
       if (selection === this.selection) this.analysis.set({ files: a.files, result });
       if (result.imported) {
         this.session.changed();
-        this.toasts.show(result.entriesToImport === 1 ? 'Importato 1 movimento.' : `Importati ${result.entriesToImport} movimenti.`, 'success');
+        const n = result.entriesToImport;
+        this.toasts.show(
+          n === 1 ? $localize`:@@activity.import.done.one:Importato 1 movimento.` : $localize`:@@activity.import.done.other:Importati ${n}:count: movimenti.`,
+          'success',
+        );
         await this.session.reloadMembers().catch(() => undefined);
       }
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Importazione non riuscita.');
+      this.error.set(messageOf(err, $localize`:@@activity.import.error.failed:Importazione non riuscita.`));
     } finally {
       this.importing.set(false);
     }
-  }
-
-  /** POST multipart; 422 (righe sbagliate) restituisce comunque un ImportResultDto. Errori come unwrap. */
-  private async send(files: File[], dryRun: boolean): Promise<ImportResult> {
-    let res: { data?: unknown; error?: unknown; response: Response };
-    try {
-      res = await this.api.client.POST('/api/import/tricount', {
-        params: { query: { dryRun } },
-        // Corpo multipart: un campo "file" per ogni file selezionato.
-        body: { file: files as unknown as string[] },
-        bodySerializer: () => {
-          const form = new FormData();
-          for (const f of files) form.append('file', f, f.name);
-          return form;
-        },
-      });
-    } catch {
-      throw new ApiError(0, NETWORK_ERROR_MESSAGE);
-    }
-    const { data, error, response } = res;
-    if (response.ok && data) return data as ImportResult;
-    if (response.status === 422 && error && typeof error === 'object' && 'errors' in error && Array.isArray(error.errors)) {
-      return error as ImportResult;
-    }
-    throw new ApiError(response.status, errorMessage(response.status, error));
   }
 }

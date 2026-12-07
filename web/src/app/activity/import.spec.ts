@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { signal } from '@angular/core';
-import { GroupApi, type ImportResult } from '../core/api';
-import { GroupSession } from '../core/session';
+import { GroupApi, type ImportResult } from '../core/http/api';
+import { GroupSession } from '../core/group/session';
 import { ImportPage } from './import';
 
 function result(n: number, imported = false): ImportResult {

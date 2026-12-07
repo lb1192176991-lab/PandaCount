@@ -26,13 +26,13 @@ const forbidden = [
 // Eccezioni esplicite: file, regola e motivo. Ogni eccezione deve trovare la sua riga (niente eccezioni morte).
 const exceptions = [
   {
-    file: 'src/app/admin/admin.ts',
+    file: 'src/app/admin/admin.html',
     rule: 'URL con binding',
     contains: '[href]="l.url"',
     why: "link del gruppo appena creato: location.origin + linkPath restituito dall'API admin (sempre /g#<token>), sanitizzato da Angular",
   },
   {
-    file: 'src/app/core/download.ts',
+    file: 'src/app/core/http/download.ts',
     rule: 'assegnazione di href',
     contains: 'a.href = url;',
     why: 'URL blob: creato con URL.createObjectURL per scaricare un export già ottenuto con fetch',

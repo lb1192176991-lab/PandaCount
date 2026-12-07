@@ -1,8 +1,9 @@
 namespace PandaCount.Shared;
 
 /// <summary>
-/// Divisione di un totale in centesimi. È condivisa con il client così il form mostra
-/// esattamente gli importi che salverà il server.
+/// Divisione di un totale in centesimi, calcolata dal server. Il client TypeScript ne ha un porting
+/// (web/src/app/core/split.ts), tenuto allineato dai vettori in docs/split-vectors.json, così il form
+/// mostra esattamente gli importi che salverà il server.
 /// </summary>
 public static class SplitCalculator
 {

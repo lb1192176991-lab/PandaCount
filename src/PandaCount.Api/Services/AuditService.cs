@@ -67,9 +67,9 @@ public sealed class AuditService(PandaCountDbContext db, GroupContext group)
 
     private static async Task<PagedResult<AuditEventDto>> PageAsync(IQueryable<AuditEvent> q, int page, int pageSize, CancellationToken ct)
     {
-        (page, pageSize) = Paging.Clamp(page, pageSize, EntryService.MaxPageSize);
+        (page, pageSize) = Paging.Clamp(page, pageSize, Paging.MaxPageSize);
         var total = await q.CountAsync(ct);
         var items = await q.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
-        return new PagedResult<AuditEventDto>(items.Select(AuditWriter.ToDto).ToList(), page, pageSize, total);
+        return new PagedResult<AuditEventDto>(items.Select(Mapping.ToDto).ToList(), page, pageSize, total);
     }
 }

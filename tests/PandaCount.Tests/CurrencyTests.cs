@@ -6,6 +6,7 @@ using System.Text.Json.Nodes;
 using Npgsql;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
@@ -15,18 +16,8 @@ namespace PandaCount.Tests;
 /// </summary>
 public class CurrencyTests
 {
-    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
-
     private static EntryRequest Usd(EntryRequest req, decimal rate, string currency = "USD") =>
         req with { OriginalCurrency = currency, ExchangeRate = rate };
-
-    private static async Task<Dictionary<string, string[]>> ErrorsAsync(HttpResponseMessage res)
-    {
-        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-        return doc.RootElement.GetProperty("errors").EnumerateObject()
-            .ToDictionary(p => p.Name, p => p.Value.EnumerateArray().Select(x => x.GetString()!).ToArray());
-    }
 
     [Fact]
     public async Task Total_is_converted_with_half_away_from_zero_rounding()
@@ -176,7 +167,7 @@ public class CurrencyTests
         var bruno = await g.AddMemberAsync("Bruno");
         var c = g.Client();
         var baseReq = Requests.Expense(anna.Id, 1000, anna.Id, bruno.Id);
-        async Task<Dictionary<string, string[]>> Post(EntryRequest req) => await ErrorsAsync(await c.PostAsJsonAsync("/api/entries", req));
+        async Task<Dictionary<string, string[]>> Post(EntryRequest req) => await ValidationErrorsAsync(await c.PostAsJsonAsync("/api/entries", req));
 
         Assert.Contains("exchangeRate", (await Post(baseReq with { OriginalCurrency = "USD" })).Keys);
         Assert.Contains("originalCurrency", (await Post(baseReq with { ExchangeRate = 1.1m })).Keys);

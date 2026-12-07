@@ -27,7 +27,7 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         await EnsureUniqueAsync(name, null, ct);
         var member = NewMember(name);
         db.Members.Add(member);
-        audit.Add(AuditAction.Created, AuditEntityType.Member, member.Id.ToString(), null, Mapping.ToSnapshot(member));
+        audit.Add(AuditAction.Created, AuditEntityType.Member, member.Id.ToString(), null, AuditSnapshots.Of(member));
         await db.SaveChangesAsync(ct);
         return Mapping.ToDto(member, false);
     }
@@ -36,7 +36,7 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
     {
         var member = await LoadAsync(id, ct);
         await keys.EnsureCanManageAsync(id, ct);
-        var before = Mapping.ToSnapshot(member);
+        var before = AuditSnapshots.Of(member);
         if (req.Name is not null)
         {
             var name = ValidateName(req.Name);
@@ -46,7 +46,7 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         if (req.IsArchived is { } archived)
             member.ArchivedAt = archived ? member.ArchivedAt ?? time.GetUtcNow() : null;
 
-        var after = Mapping.ToSnapshot(member);
+        var after = AuditSnapshots.Of(member);
         if (after != before)
         {
             audit.Add(AuditAction.Updated, AuditEntityType.Member, member.Id.ToString(), before, after);
@@ -60,11 +60,8 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
     {
         var member = await LoadAsync(id, ct);
         await keys.EnsureCanManageAsync(id, ct);
-        var used = await db.Entries.AnyAsync(e => e.PaidById == id, ct)
-                   || await db.EntryShares.AnyAsync(s => s.MemberId == id, ct);
-        if (used)
-            throw ApiProblemException.Conflict("Il membro ha dei movimenti: non si può eliminare, ma puoi archiviarlo.");
-        audit.Add(AuditAction.Deleted, AuditEntityType.Member, member.Id.ToString(), Mapping.ToSnapshot(member), null);
+        await GroupRules.EnsureMemberDeletableAsync(db, id, ct);
+        audit.Add(AuditAction.Deleted, AuditEntityType.Member, member.Id.ToString(), AuditSnapshots.Of(member), null);
         db.Members.Remove(member);
         await db.SaveChangesAsync(ct);
     }

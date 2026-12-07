@@ -22,20 +22,36 @@ interface TestGroup {
 }
 
 /** Gruppo con membri e spese (pagate dal primo membro, divise in parti uguali tra tutti). */
-async function groupWith(name: string, members: string[], expenses: [description: string, cents: number, date: string][]): Promise<TestGroup> {
-  const created = await call<{ group: { id: string }; link: { linkPath: string } }>('/api/admin/groups', ADMIN_TOKEN, 'POST', {
-    name: `${name} ${Date.now()}`,
-    currency: 'EUR',
-  });
+async function groupWith(
+  name: string,
+  members: string[],
+  expenses: [description: string, cents: number, date: string][],
+): Promise<TestGroup> {
+  const created = await call<{ group: { id: string }; link: { linkPath: string } }>(
+    '/api/admin/groups',
+    ADMIN_TOKEN,
+    'POST',
+    {
+      name: `${name} ${Date.now()}`,
+      currency: 'EUR',
+    },
+  );
   const token = created.link.linkPath.split('#')[1];
   const ids: Record<string, string> = {};
-  for (const m of members) ids[m] = (await call<{ id: string }>('/api/members', token, 'POST', { name: m })).id;
+  for (const m of members)
+    ids[m] = (await call<{ id: string }>('/api/members', token, 'POST', { name: m })).id;
   const group = { id: created.group.id, token, linkPath: created.link.linkPath, members: ids };
-  for (const [description, cents, date] of expenses) await addExpense(group, description, cents, date);
+  for (const [description, cents, date] of expenses)
+    await addExpense(group, description, cents, date);
   return group;
 }
 
-async function addExpense(g: TestGroup, description: string, totalCents: number, date: string): Promise<void> {
+async function addExpense(
+  g: TestGroup,
+  description: string,
+  totalCents: number,
+  date: string,
+): Promise<void> {
   const ids = Object.values(g.members);
   await call('/api/entries', g.token, 'POST', {
     date,
@@ -55,11 +71,14 @@ async function appCached(page: Page): Promise<void> {
       () =>
         page.evaluate(async () => {
           if (!navigator.serviceWorker.controller) return 'service worker non attivo';
-          const manifest = (await (await fetch('/ngsw.json?ngsw-bypass=true')).json()) as { assetGroups: { urls: string[] }[] };
+          const manifest = (await (await fetch('/ngsw.json?ngsw-bypass=true')).json()) as {
+            assetGroups: { urls: string[] }[];
+          };
           const wanted = manifest.assetGroups.flatMap((g) => g.urls);
           const cached = new Set<string>();
           for (const name of await caches.keys()) {
-            for (const req of await (await caches.open(name)).keys()) cached.add(new URL(req.url).pathname);
+            for (const req of await (await caches.open(name)).keys())
+              cached.add(new URL(req.url).pathname);
           }
           const missing = wanted.filter((u) => !cached.has(u));
           return missing.length ? `mancano ${missing.length} file` : 'ok';
@@ -87,7 +106,8 @@ function savedGroups(page: Page): Promise<Record<string, number>> {
         };
         const entries = tx.objectStore('entries').getAll();
         entries.onsuccess = () => {
-          for (const r of entries.result as { groupId: string }[]) out[r.groupId] = (out[r.groupId] ?? 0) + 1;
+          for (const r of entries.result as { groupId: string }[])
+            out[r.groupId] = (out[r.groupId] ?? 0) + 1;
         };
         tx.oncomplete = () => {
           db.close();
@@ -100,7 +120,9 @@ function savedGroups(page: Page): Promise<Record<string, number>> {
 }
 
 async function synced(page: Page, groupId: string, entries: number): Promise<void> {
-  await expect.poll(async () => (await savedGroups(page))[groupId], { timeout: 15_000 }).toBe(entries);
+  await expect
+    .poll(async () => (await savedGroups(page))[groupId], { timeout: 15_000 })
+    .toBe(entries);
 }
 
 /** Senza rete le chiamate all'API falliscono: è il caso che si sta provando. */
@@ -112,7 +134,7 @@ async function goOffline(context: BrowserContext): Promise<void> {
   await context.setOffline(true);
 }
 
-test('offline: l\'app si apre e mostra movimenti e saldi dell\'ultima sincronizzazione, in sola lettura; poi torna online', async ({
+test("offline: l'app si apre e mostra movimenti e saldi dell'ultima sincronizzazione, in sola lettura; poi torna online", async ({
   context,
   page,
   guard,
@@ -174,15 +196,22 @@ test('offline: l\'app si apre e mostra movimenti e saldi dell\'ultima sincronizz
   await expect(page.locator('.detail__amount')).toHaveText(/90,00/);
   await expect(page.getByRole('button', { name: 'Modifica' })).toBeDisabled();
   await expect(page.getByRole('button', { name: 'Elimina' })).toBeDisabled();
-  await expect(page.getByText('Sei offline: le modifiche si possono fare quando torna la rete.')).toBeVisible();
+  await expect(
+    page.getByText('Sei offline: le modifiche si possono fare quando torna la rete.'),
+  ).toBeVisible();
   await expect(page.getByText('ha aggiunto la spesa')).toBeVisible();
 
   // Saldi e rimborsi suggeriti dell'ultima sincronizzazione.
   await page.getByRole('link', { name: 'Saldi' }).first().click();
-  await expect(page.locator('.balance', { hasText: 'Anna' }).getByTestId('balance-amount')).toHaveText(/\+170,00/);
-  await expect(page.locator('.balance', { hasText: 'Bruno' }).getByTestId('balance-amount')).toHaveText(/85,00/);
+  await expect(
+    page.locator('.balance', { hasText: 'Anna' }).getByTestId('balance-amount'),
+  ).toHaveText(/\+170,00/);
+  await expect(
+    page.locator('.balance', { hasText: 'Bruno' }).getByTestId('balance-amount'),
+  ).toHaveText(/85,00/);
   await expect(page.locator('.settlement')).toHaveCount(2);
-  for (const b of await page.getByRole('button', { name: 'Segna come pagato' }).all()) await expect(b).toBeDisabled();
+  for (const b of await page.getByRole('button', { name: 'Segna come pagato' }).all())
+    await expect(b).toBeDisabled();
 
   // Membri e attività.
   await page.getByRole('link', { name: 'Membri' }).click();
@@ -214,7 +243,9 @@ test('offline: l\'app si apre e mostra movimenti e saldi dell\'ultima sincronizz
   await synced(page, g.id, 4);
 });
 
-test('nessuna risposta di /api in Cache Storage; il service worker ha in cache solo i file dell\'app', async ({ page }) => {
+test("nessuna risposta di /api in Cache Storage; il service worker ha in cache solo i file dell'app", async ({
+  page,
+}) => {
   const g = await groupWith('Cache e2e', ['Anna', 'Bruno'], [['Pranzo', 3000, '2026-12-04']]);
   await enter(page, g.linkPath, 'Anna');
   await synced(page, g.id, 1);
@@ -233,7 +264,8 @@ test('nessuna risposta di /api in Cache Storage; il service worker ha in cache s
     const out: { url: string; body: string }[] = [];
     for (const name of await caches.keys()) {
       const cache = await caches.open(name);
-      for (const req of await cache.keys()) out.push({ url: req.url, body: (await (await cache.match(req))?.text()) ?? '' });
+      for (const req of await cache.keys())
+        out.push({ url: req.url, body: (await (await cache.match(req))?.text()) ?? '' });
     }
     return out;
   });
@@ -248,8 +280,17 @@ test('nessuna risposta di /api in Cache Storage; il service worker ha in cache s
   }
 });
 
-test('gruppi separati sul dispositivo; «Rimuovi dal dispositivo» elimina i dati offline del gruppo', async ({ page }) => {
-  const a = await groupWith('Montagna e2e', ['Anna', 'Bruno'], [['Rifugio', 5000, '2026-12-01'], ['Funivia', 2000, '2026-12-02']]);
+test('gruppi separati sul dispositivo; «Rimuovi dal dispositivo» elimina i dati offline del gruppo', async ({
+  page,
+}) => {
+  const a = await groupWith(
+    'Montagna e2e',
+    ['Anna', 'Bruno'],
+    [
+      ['Rifugio', 5000, '2026-12-01'],
+      ['Funivia', 2000, '2026-12-02'],
+    ],
+  );
   const b = await groupWith('Mare e2e', ['Carla', 'Bruno'], [['Ombrellone', 3000, '2026-08-10']]);
   await enter(page, a.linkPath, 'Anna');
   await synced(page, a.id, 2);
@@ -274,7 +315,10 @@ test('gruppi separati sul dispositivo; «Rimuovi dal dispositivo» elimina i dat
   await expect.poll(() => savedGroups(page)).toEqual({});
 });
 
-test('link revocato (401): i dati offline del gruppo vengono eliminati', async ({ page, guard }) => {
+test('link revocato (401): i dati offline del gruppo vengono eliminati', async ({
+  page,
+  guard,
+}) => {
   const g = await groupWith('Revoca e2e', ['Anna', 'Bruno'], [['Taxi', 2500, '2026-12-05']]);
   await enter(page, g.linkPath, 'Anna');
   await synced(page, g.id, 1);
@@ -286,7 +330,10 @@ test('link revocato (401): i dati offline del gruppo vengono eliminati', async (
   await expect.poll(() => savedGroups(page)).toEqual({});
 });
 
-test('versione nuova: compare l\'avviso con il pulsante per ricaricare, senza ricaricare da soli', async ({ context, page }) => {
+test("versione nuova: compare l'avviso con il pulsante per ricaricare, senza ricaricare da soli", async ({
+  context,
+  page,
+}) => {
   const g = await groupWith('Aggiornamento e2e', ['Anna'], [['Pane', 300, '2026-12-05']]);
   await enter(page, g.linkPath, 'Anna');
   await appCached(page);

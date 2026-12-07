@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { Confirm, inputValue } from '../core/ui';
+import { Confirm, inputValue } from '../core/ui/ui';
 
 /** Finestra di conferma: <dialog> nativo (focus intrappolato, Esc per annullare). */
 @Component({
@@ -15,12 +15,12 @@ import { Confirm, inputValue } from '../core/ui';
           }
           @if (p.requireText) {
             <label class="field">
-              <span class="field__label">Per confermare scrivi <strong>{{ p.requireText }}</strong></span>
+              <span class="field__label" i18n="@@shared.confirm.typeToConfirm">Per confermare scrivi <strong>{{ p.requireText }}</strong></span>
               <input class="input" autocomplete="off" [value]="typed()" (input)="typed.set(value($event))" />
             </label>
           }
           <div class="dialog__actions">
-            <button #cancel type="button" class="btn btn--ghost" (click)="confirm.close(false)">Annulla</button>
+            <button #cancel type="button" class="btn btn--ghost" (click)="confirm.close(false)" i18n="@@common.cancel">Annulla</button>
             <button
               type="submit"
               class="btn"

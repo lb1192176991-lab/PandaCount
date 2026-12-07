@@ -7,14 +7,13 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
 public class ImportExportTests
 {
     private static readonly string FixturePath = Path.Combine(AppContext.BaseDirectory, "Fixtures", "sintetico.json");
-
-    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
     /// <summary>Saldi attesi calcolati in modo indipendente dal file, con decimal.</summary>
     private static Dictionary<string, long> ExpectedBalances(string json)

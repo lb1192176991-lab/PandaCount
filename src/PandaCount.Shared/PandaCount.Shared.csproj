@@ -1,9 +1,12 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
+  <!--
+    Contratti pubblici dell'API (DTO, enum, header, codici d'errore, limiti) e calcolo puro (SplitCalculator),
+    senza ASP.NET Core né EF Core: niente dipendenze oltre al runtime. Nullable e ImplicitUsings arrivano da
+    Directory.Build.props.
+  -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
   </PropertyGroup>
 
 </Project>

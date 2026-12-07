@@ -1,6 +1,6 @@
 import { Pipe, type PipeTransform } from '@angular/core';
-import { formatCents } from '../core/money';
-import { formatDateTime, formatDay, formatDayShort, formatMonth } from '../core/format';
+import { formatCents } from '../core/domain/money';
+import { formatDateTime, formatDay, formatDayShort, formatMonth } from '../core/domain/format';
 
 /** Centesimi → "12,50 €". Con `signed` mostra "+" sui positivi. */
 @Pipe({ name: 'money' })

@@ -7,6 +7,7 @@ using Npgsql;
 using PandaCount.Api.Infrastructure;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
@@ -60,24 +61,11 @@ public class MemberKeyTests
         return await g.Client().SendAsync(req);
     }
 
-    private static async Task<string?> CodeAsync(HttpResponseMessage res)
-    {
-        Assert.Equal("application/problem+json", res.Content.Headers.ContentType?.MediaType);
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-        return doc.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null;
-    }
-
     private static async Task AssertForbiddenAsync(HttpResponseMessage res, string code)
     {
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
-        Assert.Equal(code, await CodeAsync(res));
+        Assert.Equal(code, await ProblemCodeAsync(res));
     }
-
-    private static async Task<List<MemberDto>> MembersAsync(HttpClient c) =>
-        (await c.GetFromJsonAsync<List<MemberDto>>("/api/members"))!;
-
-    private static async Task<List<AuditEventDto>> AuditAsync(HttpClient c, string query = "") =>
-        (await c.GetFromJsonAsync<PagedResult<AuditEventDto>>("/api/audit?pageSize=200" + query))!.Items.ToList();
 
     private static async Task<T> ScalarAsync<T>(TestApp app, string sql)
     {
@@ -276,7 +264,7 @@ public class MemberKeyTests
         // Qualunque risposta arrivi per prima dice al dispositivo che la chiave va eliminata: anche il 429.
         foreach (var r in responses)
         {
-            Assert.Equal(ProblemCodes.MemberKeyInvalid, await CodeAsync(r));
+            Assert.Equal(ProblemCodes.MemberKeyInvalid, await ProblemCodeAsync(r));
             if (r.StatusCode == HttpStatusCode.TooManyRequests) Assert.NotNull(r.Headers.RetryAfter);
         }
         // Senza chiave (come fa il dispositivo dopo averla eliminata) il limite non c'entra più.

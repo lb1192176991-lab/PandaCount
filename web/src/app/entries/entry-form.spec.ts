@@ -1,8 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { GroupApi, type Member } from '../core/api';
-import { GroupSession } from '../core/session';
+import { GroupApi, type Member } from '../core/http/api';
+import { GroupSession } from '../core/group/session';
 import { EntryFormPage } from './entry-form';
 
 const member = (id: string, name: string): Member => ({ id, name, isArchived: false }) as Member;

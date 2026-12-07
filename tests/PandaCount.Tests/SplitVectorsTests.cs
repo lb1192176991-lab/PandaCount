@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using PandaCount.Shared;
+using PandaCount.Tests.Infrastructure;
 
 namespace PandaCount.Tests;
 
@@ -99,7 +100,7 @@ public class SplitVectorsTests
             // Nomi leggibili nel file (niente \uXXXX per accenti ed emoji).
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         }).Replace("\r\n", "\n") + "\n";
-        var path = Path.Combine(RepoRoot(), "docs", "split-vectors.json");
+        var path = Path.Combine(RepoPaths.Root, "docs", "split-vectors.json");
         if (Environment.GetEnvironmentVariable("UPDATE_VECTORS") == "1")
             File.WriteAllText(path, json, new UTF8Encoding(false));
         Assert.True(File.Exists(path), "Manca docs/split-vectors.json: lancia i test con UPDATE_VECTORS=1.");
@@ -149,18 +150,11 @@ public class SplitVectorsTests
             PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         }).Replace("\r\n", "\n") + "\n";
-        var path = Path.Combine(RepoRoot(), "docs", "currency-vectors.json");
+        var path = Path.Combine(RepoPaths.Root, "docs", "currency-vectors.json");
         if (Environment.GetEnvironmentVariable("UPDATE_VECTORS") == "1")
             File.WriteAllText(path, json, new UTF8Encoding(false));
         Assert.True(File.Exists(path), "Manca docs/currency-vectors.json: lancia i test con UPDATE_VECTORS=1.");
         Assert.True(File.ReadAllText(path).Replace("\r\n", "\n") == json,
             "docs/currency-vectors.json non è aggiornato: lancia i test con UPDATE_VECTORS=1 e committa il file.");
-    }
-
-    private static string RepoRoot()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "PandaCount.sln"))) dir = dir.Parent;
-        return dir?.FullName ?? throw new InvalidOperationException("PandaCount.sln non trovato.");
     }
 }

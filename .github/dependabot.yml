@@ -13,7 +13,15 @@ updates:
     schedule:
       interval: weekly
 
+  # Immagini base del Dockerfile: scritte per intero nei FROM, perché Dependabot docker non legge i
+  # default degli ARG usati in FROM ${...}.
   - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # compose.yml: immagine di Postgres, la stessa dei service container di ci.yml (da allineare a mano).
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly

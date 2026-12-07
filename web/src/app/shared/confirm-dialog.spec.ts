@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Confirm } from '../core/ui';
+import { Confirm } from '../core/ui/ui';
 import { ConfirmDialog } from './confirm-dialog';
 
 describe('ConfirmDialog', () => {

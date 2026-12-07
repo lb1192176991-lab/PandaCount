@@ -113,6 +113,22 @@ public class Entry
     public DateTimeOffset? DeletedAt { get; set; }
 
     public List<EntryShare> Shares { get; set; } = [];
+
+    /// <summary>Cancellazione logica (ripristinabile); la versione cresce di 1.</summary>
+    public void SoftDelete(DateTimeOffset now)
+    {
+        DeletedAt = now;
+        UpdatedAt = now;
+        Version++;
+    }
+
+    /// <summary>Ripristino dopo una cancellazione logica; la versione cresce di 1.</summary>
+    public void Restore(DateTimeOffset now)
+    {
+        DeletedAt = null;
+        UpdatedAt = now;
+        Version++;
+    }
 }
 
 public class EntryShare

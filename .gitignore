@@ -27,3 +27,6 @@ web/.angular/
 web/coverage/
 web/test-results/
 web/playwright-report/
+
+# Claude Code (worktree degli agenti, impostazioni locali)
+.claude/

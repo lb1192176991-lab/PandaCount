@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { ApiStatus } from './core/api';
-import { AppUpdate } from './core/app-update';
-import { Toasts } from './core/ui';
+import { ApiStatus } from './core/http/api';
+import { AppUpdate } from './core/pwa/app-update';
+import { Toasts } from './core/ui/ui';
 import { ConfirmDialog } from './shared/confirm-dialog';
 import { Icon } from './shared/icon';
 
@@ -15,13 +15,13 @@ import { Icon } from './shared/icon';
     @if (waitSeconds() > 0) {
       <div class="rate-limit" role="status">
         <app-icon name="clock" />
-        <span>Troppe richieste. Riprova tra {{ waitSeconds() === 1 ? '1 secondo' : waitSeconds() + ' secondi' }}.</span>
+        <span i18n="@@app.rateLimited">Troppe richieste. Riprova tra {waitSeconds(), plural, =1 {1 secondo} other {{{ waitSeconds() }} secondi}}.</span>
       </div>
     }
     @if (update.available()) {
       <div class="update" role="status">
-        <span>È disponibile una versione nuova.</span>
-        <button type="button" class="btn btn--small btn--primary" (click)="update.reload()">Ricarica</button>
+        <span i18n="@@app.update.available">È disponibile una versione nuova.</span>
+        <button type="button" class="btn btn--small btn--primary" (click)="update.reload()" i18n="@@app.update.reload">Ricarica</button>
       </div>
     }
     <div class="toasts" aria-live="polite" aria-atomic="false">
@@ -31,7 +31,7 @@ import { Icon } from './shared/icon';
           @if (t.action; as a) {
             <button type="button" class="toast__action" (click)="a.run(); toasts.dismiss(t.id)">{{ a.label }}</button>
           }
-          <button type="button" class="toast__close" aria-label="Chiudi" (click)="toasts.dismiss(t.id)">
+          <button type="button" class="toast__close" aria-label="Chiudi" i18n-aria-label="@@common.close" (click)="toasts.dismiss(t.id)">
             <app-icon name="x" />
           </button>
         </div>

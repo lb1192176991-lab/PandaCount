@@ -13,9 +13,9 @@ import { NavigationEnd, Router, provideRouter, withComponentInputBinding, withIn
 import { provideServiceWorker } from '@angular/service-worker';
 import { NEVER } from 'rxjs';
 import { routes } from './app.routes';
-import { type LinkFragment, watchLinkFragments } from './core/device-groups';
-import { InstallPrompt } from './core/install-prompt';
-import { SW_SCRIPT, registerServiceWorker } from './core/sw-register';
+import { type LinkFragment, watchLinkFragments } from './core/group/link';
+import { InstallPrompt } from './core/pwa/install-prompt';
+import { SW_SCRIPT, registerServiceWorker } from './core/pwa/sw-register';
 
 /**
  * Link aperto (/g#<token>) in attesa di verifica: letto all'avvio in main.ts o dopo, a ogni hashchange o

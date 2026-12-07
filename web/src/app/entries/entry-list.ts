@@ -1,16 +1,18 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type Balance, type Entry, type EntryType, GroupApi, isNetworkError, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { hasOriginal } from '../core/currency';
-import { type EntryFilters, filterEntries } from '../core/entry-filter';
-import { ENTRY_TYPE_LABEL } from '../core/format';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import { inputChecked, inputValue } from '../core/ui';
+import { type Balance, type Entry, type EntryType, GroupApi, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { hasOriginal } from '../core/domain/currency';
+import { type EntryFilters, filterEntries } from './entry-filter';
+import { entryTypeLabel } from '../core/domain/format';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import { inputChecked, inputValue } from '../core/ui/ui';
 import { Icon, type IconName } from '../shared/icon';
 import { InstallCard } from '../shared/install-card';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
+import { selfImpact } from '../core/domain/impact';
 
 const PAGE_SIZE = 100;
 
@@ -50,9 +52,9 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
     <app-install-card />
     @if (selfBalance(); as b) {
       <a class="summary" routerLink="/saldi" [class.summary--positive]="b.balanceCents > 0" [class.summary--negative]="b.balanceCents < 0">
-        <span class="summary__label">Il tuo saldo</span>
+        <span class="summary__label" i18n="@@entries.list.balance.label">Il tuo saldo</span>
         <span class="summary__amount">{{ b.balanceCents | money: session.currency() : true }}</span>
-        <span class="summary__hint">{{ b.balanceCents > 0 ? 'ti devono' : b.balanceCents < 0 ? 'devi dare' : 'sei in pari' }}</span>
+        <span class="summary__hint">{{ balanceHint(b.balanceCents) }}</span>
         <app-icon name="chevronRight" />
       </a>
     }
@@ -60,11 +62,12 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
     <div class="toolbar">
       <label class="search">
         <app-icon name="search" />
-        <span class="visually-hidden">Cerca nei movimenti</span>
+        <span class="visually-hidden" i18n="@@entries.list.search.label">Cerca nei movimenti</span>
         <input
           class="search__input"
           type="search"
           placeholder="Cerca"
+          i18n-placeholder="@@entries.list.search.placeholder"
           enterkeyhint="search"
           [value]="q()"
           (input)="setQuery(value($event))"
@@ -78,7 +81,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         (click)="filtersOpen.set(!filtersOpen())"
       >
         <app-icon name="filter" />
-        <span>Filtri</span>
+        <span i18n="@@entries.list.filters.button">Filtri</span>
         @if (activeFilters()) {
           <span class="badge badge--primary">{{ activeFilters() }}</span>
         }
@@ -86,45 +89,45 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
     </div>
 
     @if (filtersOpen()) {
-      <section id="filtri" class="card filters" aria-label="Filtri">
+      <section id="filtri" class="card filters" aria-label="Filtri" i18n-aria-label="@@entries.list.filters.ariaLabel">
         <label class="field">
-          <span class="field__label">Membro</span>
+          <span class="field__label" i18n="@@entries.list.filters.member">Membro</span>
           <select class="input" [value]="memberId()" (change)="memberId.set(value($event))">
-            <option value="">Tutti</option>
+            <option value="" i18n="@@entries.list.filters.all">Tutti</option>
             @for (m of session.members(); track m.id) {
               <option [value]="m.id">{{ m.name }}</option>
             }
           </select>
         </label>
         <label class="field">
-          <span class="field__label">Tipo</span>
+          <span class="field__label" i18n="@@entries.list.filters.type">Tipo</span>
           <select class="input" [value]="type()" (change)="type.set(asType(value($event)))">
-            <option value="">Tutti</option>
-            <option value="expense">Spese</option>
-            <option value="transfer">Rimborsi</option>
-            <option value="income">Entrate</option>
+            <option value="" i18n="@@entries.list.filters.all">Tutti</option>
+            <option value="expense" i18n="@@entries.list.filters.expenses">Spese</option>
+            <option value="transfer" i18n="@@entries.list.filters.transfers">Rimborsi</option>
+            <option value="income" i18n="@@entries.list.filters.incomes">Entrate</option>
           </select>
         </label>
         <label class="field">
-          <span class="field__label">Dal</span>
+          <span class="field__label" i18n="@@entries.list.filters.from">Dal</span>
           <input class="input" type="date" [value]="from()" (change)="from.set(value($event))" />
         </label>
         <label class="field">
-          <span class="field__label">Al</span>
+          <span class="field__label" i18n="@@entries.list.filters.to">Al</span>
           <input class="input" type="date" [value]="to()" (change)="to.set(value($event))" />
         </label>
         <label class="check">
           <input type="checkbox" [checked]="includeDeleted()" (change)="includeDeleted.set(checked($event))" />
-          <span>Mostra anche gli eliminati</span>
+          <span i18n="@@entries.list.filters.includeDeleted">Mostra anche gli eliminati</span>
         </label>
-        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()">Azzera filtri</button>
+        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()" i18n="@@entries.list.filters.reset">Azzera filtri</button>
       </section>
     }
 
     @if (error()) {
       <div class="card stack" role="alert">
         <p>{{ error() }}</p>
-        <button type="button" class="btn btn--ghost" (click)="load(true)">Riprova</button>
+        <button type="button" class="btn btn--ghost" (click)="load(true)" i18n="@@entries.list.retry">Riprova</button>
       </div>
     }
 
@@ -132,11 +135,11 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
       <div class="empty">
         <app-icon name="receipt" />
         @if (activeFilters() || q()) {
-          <p>Nessun movimento corrisponde alla ricerca.</p>
+          <p i18n="@@entries.list.noResults">Nessun movimento corrisponde alla ricerca.</p>
         } @else {
-          <p>Non ci sono ancora movimenti.</p>
+          <p i18n="@@entries.list.empty">Non ci sono ancora movimenti.</p>
           @if (!session.readOnly()) {
-            <p class="muted">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
+            <p class="muted" i18n="@@entries.list.emptyHint">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
           }
         }
       </div>
@@ -147,7 +150,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         <h2 class="month__head" [id]="'m-' + g.month">
           <span>{{ g.month | month }}</span>
           @if (g.expensesCents) {
-            <span class="month__total">spese {{ g.expensesCents | money: session.currency() }}</span>
+            <span class="month__total" i18n="@@entries.list.monthExpenses">spese {{ g.expensesCents | money: session.currency() }}</span>
           }
         </h2>
         <ul class="entries">
@@ -162,7 +165,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
                   <span class="entry__meta">
                     {{ subtitle(e) }} · {{ e.date | day: 'short' }}
                     @if (e.deletedAt) {
-                      · <span class="badge badge--danger">eliminato</span>
+                      · <span class="badge badge--danger" i18n="@@entries.list.deleted">eliminato</span>
                     }
                   </span>
                 </span>
@@ -184,22 +187,22 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
 
     @if (hasMore()) {
       <button type="button" class="btn btn--ghost btn--block" [disabled]="loading()" (click)="load(false)">
-        {{ loading() ? 'Caricamento…' : 'Carica altri' }}
+        {{ loadMoreLabel() }}
       </button>
     }
     @if (loading() && !entries().length) {
-      <p class="muted center" role="status">Caricamento…</p>
+      <p class="muted center" role="status" i18n="@@entries.list.loading">Caricamento…</p>
     }
 
     @if (!session.readOnly() && !offline()) {
-      <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento">
+      <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento" i18n-aria-label="@@entries.list.new.ariaLabel">
         <app-icon name="plus" />
-        <span class="fab__label">Nuovo</span>
+        <span class="fab__label" i18n="@@entries.list.new.label">Nuovo</span>
       </a>
     } @else if (!session.readOnly()) {
-      <button type="button" class="fab" disabled aria-label="Nuovo movimento" aria-describedby="offline-banner">
+      <button type="button" class="fab" disabled aria-label="Nuovo movimento" i18n-aria-label="@@entries.list.new.ariaLabel" aria-describedby="offline-banner">
         <app-icon name="plus" />
-        <span class="fab__label">Nuovo</span>
+        <span class="fab__label" i18n="@@entries.list.new.label">Nuovo</span>
       </button>
     }
   `,
@@ -224,14 +227,12 @@ export class EntryListPage {
 
   protected readonly entries = signal<Entry[]>([]);
   protected readonly total = signal(0);
-  protected readonly loading = signal(false);
+  private readonly loader = new OfflineFirst();
+  protected readonly loading = this.loader.loading;
   protected readonly loaded = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = this.loader.error;
   private readonly balances = signal<Balance[]>([]);
   private page = 1;
-  private request = 0;
-  /** Gruppo a cui appartengono i movimenti mostrati. */
-  private shownFor: string | null = null;
   private debounce: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly hasMore = computed(() => this.entries().length < this.total());
@@ -280,11 +281,8 @@ export class EntryListPage {
     return v === 'expense' || v === 'transfer' || v === 'income' ? v : '';
   }
 
-  async load(reset: boolean): Promise<void> {
-    const id = ++this.request;
+  load(reset: boolean): Promise<void> {
     if (reset) this.page = 1;
-    this.loading.set(true);
-    this.error.set('');
     const groupId = this.session.group()?.groupId ?? '';
     const filters: EntryFilters = {
       q: this.debouncedQ() || undefined,
@@ -295,61 +293,50 @@ export class EntryListPage {
       includeDeleted: this.includeDeleted() || undefined,
     };
     // Prima i dati salvati sul dispositivo (all'apertura e al cambio di gruppo), poi la rete li aggiorna.
-    if (reset && this.shownFor !== groupId) void this.showSaved(id, groupId, filters, false);
-    try {
-      const [result, balances, totals] = await Promise.all([
-        unwrap(this.api.client.GET('/api/entries', { params: { query: { ...filters, page: this.page, pageSize: PAGE_SIZE } } })),
-        reset && this.session.memberId() ? unwrap(this.api.client.GET('/api/balances')).then((b) => b.balances) : Promise.resolve(null),
-        // Totali del mese su tutti i movimenti filtrati (l'elenco è paginato). Se falliscono si somma la pagina.
-        reset
-          ? unwrap(this.api.client.GET('/api/entries/monthly-totals', { params: { query: filters } })).then(
-              (t) => new Map(t.map((m) => [m.month, m.expensesCents])),
-              () => null,
-            )
-          : Promise.resolve(undefined),
-      ]);
-      if (id !== this.request) return;
-      this.entries.set(reset ? result.items : mergeById(this.entries(), result.items));
-      if (totals !== undefined) this.monthlyTotals.set(totals);
-      this.total.set(result.totalCount);
-      if (balances) this.balances.set(balances);
-      this.page += 1;
-      this.loaded.set(true);
-      this.shownFor = groupId;
-    } catch (e) {
-      if (id !== this.request) return;
-      // Senza rete: movimenti dell'ultima sincronizzazione, con ricerca e filtri applicati sul dispositivo.
-      if (isNetworkError(e) && (await this.showSaved(id, groupId, filters, true))) return;
-      if (id !== this.request) return;
-      if (this.shownFor !== groupId) {
+    // Senza rete: movimenti dell'ultima sincronizzazione, con ricerca e filtri applicati sul dispositivo.
+    return this.loader.load({
+      key: groupId,
+      preview: reset,
+      remote: () =>
+        Promise.all([
+          unwrap(this.api.client.GET('/api/entries', { params: { query: { ...filters, page: this.page, pageSize: PAGE_SIZE } } })),
+          reset && this.session.memberId() ? unwrap(this.api.client.GET('/api/balances')).then((b) => b.balances) : Promise.resolve(null),
+          // Totali del mese su tutti i movimenti filtrati (l'elenco è paginato). Se falliscono si somma la pagina.
+          reset
+            ? unwrap(this.api.client.GET('/api/entries/monthly-totals', { params: { query: filters } })).then(
+                (t) => new Map(t.map((m) => [m.month, m.expensesCents])),
+                () => null,
+              )
+            : Promise.resolve(undefined),
+        ]),
+      saved: async () => {
+        const [saved, entries] = await Promise.all([this.store.group(groupId), this.store.entries(groupId)]);
+        return saved ? { saved, entries } : null;
+      },
+      showRemote: ([result, balances, totals]) => {
+        this.entries.set(reset ? result.items : mergeById(this.entries(), result.items));
+        if (totals !== undefined) this.monthlyTotals.set(totals);
+        this.total.set(result.totalCount);
+        if (balances) this.balances.set(balances);
+        this.page += 1;
+        this.loaded.set(true);
+      },
+      showSaved: ({ saved, entries }) => {
+        const list = filterEntries(entries, filters);
+        this.entries.set(list);
+        this.total.set(list.length);
+        // Tutti i movimenti sono sul dispositivo: i totali del mese si sommano qui.
+        this.monthlyTotals.set(null);
+        this.balances.set(saved.balances);
+        this.loaded.set(true);
+      },
+      clear: () => {
         this.entries.set([]);
         this.total.set(0);
         this.balances.set([]);
         this.loaded.set(false);
-      }
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    } finally {
-      if (id === this.request) this.loading.set(false);
-    }
-  }
-
-  /**
-   * Mostra i movimenti salvati sul dispositivo. `fallback` = la rete non c'è; altrimenti è l'anteprima in
-   * attesa della risposta e non sostituisce dati già arrivati. false se il gruppo non è mai stato sincronizzato.
-   */
-  private async showSaved(id: number, groupId: string, filters: EntryFilters, fallback: boolean): Promise<boolean> {
-    const [saved, entries] = await Promise.all([this.store.group(groupId), this.store.entries(groupId)]);
-    if (!saved || id !== this.request) return false;
-    if (!fallback && this.shownFor === groupId) return false;
-    const list = filterEntries(entries, filters);
-    this.entries.set(list);
-    this.total.set(list.length);
-    // Tutti i movimenti sono sul dispositivo: i totali del mese si sommano qui.
-    this.monthlyTotals.set(null);
-    this.balances.set(saved.balances);
-    this.loaded.set(true);
-    this.shownFor = groupId;
-    return true;
+      },
+    });
   }
 
   protected typeIcon(type: EntryType): IconName {
@@ -358,33 +345,29 @@ export class EntryListPage {
 
   protected subtitle(e: Entry): string {
     const me = this.session.memberId();
-    const payer = e.paidById === me ? 'te' : e.paidByName;
+    const you = $localize`:@@entries.list.youObject:te`;
+    const payer = e.paidById === me ? you : e.paidByName;
     if (e.type === 'transfer') {
-      const from = e.paidById === me ? 'tu' : e.paidByName;
-      const to = e.shares.map((s) => (s.memberId === me ? 'te' : s.memberName)).join(', ');
+      const from = e.paidById === me ? $localize`:@@entries.list.youSubject:tu` : e.paidByName;
+      const to = e.shares.map((s) => (s.memberId === me ? you : s.memberName)).join(', ');
       return `${from} → ${to}`;
     }
-    if (e.type === 'income') return `${ENTRY_TYPE_LABEL['income']} · ricevuta da ${payer}`;
-    return `pagato da ${payer}`;
+    if (e.type === 'income') return $localize`:@@entries.list.receivedFrom:${entryTypeLabel('income')}:type: · ricevuta da ${payer}:payer:`;
+    return $localize`:@@entries.list.paidBy:pagato da ${payer}:payer:`;
+  }
+
+  protected balanceHint(cents: number): string {
+    if (cents > 0) return $localize`:@@entries.list.balance.owed:ti devono`;
+    if (cents < 0) return $localize`:@@entries.list.balance.owe:devi dare`;
+    return $localize`:@@entries.list.balance.even:sei in pari`;
+  }
+
+  protected loadMoreLabel(): string {
+    return this.loading() ? $localize`:@@entries.list.loading:Caricamento…` : $localize`:@@entries.list.loadMore:Carica altri`;
   }
 
   /** Effetto del movimento sul proprio saldo, per la colonna di destra. */
   protected selfImpact(e: Entry): { text: string; positive: boolean } | null {
-    const me = this.session.memberId();
-    if (!me || e.deletedAt) return null;
-    const share = e.shares.find((s) => s.memberId === me)?.amountCents ?? 0;
-    const sign = e.type === 'income' ? -1 : 1;
-    const delta = sign * ((e.paidById === me ? e.totalCents : 0) - share);
-    if (delta === 0 && share === 0 && e.paidById !== me) return null;
-    const money = new MoneyPipe();
-    if (delta === 0) return { text: 'in pari', positive: false };
-    if (e.type === 'transfer') {
-      return delta > 0
-        ? { text: `hai dato ${money.transform(delta, this.session.currency())}`, positive: true }
-        : { text: `hai ricevuto ${money.transform(-delta, this.session.currency())}`, positive: false };
-    }
-    return delta > 0
-      ? { text: `ti devono ${money.transform(delta, this.session.currency())}`, positive: true }
-      : { text: `la tua quota: ${money.transform(-delta, this.session.currency())}`, positive: false };
+    return selfImpact(e, this.session.memberId(), this.session.currency());
   }
 }

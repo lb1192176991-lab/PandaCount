@@ -38,7 +38,8 @@ const expense = (description: string, totalCents: number, paidBy: Member, member
   shares: members.map((m) => ({ memberId: m.id })),
 });
 
-const events = (token: string) => api<{ items: AuditEvent[] }>('/api/audit?pageSize=500', token).then((r) => r.items);
+const events = (token: string) =>
+  api<{ items: AuditEvent[] }>('/api/audit?pageSize=500', token).then((r) => r.items);
 
 /** Conferma nella finestra di dialogo dell'app. */
 async function confirmDialog(page: Page, label: string): Promise<void> {
@@ -48,12 +49,24 @@ async function confirmDialog(page: Page, label: string): Promise<void> {
   await expect(dialog).toBeHidden();
 }
 
-test("dettaglio: «Torna a com'era prima» riporta il movimento alla versione precedente e l'aggiunta annullata lo elimina", async ({ page }) => {
+test("dettaglio: «Torna a com'era prima» riporta il movimento alla versione precedente e l'aggiunta annullata lo elimina", async ({
+  page,
+}) => {
   const g = await newGroup(`Annulla e2e ${Date.now()}`, ['Anna', 'Bruno']);
   const members = await api<Member[]>('/api/members', g.token);
   const anna = members.find((m) => m.name === 'Anna')!;
-  const entry = await api<{ id: string }>('/api/entries', g.token, 'POST', expense('Cena', 1000, anna, members));
-  await api(`/api/entries/${entry.id}`, g.token, 'PUT', expense('Cena carissima', 3000, anna, [anna]));
+  const entry = await api<{ id: string }>(
+    '/api/entries',
+    g.token,
+    'POST',
+    expense('Cena', 1000, anna, members),
+  );
+  await api(
+    `/api/entries/${entry.id}`,
+    g.token,
+    'PUT',
+    expense('Cena carissima', 3000, anna, [anna]),
+  );
 
   await enter(page, g.linkPath, 'Anna');
   await page.goto(`/movimenti/${entry.id}`);
@@ -63,7 +76,9 @@ test("dettaglio: «Torna a com'era prima» riporta il movimento alla versione pr
 
   // La voce più recente è la modifica: annullarla riporta descrizione, totale e quote di prima.
   await history.first().getByRole('button', { name: "Torna a com'era prima" }).click();
-  await expect(page.getByRole('dialog')).toContainText("Riportare «Cena carissima» a com'era prima?");
+  await expect(page.getByRole('dialog')).toContainText(
+    "Riportare «Cena carissima» a com'era prima?",
+  );
   await confirmDialog(page, "Torna a com'era prima");
   await expect(page.getByRole('heading', { level: 1, name: 'Cena', exact: true })).toBeVisible();
   await expect(page.locator('.detail__amount')).toContainText('10,00');
@@ -85,13 +100,19 @@ test("dettaglio: «Torna a com'era prima» riporta il movimento alla versione pr
 
   // Senza rete i pulsanti restano ma sono disattivati, come le altre modifiche.
   await page.context().setOffline(true);
-  await expect(history.first().getByRole('button', { name: "Torna a com'era prima" })).toBeDisabled();
+  await expect(
+    history.first().getByRole('button', { name: "Torna a com'era prima" }),
+  ).toBeDisabled();
   await page.context().setOffline(false);
 });
 
-test("attività: «Annulla» su un'importazione elimina i suoi movimenti non modificati; i filtri restringono l'elenco", async ({ page }) => {
+test("attività: «Annulla» su un'importazione elimina i suoi movimenti non modificati; i filtri restringono l'elenco", async ({
+  page,
+}) => {
   const g = await newGroup(`Annulla import e2e ${Date.now()}`, ['Anna']);
-  const rows = JSON.parse(readFileSync(join(__dirname, 'fixtures', 'spese.json'), 'utf8')) as unknown;
+  const rows = JSON.parse(
+    readFileSync(join(__dirname, 'fixtures', 'spese.json'), 'utf8'),
+  ) as unknown;
   await api('/api/import/tricount', g.token, 'POST', rows);
   const imported = (await listEntries(g.token)).items;
   expect(imported.map((e) => e.description).sort()).toEqual(['Benzina', 'Spesa al mercato']);
@@ -100,7 +121,10 @@ test("attività: «Annulla» su un'importazione elimina i suoi movimenti non mod
   const all = await api<{ items: { id: string; description: string }[] }>('/api/entries', g.token);
   const benzina = all.items.find((e) => e.description === 'Benzina')!;
   const anna = members.find((m) => m.name === 'Anna')!;
-  await api(`/api/entries/${benzina.id}`, g.token, 'PUT', { ...expense('Benzina', 4000, anna, [anna]), date: '2026-11-03' });
+  await api(`/api/entries/${benzina.id}`, g.token, 'PUT', {
+    ...expense('Benzina', 4000, anna, [anna]),
+    date: '2026-11-03',
+  });
 
   await enter(page, g.linkPath, 'Anna');
   await page.goto('/attivita');
@@ -116,7 +140,12 @@ test("attività: «Annulla» su un'importazione elimina i suoi movimenti non mod
   expect((await listEntries(g.token)).items.map((e) => e.description)).toEqual(['Benzina']);
   // Bruno e Carla (creati dall'import) sono rimasti senza movimenti attivi: archiviati.
   const after = await api<{ name: string; isArchived: boolean }[]>('/api/members', g.token);
-  expect(after.filter((m) => m.isArchived).map((m) => m.name).sort()).toEqual(['Bruno', 'Carla']);
+  expect(
+    after
+      .filter((m) => m.isArchived)
+      .map((m) => m.name)
+      .sort(),
+  ).toEqual(['Bruno', 'Carla']);
 
   // Filtri: solo gli annullamenti (un movimento, due membri, il riepilogo).
   await page.getByRole('button', { name: /Filtri/ }).click();
@@ -134,7 +163,9 @@ test("attività: «Annulla» su un'importazione elimina i suoi movimenti non mod
   await expect(list.filter({ hasText: 'ha importato da Tricount' })).toHaveCount(1);
 });
 
-test('amministrazione: «Storico» con annulla per evento e «Riporta il gruppo a una data» con anteprima', async ({ page }) => {
+test('amministrazione: «Storico» con annulla per evento e «Riporta il gruppo a una data» con anteprima', async ({
+  page,
+}) => {
   const name = `Storico e2e ${Date.now()}`;
   const g = await newGroup(name, ['Anna', 'Bruno']);
   const members = await api<Member[]>('/api/members', g.token);
@@ -144,7 +175,9 @@ test('amministrazione: «Storico» con annulla per evento e «Riporta il gruppo 
   // Dopo: un movimento nuovo, un membro nuovo mai usato e una modifica.
   await api('/api/entries', g.token, 'POST', expense('Dopo', 500, anna, members));
   await api('/api/members', g.token, 'POST', { name: 'Zoe' });
-  const first = (await api<{ items: { id: string; description: string }[] }>('/api/entries', g.token)).items.find((e) => e.description === 'Prima')!;
+  const first = (
+    await api<{ items: { id: string; description: string }[] }>('/api/entries', g.token)
+  ).items.find((e) => e.description === 'Prima')!;
   await api(`/api/entries/${first.id}`, g.token, 'PUT', expense('Prima', 9900, anna, [anna]));
 
   // L'amministrazione rinomina il gruppo.
@@ -164,7 +197,10 @@ test('amministrazione: «Storico» con annulla per evento e «Riporta il gruppo 
   await expect(rows.first()).toContainText('admin ha modificato il gruppo');
 
   // «Annulla» sulla rinomina: il gruppo torna al nome di prima.
-  await rows.first().getByRole('button', { name: /^Annulla/ }).click();
+  await rows
+    .first()
+    .getByRole('button', { name: /^Annulla/ })
+    .click();
   await confirmDialog(page, 'Annulla la modifica');
   await expect(card.getByRole('heading', { level: 2 })).toHaveText(name);
   await expect(rows).toHaveCount(9);
@@ -179,15 +215,25 @@ test('amministrazione: «Storico» con annulla per evento e «Riporta il gruppo 
   await expect(preview).toContainText('1 membro eliminato');
   // L'anteprima non ha cambiato nulla.
   expect((await listEntries(g.token)).totalCount).toBe(2);
-  expect((await events(g.token)).filter((e) => e.createdAt > mark.createdAt && e.action === 'reverted' && e.entityType !== 'group')).toEqual([]);
+  expect(
+    (await events(g.token)).filter(
+      (e) => e.createdAt > mark.createdAt && e.action === 'reverted' && e.entityType !== 'group',
+    ),
+  ).toEqual([]);
 
   await preview.getByRole('button', { name: 'Riporta il gruppo a questa data' }).click();
   await confirmDialog(page, 'Riporta il gruppo');
   await expect(preview).toBeHidden();
   await expect(rows.first()).toContainText('admin ha riportato il gruppo al');
-  const left = await api<{ items: { description: string; totalCents: number }[] }>('/api/entries', g.token);
+  const left = await api<{ items: { description: string; totalCents: number }[] }>(
+    '/api/entries',
+    g.token,
+  );
   expect(left.items.map((e) => [e.description, e.totalCents])).toEqual([['Prima', 1000]]);
-  expect((await api<Member[]>('/api/members', g.token)).map((m) => m.name)).toEqual(['Anna', 'Bruno']);
+  expect((await api<Member[]>('/api/members', g.token)).map((m) => m.name)).toEqual([
+    'Anna',
+    'Bruno',
+  ]);
 
   // Data scritta a mano (il secondo appena passato, dopo l'ultima modifica): non c'è più nulla da riportare.
   await page.waitForTimeout(1100);

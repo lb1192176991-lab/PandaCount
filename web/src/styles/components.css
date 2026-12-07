@@ -219,6 +219,11 @@ input[type='checkbox'] {
   }
 }
 
+/* Campo del link da copiare con i suoi pulsanti (CopyLink): un blocco della pila che lo contiene. */
+app-copy-link {
+  display: block;
+}
+
 /* --- Schede --- */
 .card {
   padding: var(--space-4);

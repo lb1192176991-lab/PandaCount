@@ -1,10 +1,10 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { type AuditEvent, GroupApi } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { GroupSession } from '../core/session';
-import { Confirm, Toasts } from '../core/ui';
+import { type AuditEvent, GroupApi } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { GroupSession } from '../core/group/session';
+import { Confirm, Toasts } from '../core/ui/ui';
 import { EntryHistory } from './entry-history';
 
 const snapshot = (totalCents: number) => ({ description: 'Cena', type: 'expense', totalCents, deletedAt: null });

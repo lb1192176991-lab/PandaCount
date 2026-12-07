@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { DeviceGroups } from '../core/device-groups';
-import { GroupSession } from '../core/session';
+import { DeviceGroups } from '../core/group/device-groups';
+import { GroupSession } from '../core/group/session';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 
@@ -14,22 +14,22 @@ import { Logo } from '../shared/logo';
     <main class="center-page">
       <div class="hero"><app-logo /></div>
       <section class="card stack" role="alert">
-        <h1 class="card__title"><app-icon name="alert" /> Link non valido o revocato</h1>
+        <h1 class="card__title" i18n="@@invalidLink.title"><app-icon name="alert" /> Link non valido o revocato</h1>
         @if (group(); as g) {
-          <p>
+          <p i18n="@@invalidLink.text">
             Il link salvato per <strong>{{ g.name }}</strong> non funziona più: forse è stato rigenerato o il gruppo è stato
             eliminato. Chiedi il link nuovo a chi gestisce il gruppo e aprilo su questo dispositivo.
           </p>
-          <button type="button" class="btn btn--danger" (click)="remove(g.groupId)">
+          <button type="button" class="btn btn--danger" (click)="remove(g.groupId)" i18n="@@invalidLink.remove">
             <app-icon name="trash" /> Rimuovi «{{ g.name }}» dal dispositivo
           </button>
         } @else {
-          <p>Nessun gruppo da mostrare.</p>
+          <p i18n="@@invalidLink.noGroup">Nessun gruppo da mostrare.</p>
         }
       </section>
       @if (others().length) {
         <section class="card stack">
-          <h2 class="card__title">Altri gruppi su questo dispositivo</h2>
+          <h2 class="card__title" i18n="@@invalidLink.others">Altri gruppi su questo dispositivo</h2>
           <ul class="list">
             @for (o of others(); track o.groupId) {
               <li>
@@ -42,7 +42,7 @@ import { Logo } from '../shared/logo';
           </ul>
         </section>
       }
-      <div class="center-page__footer"><a class="link-muted" routerLink="/">Torna all'inizio</a></div>
+      <div class="center-page__footer"><a class="link-muted" routerLink="/" i18n="@@invalidLink.backHome">Torna all'inizio</a></div>
     </main>
   `,
 })

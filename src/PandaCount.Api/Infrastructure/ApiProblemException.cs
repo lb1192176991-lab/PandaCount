@@ -83,7 +83,7 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
 
         // Violazione di un vincolo unique (es. due richieste parallele che creano lo stesso membro):
         // il controllo applicativo è passato per entrambe, il database ne ha fermata una. È un conflitto, non un 500.
-        if (IsUniqueViolation(exception))
+        if (PostgresErrors.IsUniqueViolation(exception))
         {
             http.Response.StatusCode = StatusCodes.Status409Conflict;
             return await problemDetails.TryWriteAsync(new ProblemDetailsContext
@@ -117,8 +117,4 @@ public sealed class ApiProblemExceptionHandler(IProblemDetailsService problemDet
             foreach (var (key, value) in ex.Extensions) pd.Extensions[key] = value;
         return await problemDetails.TryWriteAsync(new ProblemDetailsContext { HttpContext = http, ProblemDetails = pd });
     }
-
-    public static bool IsUniqueViolation(Exception exception) =>
-        exception is Microsoft.EntityFrameworkCore.DbUpdateException { InnerException: Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation } }
-        || exception is Npgsql.PostgresException { SqlState: Npgsql.PostgresErrorCodes.UniqueViolation };
 }

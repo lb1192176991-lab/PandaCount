@@ -1,4 +1,4 @@
-import type { Entry } from '../core/api';
+import type { Entry } from '../core/http/api';
 import { groupByMonth, mergeById } from './entry-list';
 
 const entry = (id: string, date: string, totalCents: number, type: Entry['type'] = 'expense'): Entry =>

@@ -120,7 +120,7 @@ Dettagli e casi limite in [`docs/api.md`](docs/api.md#annullamento-delle-modific
 ```text
 PandaCount.sln
 src/PandaCount.Api      API, migrazioni EF Core, file statici del frontend (wwwroot)
-src/PandaCount.Shared   DTO e contratti dell'API, calcolo delle divisioni
+src/PandaCount.Shared   contratti pubblici dell'API e calcolo puro delle divisioni (senza ASP.NET/EF)
 tests/PandaCount.Tests  test xUnit (unitari e di integrazione su Postgres vero)
 docs/                   api.md e openapi.json (contratto per il client TypeScript)
 web/                    frontend Angular 22 (servito dall'API da wwwroot)
@@ -217,14 +217,52 @@ UPDATE_OPENAPI=1 dotnet test --filter OpenApiContractTests   # aggiorna docs/ope
 
 La CI fallisce (`npm run check:api`) se il client non corrisponde al contratto.
 
+**Testi dell'interfaccia (i18n).** Tutti i testi visibili sono marcati per
+[`@angular/localize`](https://angular.dev/guide/i18n): `i18n` / `i18n-<attributo>` nei template, `$localize`
+nel TypeScript. L'italiano è la lingua sorgente (`sourceLocale: it`): i testi stanno nel codice e oggi l'app
+esiste solo in italiano. Il catalogo di tutti i testi è `web/src/locale/messages.json` (formato "simple JSON"
+di `ng extract-i18n`, committato):
+
+```bash
+(cd web && npm run extract-i18n)   # rigenera src/locale/messages.json dopo aver cambiato o aggiunto testi
+```
+
+La CI fallisce (`npm run check:i18n`) se il catalogo non corrisponde ai testi marcati.
+
+- **ID stabili**, scritti a mano: `<area>.<componente>.<chiave>` in lowerCamelCase, es.
+  `i18n="@@balances.members.title"`, `$localize`:@@entries.form.saved:Movimento salvato.``. L'area è la
+  cartella o la pagina (`app`, `shell`, `who`, `welcome`, `linkEntry`, `invalidLink`, `shared.<componente>`,
+  `entries.<componente>`, `balances`, `stats`, `group`, `activity`, `admin.<sezione>`, `audit`, `domain`,
+  `core.<cartella>`); `common.*` per i pochi testi condivisi (Annulla, Chiudi, conteggi come «3 movimenti»).
+  Gli attributi hanno un suffisso (`.ariaLabel`, `.placeholder`, `.title`). Cambiare il testo non cambia l'ID;
+  uno stesso ID deve avere sempre lo stesso testo.
+- **Plurali**: nei template con ICU (`{n, plural, =1 {1 movimento} other {{{ n }} movimenti}}`); nel
+  TypeScript con `plural(n, uno, altri)` di `core/domain/format.ts`, due messaggi con il numero dentro.
+- **Attributi con interpolazione** (`aria-label="Rinomina {{ m.name }}"`): con Angular 22 `i18n-aria-label`
+  su un attributo interpolato non lo applica (l'attributo sparisce). Si usa `[attr.aria-label]="renameLabel(m.name)"`
+  con `$localize` nel componente. `i18n-<attributo>` va bene sugli attributi statici.
+- **Niente `$localize` a livello di modulo** (regola ESLint): le traduzioni si caricano in `main.ts` prima
+  dell'avvio e `$localize` traduce un testo quando lo valuta. Le etichette vanno in funzioni o getter.
+- **Traduzione a runtime**, una sola build (niente `ng build --localize`). Per aggiungere una lingua, es.
+  l'inglese: copiare `src/locale/messages.json` in `public/i18n/en.json`, mettere `"locale": "en"` e tradurre
+  i valori lasciando i placeholder (`{$INTERPOLATION}`, `{$START_TAG_SPAN}`, ICU); aggiungere `'en'` a
+  `TRANSLATED_LANGUAGES` in `src/app/core/i18n/language.ts`. All'avvio `pickLanguage(navigator.languages)`
+  sceglie la lingua; se non è l'italiano `loadLanguage()` scarica `/i18n/en.json` e chiama
+  `loadTranslations()` prima di `bootstrapApplication`. Con l'italiano non parte nessuna richiesta in più.
+  Le chiavi mancanti restano in italiano. Da fare insieme alla prima lingua: aggiungere `/i18n/**` agli asset
+  del service worker (`ngsw-config.json`, per l'uso offline), rendere dipendenti dalla lingua i formati di
+  numeri, valute e date (oggi fissi `it-IT` in `core/domain/money.ts`, `core/domain/format.ts`,
+  `stats/stats-calc.ts`), tradurre `<title>`/`description` di `index.html` e `manifest.webmanifest`, e
+  decidere per i messaggi d'errore che arrivano dal server (problem details, oggi in italiano).
+
 **Importi.** L'API parla in centesimi interi; il frontend non fa mai aritmetica in virgola mobile sugli
-importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts`) replica
+importi (`src/app/core/domain/money.ts`). La divisione nel form (`src/app/core/domain/split.ts`) replica
 `PandaCount.Shared/SplitCalculator.cs` e il suo ordine (nome con confronto ordinale, poi id): i vettori di
 `docs/split-vectors.json` sono generati dai test C# (`UPDATE_VECTORS=1 dotnet test --filter SplitVectorsTests`)
 e verificati dai test del frontend. Lo stesso comando genera `docs/currency-vectors.json`, i vettori della
 conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
 
-**Valuta estera nel client.** `src/app/core/currency.ts` replica `ConvertTotal` e `Proportional` per
+**Valuta estera nel client.** `src/app/core/domain/currency.ts` replica `ConvertTotal` e `Proportional` per
 l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un numero in virgola mobile, e i
 test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
 numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
@@ -241,12 +279,12 @@ restituisce solo l'URL costante `/ngsw-worker.js`).
 nella build di produzione (non con `npm start`) e mette in cache i file dell'app, mai le risposte di `/api`
 (le chiamate hanno l'header `ngsw-bypass` e non passano dal worker). L'API serve `index.html`,
 `ngsw-worker.js`, `ngsw.json` e `safety-worker.js` con `Cache-Control: no-cache`. La registrazione è in
-`src/app/core/sw-register.ts` e non usa quella di Angular, che passa una stringa a
+`src/app/core/pwa/sw-register.ts` e non usa quella di Angular, che passa una stringa a
 `navigator.serviceWorker.register`: con `require-trusted-types-for 'script'` il browser la rifiuta. I dati
-offline stanno in IndexedDB (`src/app/core/offline-store.ts`, database `pandacount-offline`: `groups` con un
+offline stanno in IndexedDB (`src/app/core/offline/offline-store.ts`, database `pandacount-offline`: `groups` con un
 record per gruppo, `entries` con un record per movimento e chiave `[groupId, id]`) e li scrive
-`src/app/core/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. Lo stato
-offline (`src/app/core/connectivity.ts`) viene da `navigator.onLine` e dall'esito dell'ultima chiamata
+`src/app/core/offline/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. Lo stato
+offline (`src/app/core/http/connectivity.ts`) viene da `navigator.onLine` e dall'esito dell'ultima chiamata
 all'API. Per togliere il service worker da un'installazione: servire `safety-worker.js` al posto di
 `ngsw-worker.js`.
 
@@ -414,10 +452,10 @@ senza attributi `style` nel markup e dentro la CSP; i colori sono le variabili d
 scuro), gli stili stanno in `web/src/styles/stats.css`.
 
 **Senza rete** la pagina mostra le stesse statistiche calcolate sul dispositivo dai movimenti dell'ultima
-sincronizzazione (`web/src/app/core/stats.ts`, stesse regole del server), con una nota che lo dice; se sul
+sincronizzazione (`web/src/app/stats/stats-calc.ts`, stesse regole del server), con una nota che lo dice; se sul
 dispositivo non c'è ancora nulla di salvato, avvisa che serve la rete.
 
-Test: `tests/PandaCount.Tests/StatsTests.cs`, `web/src/app/core/stats.spec.ts`,
+Test: `tests/PandaCount.Tests/StatsTests.cs`, `web/src/app/stats/stats-calc.spec.ts`,
 `web/src/app/stats/stats.spec.ts` e l'end-to-end `web/e2e/stats.e2e.ts`.
 
 ## Import da Tricount

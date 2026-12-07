@@ -69,7 +69,7 @@ public static class BackupEndpoints
     }
 
     private static async Task<Results<Created<RestoreGroupResultDto>, ProblemHttpResult>> Restore(
-        HttpRequest request, BackupService s, CancellationToken ct, bool newIds = false)
+        HttpRequest request, RestoreService s, CancellationToken ct, bool newIds = false)
     {
         RestoreGroupResultDto result;
         if (request.HasFormContentType)

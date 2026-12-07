@@ -1,14 +1,15 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { serverOrder } from '../core/split';
-import { ApiError, type AuditEvent, type Entry, GroupApi, isNetworkError, unwrap } from '../core/api';
-import { hasOriginal, rateFromApi, rateToInput } from '../core/currency';
-import { Connectivity } from '../core/connectivity';
-import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/format';
-import { DeviceGroups } from '../core/device-groups';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
+import { serverOrder } from '../core/domain/split';
+import { ApiError, type AuditEvent, type Entry, GroupApi, unwrap } from '../core/http/api';
+import { hasOriginal, rateFromApi, rateToInput } from '../core/domain/currency';
+import { Connectivity } from '../core/http/connectivity';
+import { entryTypeLabel, formatDayLong } from '../core/domain/format';
+import { DeviceGroups } from '../core/group/device-groups';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import { Confirm, offlineHintText, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
@@ -19,7 +20,7 @@ import { EntryHistory } from './entry-history';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icon, Avatar, MoneyPipe, EntryHistory],
   template: `
-    <a class="back" routerLink="/movimenti"><app-icon name="chevronLeft" /> Movimenti</a>
+    <a class="back" routerLink="/movimenti" i18n="@@entries.detail.back"><app-icon name="chevronLeft" /> Movimenti</a>
 
     @if (error()) {
       <div class="card" role="alert">{{ error() }}</div>
@@ -35,7 +36,7 @@ import { EntryHistory } from './entry-history';
             <p class="muted small" data-testid="original-amount">
               {{ o.totalCents | money: o.currency }} · {{ e.totalCents | money: session.currency() }}
               @if (o.rate) {
-                (cambio {{ o.rate }})
+                <ng-container i18n="@@entries.detail.rate">(cambio {{ o.rate }})</ng-container>
               }
             </p>
           }
@@ -46,7 +47,7 @@ import { EntryHistory } from './entry-history';
             }
           </p>
           @if (e.deletedAt) {
-            <p class="banner banner--danger" role="status"><app-icon name="trash" /> Movimento eliminato: non conta nei saldi.</p>
+            <p class="banner banner--danger" role="status" i18n="@@entries.detail.deletedBanner"><app-icon name="trash" /> Movimento eliminato: non conta nei saldi.</p>
           }
         </header>
 
@@ -68,7 +69,7 @@ import { EntryHistory } from './entry-history';
                 <span class="shares__name">
                   {{ s.memberName }}
                   @if (s.memberId === session.memberId()) {
-                    <span class="badge badge--primary">tu</span>
+                    <span class="badge badge--primary" i18n="@@entries.detail.you">tu</span>
                   }
                 </span>
                 @if (original(e); as o) {
@@ -85,16 +86,16 @@ import { EntryHistory } from './entry-history';
         @if (!session.readOnly()) {
           <div class="actions">
             @if (e.deletedAt) {
-              <button type="button" class="btn btn--primary" [disabled]="busy() || offline()" (click)="restore(e)">
+              <button type="button" class="btn btn--primary" [disabled]="busy() || offline()" (click)="restore(e)" i18n="@@entries.detail.restore">
                 <app-icon name="restore" /> Ripristina
               </button>
             } @else {
               @if (offline()) {
-                <button type="button" class="btn btn--primary" disabled><app-icon name="edit" /> Modifica</button>
+                <button type="button" class="btn btn--primary" disabled i18n="@@entries.detail.edit"><app-icon name="edit" /> Modifica</button>
               } @else {
-                <a class="btn btn--primary" [routerLink]="['/movimenti', e.id, 'modifica']"><app-icon name="edit" /> Modifica</a>
+                <a class="btn btn--primary" [routerLink]="['/movimenti', e.id, 'modifica']" i18n="@@entries.detail.edit"><app-icon name="edit" /> Modifica</a>
               }
-              <button type="button" class="btn btn--danger-ghost" [disabled]="busy() || offline()" (click)="remove(e)">
+              <button type="button" class="btn btn--danger-ghost" [disabled]="busy() || offline()" (click)="remove(e)" i18n="@@entries.detail.delete">
                 <app-icon name="trash" /> Elimina
               </button>
             }
@@ -107,7 +108,7 @@ import { EntryHistory } from './entry-history';
         <app-entry-history [events]="events()" [saved]="savedHistory()" />
       </article>
     } @else if (!error()) {
-      <p class="muted center" role="status">Caricamento…</p>
+      <p class="muted center" role="status" i18n="@@entries.detail.loading">Caricamento…</p>
     }
   `,
 })
@@ -120,13 +121,14 @@ export class EntryDetailPage {
   private readonly store = inject(OfflineStore);
   private readonly devices = inject(DeviceGroups);
   protected readonly offline = inject(Connectivity).offline;
-  protected readonly offlineHint = OFFLINE_HINT;
+  protected readonly offlineHint = offlineHintText();
 
   protected readonly entry = signal<Entry | null>(null);
   /** Lo storico mostrato viene dalle attività salvate sul dispositivo (può essere parziale). */
   protected readonly savedHistory = signal(false);
   protected readonly events = signal<AuditEvent[]>([]);
-  protected readonly error = signal('');
+  private readonly loader = new OfflineFirst();
+  protected readonly error = this.loader.error;
   protected readonly busy = signal(false);
 
   constructor() {
@@ -137,52 +139,41 @@ export class EntryDetailPage {
     });
   }
 
-  private request = 0;
-
-  async load(id: string): Promise<void> {
+  load(id: string): Promise<void> {
     // Come entry-list: vale solo la risposta dell'ultima richiesta (id cambiato o ricarica nel frattempo).
-    const request = ++this.request;
-    this.error.set('');
     const groupId = this.devices.active()?.groupId ?? '';
-    if (this.entry()?.id !== id) {
-      this.entry.set(null);
-      this.events.set([]);
-      // Prima il movimento salvato sul dispositivo, poi la rete lo aggiorna.
-      void this.showSaved(request, groupId, id, false);
-    }
-    try {
-      const [entry, events] = await Promise.all([
-        unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } })),
-        unwrap(this.api.client.GET('/api/entries/{id}/history', { params: { path: { id } } })),
-      ]);
-      if (request !== this.request) return;
+    const show = (entry: Entry | null, events: AuditEvent[]) => {
       this.entry.set(entry);
       this.events.set(events);
-      this.savedHistory.set(false);
-      this.fromNetwork = request;
-    } catch (e) {
-      if (request !== this.request) return;
-      if (isNetworkError(e) && (await this.showSaved(request, groupId, id, true))) return;
-      if (request !== this.request) return;
-      this.entry.set(null);
-      this.events.set([]);
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    }
-  }
-
-  private fromNetwork = 0;
-
-  /** Movimento e storico dell'ultima sincronizzazione. false se sul dispositivo non c'è. */
-  private async showSaved(request: number, groupId: string, id: string, fallback: boolean): Promise<boolean> {
-    const [entry, saved] = await Promise.all([this.store.entry(groupId, id), this.store.group(groupId)]);
-    if (!entry || request !== this.request) return false;
-    // L'anteprima non sostituisce la risposta della rete, se è già arrivata.
-    if (!fallback && this.fromNetwork === request) return false;
-    this.entry.set(entry);
-    // /api/audit è dal più recente; lo storico del movimento è in ordine di tempo.
-    this.events.set((saved?.audit ?? []).filter((ev) => ev.entityType === 'entry' && ev.entityId === id).reverse());
-    this.savedHistory.set(true);
-    return true;
+    };
+    // Prima il movimento salvato sul dispositivo, poi la rete lo aggiorna.
+    if (!this.loader.isShowing(id)) show(null, []);
+    return this.loader.load({
+      key: id,
+      preview: true,
+      remote: () =>
+        Promise.all([
+          unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } })),
+          unwrap(this.api.client.GET('/api/entries/{id}/history', { params: { path: { id } } })),
+        ]),
+      // Movimento e storico dell'ultima sincronizzazione (se il movimento sul dispositivo non c'è, niente).
+      saved: async () => {
+        const [entry, saved] = await Promise.all([this.store.entry(groupId, id), this.store.group(groupId)]);
+        return entry ? { entry, audit: saved?.audit ?? [] } : null;
+      },
+      showRemote: ([entry, events]) => {
+        show(entry, events);
+        this.savedHistory.set(false);
+      },
+      showSaved: ({ entry, audit }) => {
+        // /api/audit è dal più recente; lo storico del movimento è in ordine di tempo.
+        show(entry, audit.filter((ev) => ev.entityType === 'entry' && ev.entityId === id).reverse());
+        this.savedHistory.set(true);
+      },
+      // In caso di errore non resta il movimento di prima, nemmeno se è lo stesso.
+      clear: () => show(null, []),
+      keepOnError: false,
+    });
   }
 
   /** Quote nell'ordine con cui il server distribuisce i resti (nome, poi id). */
@@ -198,7 +189,7 @@ export class EntryDetailPage {
   }
 
   protected typeLabel(t: string): string {
-    return ENTRY_TYPE_LABEL[t] ?? t;
+    return entryTypeLabel(t);
   }
 
   protected dayLong(d: string): string {
@@ -207,18 +198,26 @@ export class EntryDetailPage {
   }
 
   protected payerLabel(e: Entry): string {
-    return e.type === 'transfer' ? 'Chi ha dato' : e.type === 'income' ? 'Ricevuta da' : 'Pagato da';
+    return e.type === 'transfer'
+      ? $localize`:@@entries.detail.payer.transfer:Chi ha dato`
+      : e.type === 'income'
+        ? $localize`:@@entries.detail.payer.income:Ricevuta da`
+        : $localize`:@@entries.detail.payer.expense:Pagato da`;
   }
 
   protected sharesLabel(e: Entry): string {
-    return e.type === 'transfer' ? 'Chi ha ricevuto' : e.type === 'income' ? 'Spetta a' : 'Diviso tra';
+    return e.type === 'transfer'
+      ? $localize`:@@entries.detail.shares.transfer:Chi ha ricevuto`
+      : e.type === 'income'
+        ? $localize`:@@entries.detail.shares.income:Spetta a`
+        : $localize`:@@entries.detail.shares.expense:Diviso tra`;
   }
 
   protected async remove(e: Entry): Promise<void> {
     const ok = await this.confirm.ask({
-      title: `Eliminare «${e.description}»?`,
-      message: 'Il movimento non conterà più nei saldi. Potrai ripristinarlo da qui o dall\'elenco (filtro "Mostra anche gli eliminati").',
-      confirmLabel: 'Elimina',
+      title: $localize`:@@entries.detail.deleteConfirm.title:Eliminare «${e.description}:description:»?`,
+      message: $localize`:@@entries.detail.deleteConfirm.message:Il movimento non conterà più nei saldi. Potrai ripristinarlo da qui o dall'elenco (filtro "Mostra anche gli eliminati").`,
+      confirmLabel: $localize`:@@common.delete:Elimina`,
       danger: true,
     });
     if (!ok) return;
@@ -229,11 +228,14 @@ export class EntryDetailPage {
       const query = e.version ? { expectedVersion: e.version } : {};
       await unwrap(this.api.client.DELETE('/api/entries/{id}', { params: { path: { id: e.id }, query } }));
       this.session.changed();
-      this.toasts.show('Movimento eliminato.', 'success', { label: 'Annulla', run: () => void this.restore(e) });
+      this.toasts.show($localize`:@@entries.detail.deleted:Movimento eliminato.`, 'success', { label: $localize`:@@common.cancel:Annulla`, run: () => void this.restore(e) });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === 'entry_conflict') {
         // Niente eliminazione alla cieca: si mostra il movimento com'è adesso e l'utente decide di nuovo.
-        this.toasts.show('Il movimento è stato modificato da qualcun altro: non è stato eliminato. Ecco com\'è adesso.', 'error');
+        this.toasts.show(
+          $localize`:@@entries.detail.deleteConflict:Il movimento è stato modificato da qualcun altro: non è stato eliminato. Ecco com'è adesso.`,
+          'error',
+        );
         await this.load(e.id);
       } else this.toasts.error(err);
     } finally {
@@ -246,7 +248,7 @@ export class EntryDetailPage {
     try {
       await unwrap(this.api.client.POST('/api/entries/{id}/restore', { params: { path: { id: e.id } } }));
       this.session.changed();
-      this.toasts.show('Movimento ripristinato.', 'success');
+      this.toasts.show($localize`:@@entries.detail.restored:Movimento ripristinato.`, 'success');
     } catch (err) {
       this.toasts.error(err);
     } finally {

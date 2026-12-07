@@ -16,7 +16,11 @@ async function call<T>(path: string, token: string, method = 'GET', body?: unkno
 }
 
 /** Testo senza gli spazi non separabili degli importi. */
-const plain = (s: string) => s.replace(/[  ]/g, ' ').replace(/\s+/g, ' ').trim();
+const plain = (s: string) =>
+  s
+    .replace(/[\u00A0\u202F]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
 
 async function textOf(page: Page, testId: string): Promise<string> {
   return plain(await page.getByTestId(testId).innerText());
@@ -43,14 +47,24 @@ function savedEntries(page: Page, groupId: string): Promise<number> {
   }, groupId);
 }
 
-test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai movimenti salvati', async ({ context, page, guard }) => {
-  const created = await call<{ group: { id: string }; link: { linkPath: string } }>('/api/admin/groups', ADMIN_TOKEN, 'POST', {
-    name: `Statistiche e2e ${Date.now()}`,
-    currency: 'EUR',
-  });
+test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai movimenti salvati', async ({
+  context,
+  page,
+  guard,
+}) => {
+  const created = await call<{ group: { id: string }; link: { linkPath: string } }>(
+    '/api/admin/groups',
+    ADMIN_TOKEN,
+    'POST',
+    {
+      name: `Statistiche e2e ${Date.now()}`,
+      currency: 'EUR',
+    },
+  );
   const token = created.link.linkPath.split('#')[1];
   const id: Record<string, string> = {};
-  for (const m of ['Anna', 'Bruno', 'Carla']) id[m] = (await call<{ id: string }>('/api/members', token, 'POST', { name: m })).id;
+  for (const m of ['Anna', 'Bruno', 'Carla'])
+    id[m] = (await call<{ id: string }>('/api/members', token, 'POST', { name: m })).id;
 
   // Questo mese: 30,00 Cibo e 50,00 USD (46,13 €) Viaggi, più un'entrata, un rimborso e una spesa eliminata.
   // L'anno scorso: 10,01 Cibo.
@@ -77,7 +91,9 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
       shares: among.map((m) => ({ memberId: id[m] })),
       ...extra,
     });
-  await entry(thisMonth, 'expense', 'Cena al rifugio', 'Anna', 3000, ['Anna', 'Bruno', 'Carla'], { category: 'Cibo' });
+  await entry(thisMonth, 'expense', 'Cena al rifugio', 'Anna', 3000, ['Anna', 'Bruno', 'Carla'], {
+    category: 'Cibo',
+  });
   await entry(thisMonth, 'expense', 'Taxi a New York', 'Bruno', 5000, ['Anna', 'Bruno'], {
     category: 'Viaggi',
     originalCurrency: 'USD',
@@ -86,7 +102,9 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await entry(lastYear, 'expense', 'Pizza', 'Bruno', 1001, ['Anna', 'Bruno'], { category: 'Cibo' });
   await entry(thisMonth, 'income', 'Caparra restituita', 'Carla', 2000, ['Anna']);
   await entry(thisMonth, 'transfer', 'Rimborso', 'Bruno', 700, ['Anna']);
-  const deleted = await entry(thisMonth, 'expense', 'Spesa sbagliata', 'Carla', 999, ['Carla'], { category: 'Svago' });
+  const deleted = await entry(thisMonth, 'expense', 'Spesa sbagliata', 'Carla', 999, ['Carla'], {
+    category: 'Svago',
+  });
   await call(`/api/entries/${deleted.id}`, token, 'DELETE');
 
   await enter(page, created.link.linkPath, 'Anna');
@@ -131,12 +149,16 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await expect(members.nth(1).getByTestId('stats-paid')).toHaveText(/^56,14/);
   await expect(members.nth(2).getByTestId('stats-paid')).toHaveText(/^0,00/);
   await expect(members.nth(2).getByTestId('stats-share')).toHaveText(/^10,00/);
-  expect((await members.nth(1).locator('.statistics__bar--paid').boundingBox())!.width).toBeGreaterThan(100);
+  expect(
+    (await members.nth(1).locator('.statistics__bar--paid').boundingBox())!.width,
+  ).toBeGreaterThan(100);
 
   // Andamento per mese: una colonna per ogni mese dall'anno scorso a oggi, e la tabella con i numeri.
   const columns = page.getByTestId('stats-month-chart').locator('.statistics__column');
   expect(await columns.count()).toBeGreaterThanOrEqual(7);
-  expect((await columns.last().locator('.statistics__column-bar').boundingBox())!.height).toBeGreaterThan(80);
+  expect(
+    (await columns.last().locator('.statistics__column-bar').boundingBox())!.height,
+  ).toBeGreaterThan(80);
   const rows = page.getByTestId('stats-months').locator('tbody tr');
   await expect(rows).toHaveCount(2);
   expect(plain(await rows.nth(0).innerText())).toMatch(/76,13 € 20,00 €$/);
@@ -149,7 +171,10 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await expect(page.getByTestId('stats-months').locator('tbody tr')).toHaveCount(1);
   await expect(page.getByTestId('stats-month-chart')).toHaveCount(0);
   await page.getByRole('radio', { name: 'Questo mese' }).click();
-  await expect(page.getByRole('radio', { name: 'Questo mese' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'Questo mese' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
   await expect(page.getByTestId('stats-total')).toHaveText(/76,13/);
 
   // Intervallo: solo giugno dell'anno scorso.
@@ -157,7 +182,9 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await page.getByLabel('Dal', { exact: true }).fill(`${year - 1}-06-01`);
   await page.getByLabel('Al', { exact: true }).fill(`${year - 1}-06-30`);
   await expect(page.getByTestId('stats-total')).toHaveText(/10,01/);
-  await expect(page.getByTestId('stats-period')).toHaveText(`Dal 1 giu ${year - 1} al 30 giu ${year - 1}.`);
+  await expect(page.getByTestId('stats-period')).toHaveText(
+    `Dal 1 giu ${year - 1} al 30 giu ${year - 1}.`,
+  );
   await expect(page.getByTestId('stats-income')).toHaveCount(0);
   // Un intervallo senza movimenti.
   await page.getByLabel('Al', { exact: true }).fill(`${year - 1}-06-10`);
@@ -168,7 +195,9 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await page.emulateMedia({ colorScheme: 'dark' });
   await page.getByRole('radio', { name: 'Tutto' }).click();
   await expect(page.getByTestId('stats-total')).toHaveText(/86,14/);
-  await expect(page.getByTestId('stats-categories').locator('.statistics__bar').first()).toBeVisible();
+  await expect(
+    page.getByTestId('stats-categories').locator('.statistics__bar').first(),
+  ).toBeVisible();
 
   // La spesa più grande porta al movimento.
   await page.getByTestId('stats-largest').click();
@@ -189,7 +218,13 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
   await expect(page.getByTestId('stats-average')).toHaveText(/28,71/);
   await expect(page.getByTestId('stats-income')).toHaveText(/20,00/);
   expect(await textOf(page, 'stats-currencies')).toMatch(/50,00 USD · 1 spesa\s*46,13 €/);
-  await expect(page.getByTestId('stats-members').locator('.statistics__member').nth(1).getByTestId('stats-paid')).toHaveText(/^56,14/);
+  await expect(
+    page
+      .getByTestId('stats-members')
+      .locator('.statistics__member')
+      .nth(1)
+      .getByTestId('stats-paid'),
+  ).toHaveText(/^56,14/);
 
   // Torna la rete: di nuovo i numeri del server, senza la nota.
   await context.setOffline(false);
@@ -199,10 +234,15 @@ test('statistiche: totali, categorie, membri, mesi e periodo; poi senza rete dai
 });
 
 test('statistiche: gruppo senza movimenti', async ({ page }) => {
-  const created = await call<{ link: { linkPath: string } }>('/api/admin/groups', ADMIN_TOKEN, 'POST', {
-    name: `Statistiche vuote e2e ${Date.now()}`,
-    currency: 'EUR',
-  });
+  const created = await call<{ link: { linkPath: string } }>(
+    '/api/admin/groups',
+    ADMIN_TOKEN,
+    'POST',
+    {
+      name: `Statistiche vuote e2e ${Date.now()}`,
+      currency: 'EUR',
+    },
+  );
   await enter(page, created.link.linkPath, null);
   await page.goto('/statistiche');
   await expect(page.getByTestId('stats-total')).toHaveText(/0,00/);

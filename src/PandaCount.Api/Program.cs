@@ -20,6 +20,8 @@ builder.WebHost.ConfigureKestrel(k =>
     k.AddServerHeader = false;
     k.Limits.MaxRequestBodySize = BodySizeLimitMiddleware.DefaultLimit; // 1 MB; l'import ha un limite dedicato di 5 MB
 });
+// Opzioni di tutte le form multipart, cioè dell'import (limite ImportService.MaxFileBytes): il ripristino del
+// backup ha un file più grande e legge la form con opzioni sue (BackupEndpoints).
 builder.Services.Configure<FormOptions>(o =>
 {
     o.MultipartBodyLengthLimit = ImportService.MaxFileBytes;
@@ -46,25 +48,7 @@ builder.Services.AddPandaCountRateLimiting();
 builder.Services.AddPandaCountRequestTimeouts();
 builder.Services.AddPandaCountForwardedHeaders(builder.Configuration);
 
-builder.Services.Configure<AccessOptions>(builder.Configuration.GetSection("Access"));
-builder.Services.Configure<AdminOptions>(builder.Configuration.GetSection("Admin"));
-builder.Services.AddSingleton(TimeProvider.System);
-builder.Services.AddSingleton<FailedAccessLimiter>();
-builder.Services.AddScoped<GroupContext>();
-builder.Services.AddScoped<RequestActor>();
-builder.Services.AddScoped<AuditWriter>();
-builder.Services.AddScoped<EntryService>();
-builder.Services.AddScoped<MemberService>();
-builder.Services.AddScoped<MemberKeyService>();
-builder.Services.AddScoped<BalanceService>();
-builder.Services.AddScoped<StatsService>();
-builder.Services.AddScoped<AuditService>();
-builder.Services.AddScoped<ImportService>();
-builder.Services.AddScoped<ExportService>();
-builder.Services.AddScoped<GroupService>();
-builder.Services.AddScoped<AdminService>();
-builder.Services.AddScoped<BackupService>();
-builder.Services.AddScoped<RevertService>();
+builder.Services.AddPandaCountServices(builder.Configuration);
 
 var app = builder.Build();
 
@@ -100,25 +84,7 @@ if (app.Configuration.GetValue<bool?>("OpenApi:Enabled") ?? app.Environment.IsDe
     app.MapOpenApi();
 app.Map("/openapi/{**rest}", () => Results.NotFound()).ExcludeFromDescription();
 
-app.MapGet("/healthz", async (PandaCountDbContext db, CancellationToken ct) =>
-    {
-        try
-        {
-            return await db.Database.CanConnectAsync(ct)
-                ? Results.Text("ok")
-                : Results.Text("database non raggiungibile", statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-        catch (Exception)
-        {
-            return Results.Text("database non raggiungibile", statusCode: StatusCodes.Status503ServiceUnavailable);
-        }
-    })
-    .WithName("Health")
-    .WithTags("Sistema")
-    .WithSummary("200 se il database risponde, 503 altrimenti. Non richiede token.")
-    .Produces<string>(StatusCodes.Status200OK, "text/plain")
-    .Produces<string>(StatusCodes.Status503ServiceUnavailable, "text/plain");
-
+app.MapHealth();
 app.MapPandaCountApi();
 
 // Fallback SPA: tutto ciò che non è /api, /healthz, /openapi o un file serve index.html (anche /g).

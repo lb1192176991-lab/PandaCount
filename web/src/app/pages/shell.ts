@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { Connectivity } from '../core/connectivity';
-import { DeviceGroups } from '../core/device-groups';
-import { OfflineSync } from '../core/offline-sync';
-import { GroupSession } from '../core/session';
+import { Connectivity } from '../core/http/connectivity';
+import { DeviceGroups } from '../core/group/device-groups';
+import { OfflineSync } from '../core/offline/offline-sync';
+import { GroupSession } from '../core/group/session';
 import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
 import { Logo } from '../shared/logo';
@@ -15,16 +15,16 @@ import { DateTimePipe } from '../shared/pipes';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe],
   template: `
-    <a class="skip-link" href="#contenuto">Vai al contenuto</a>
+    <a class="skip-link" href="#contenuto" i18n="@@shell.skipLink">Vai al contenuto</a>
     <header class="topbar">
       <div class="topbar__inner">
         <button type="button" class="group-switch" popovertarget="groups-menu" aria-haspopup="true">
           <app-logo />
-          <span class="group-switch__name">{{ session.groupName() || 'Gruppo' }}</span>
+          <span class="group-switch__name">{{ session.groupName() || groupFallback }}</span>
           <app-icon name="chevronDown" />
         </button>
         <div id="groups-menu" class="menu" popover #menu>
-          <p class="menu__label">Gruppi su questo dispositivo</p>
+          <p class="menu__label" i18n="@@shell.menu.label">Gruppi su questo dispositivo</p>
           <ul class="menu__list">
             @for (g of devices.groups(); track g.groupId) {
               <li>
@@ -36,9 +36,9 @@ import { DateTimePipe } from '../shared/pipes';
                 >
                   <span class="menu__item-name">{{ g.name }}</span>
                   @if (g.invalid) {
-                    <span class="badge badge--danger">link non valido</span>
+                    <span class="badge badge--danger" i18n="@@shell.menu.invalid">link non valido</span>
                   } @else if (g.isArchived) {
-                    <span class="badge">archiviato</span>
+                    <span class="badge" i18n="@@shell.menu.archived">archiviato</span>
                   }
                   @if (g.groupId === session.group()?.groupId) {
                     <app-icon name="check" />
@@ -47,10 +47,10 @@ import { DateTimePipe } from '../shared/pipes';
               </li>
             }
           </ul>
-          <p class="menu__hint">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
+          <p class="menu__hint" i18n="@@shell.menu.hint">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
         </div>
 
-        <nav class="topnav" aria-label="Sezioni">
+        <nav class="topnav" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">
           @for (n of nav; track n.path) {
             <a class="topnav__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">{{ n.label }}</a>
           }
@@ -65,7 +65,7 @@ import { DateTimePipe } from '../shared/pipes';
             }
           } @else {
             <app-icon name="eye" />
-            <span class="who-chip__name">Ospite</span>
+            <span class="who-chip__name" i18n="@@shell.guest">Ospite</span>
           }
         </a>
       </div>
@@ -74,14 +74,14 @@ import { DateTimePipe } from '../shared/pipes';
     @if (session.readOnly()) {
       <div class="banner banner--warning" role="status">
         <app-icon name="lock" />
-        <span><strong>Gruppo archiviato</strong>: sola lettura, non si possono fare modifiche.</span>
+        <span i18n="@@shell.readOnly"><strong>Gruppo archiviato</strong>: sola lettura, non si possono fare modifiche.</span>
       </div>
     }
 
     @if (session.offline()) {
       <div id="offline-banner" class="banner banner--warning banner--offline" role="status">
         <app-icon name="offline" />
-        <span>
+        <span i18n="@@shell.offline">
           <strong>Sei offline</strong>:
           @if (sync.syncedAt(); as at) {
             vedi i dati salvati su questo dispositivo. Aggiornato il {{ at | dateTime }}.
@@ -90,7 +90,7 @@ import { DateTimePipe } from '../shared/pipes';
           }
           Le modifiche si possono fare quando torna la rete.
         </span>
-        <button type="button" class="btn btn--small btn--ghost" (click)="connectivity.askRetry()">Aggiorna</button>
+        <button type="button" class="btn btn--small btn--ghost" (click)="connectivity.askRetry()" i18n="@@shell.offline.refresh">Aggiorna</button>
       </div>
     }
 
@@ -98,7 +98,7 @@ import { DateTimePipe } from '../shared/pipes';
       <router-outlet />
     </main>
 
-    <nav class="tabbar" aria-label="Sezioni">
+    <nav class="tabbar" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">
       @for (n of nav; track n.path) {
         <a class="tabbar__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
           <app-icon [name]="n.icon" />
@@ -116,17 +116,22 @@ export class GroupShell {
   /** Tiene aggiornati i dati per l'uso offline finché si è dentro un gruppo. */
   protected readonly sync = inject(OfflineSync);
 
+  /** Nome mostrato se il gruppo non ha ancora un nome (stesso testo della voce di navigazione). */
+  protected readonly groupFallback = $localize`:@@shell.nav.group:Gruppo`;
+
   protected readonly nav: { path: string; label: string; icon: IconName }[] = [
-    { path: '/movimenti', label: 'Movimenti', icon: 'receipt' },
-    { path: '/saldi', label: 'Saldi', icon: 'scale' },
-    { path: '/attivita', label: 'Attività', icon: 'clock' },
-    { path: '/gruppo', label: 'Gruppo', icon: 'group' },
+    { path: '/movimenti', label: $localize`:@@shell.nav.entries:Movimenti`, icon: 'receipt' },
+    { path: '/saldi', label: $localize`:@@shell.nav.balances:Saldi`, icon: 'scale' },
+    { path: '/attivita', label: $localize`:@@shell.nav.activity:Attività`, icon: 'clock' },
+    { path: '/gruppo', label: this.groupFallback, icon: 'group' },
   ];
 
   protected readonly whoLabel = computed(() => {
     const me = this.session.self();
-    if (!me) return 'Stai solo guardando. Scegli chi sei';
-    return me.isProtected ? `Sei ${me.name}, nome protetto. Cambia` : `Sei ${me.name}. Cambia`;
+    if (!me) return $localize`:@@shell.who.guest.ariaLabel:Stai solo guardando. Scegli chi sei`;
+    return me.isProtected
+      ? $localize`:@@shell.who.protected.ariaLabel:Sei ${me.name}:name:, nome protetto. Cambia`
+      : $localize`:@@shell.who.ariaLabel:Sei ${me.name}:name:. Cambia`;
   });
 
   protected switchTo(groupId: string): void {

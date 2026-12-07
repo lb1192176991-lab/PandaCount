@@ -16,6 +16,9 @@
       "root": "",
       "sourceRoot": "src",
       "prefix": "app",
+      "i18n": {
+        "sourceLocale": "it"
+      },
       "architect": {
         "build": {
           "builder": "@angular/build:application",
@@ -33,7 +36,10 @@
               "src/styles.css"
             ],
             "subresourceIntegrity": false,
-            "deployUrl": "/"
+            "deployUrl": "/",
+            "polyfills": [
+              "@angular/localize/init"
+            ]
           },
           "configurations": {
             "production": {
@@ -41,12 +47,12 @@
               "budgets": [
                 {
                   "type": "initial",
-                  "maximumWarning": "350kB",
+                  "maximumWarning": "370kB",
                   "maximumError": "400kB"
                 },
                 {
                   "type": "anyScript",
-                  "maximumWarning": "295kB",
+                  "maximumWarning": "320kB",
                   "maximumError": "350kB"
                 },
                 {
@@ -90,6 +96,14 @@
             "proxyConfig": "proxy.conf.json"
           }
         },
+        "extract-i18n": {
+          "builder": "@angular/build:extract-i18n",
+          "options": {
+            "buildTarget": "pandacount:build",
+            "format": "json",
+            "outputPath": "src/locale"
+          }
+        },
         "test": {
           "builder": "@angular/build:unit-test"
         },
@@ -98,7 +112,9 @@
           "options": {
             "lintFilePatterns": [
               "src/**/*.ts",
-              "src/**/*.html"
+              "src/**/*.html",
+              "e2e/**/*.ts",
+              "playwright.config.ts"
             ]
           }
         }
