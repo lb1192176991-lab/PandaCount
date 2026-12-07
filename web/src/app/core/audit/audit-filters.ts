@@ -62,3 +62,17 @@ export const ACTION_FILTERS: { value: AuditFilters['action']; label: string }[] 
   { value: 'imported', label: 'Importazioni' },
   { value: 'reverted', label: 'Annullamenti' },
 ];
+
+/** Filtri per tipo della pagina Attività. */
+export const ENTITY_FILTERS: { value: AuditFilters['entityType']; label: string }[] = [
+  { value: '', label: 'Tutto' },
+  { value: 'entry', label: 'Movimenti' },
+  { value: 'member', label: 'Membri' },
+  { value: 'import', label: 'Importazioni' },
+];
+
+/** Lo storico dell'amministrazione mostra anche le modifiche del gruppo. */
+export const ADMIN_ENTITY_FILTERS: { value: '' | AuditEvent['entityType']; label: string }[] = [
+  ...ENTITY_FILTERS,
+  { value: 'group', label: 'Gruppo' },
+];

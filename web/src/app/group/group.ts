@@ -4,7 +4,8 @@ import { DeviceGroups } from '../core/group/device-groups';
 import { type ExportKind, Exports } from '../core/http/exports';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
-import { Confirm, Toasts, copyText } from '../core/ui/ui';
+import { Confirm, Toasts } from '../core/ui/ui';
+import { copyLink } from '../shared/copy-link';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { ThemePicker } from '../shared/theme-picker';
@@ -174,9 +175,8 @@ export class GroupPage {
     await this.copy();
   }
 
-  protected async copy(): Promise<void> {
-    if (await copyText(this.link())) this.toasts.show('Link copiato negli appunti.', 'success');
-    else this.toasts.show('Copia non riuscita: seleziona il link e copialo a mano.', 'error');
+  protected copy(): Promise<void> {
+    return copyLink(this.toasts, this.link(), 'Link copiato negli appunti.');
   }
 
   protected select(e: Event): void {

@@ -1,7 +1,8 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { type AdminGroup, type ApiClient, ApiError, type AuditEvent, unwrap } from '../core/http/api';
+import { type AdminGroup, type ApiClient, type AuditEvent, unwrap } from '../core/http/api';
+import { adminAction } from './admin-action';
 import { formatDateTime } from '../core/domain/format';
-import { ACTION_FILTERS } from '../core/audit/audit-filters';
+import { ACTION_FILTERS, ADMIN_ENTITY_FILTERS } from '../core/audit/audit-filters';
 import { type RevertResult, describeHistoryEvent, isRevertable, revertCounts, revertPrompt, revertSummary } from '../core/audit/revert';
 import { Confirm, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
@@ -149,13 +150,7 @@ export class AdminHistory {
   private readonly toasts = inject(Toasts);
   protected readonly value = inputValue;
   protected readonly actions = ACTION_FILTERS;
-  protected readonly entityTypes: { value: EntityFilter; label: string }[] = [
-    { value: '', label: 'Tutto' },
-    { value: 'entry', label: 'Movimenti' },
-    { value: 'member', label: 'Membri' },
-    { value: 'import', label: 'Importazioni' },
-    { value: 'group', label: 'Gruppo' },
-  ];
+  protected readonly entityTypes = ADMIN_ENTITY_FILTERS;
 
   protected readonly open = signal(false);
   protected readonly busy = signal(false);
@@ -179,19 +174,8 @@ export class AdminHistory {
     })),
   );
 
-  private async act<T>(fn: () => Promise<T>): Promise<T | undefined> {
-    this.busy.set(true);
-    this.error.set('');
-    try {
-      return await fn();
-    } catch (e) {
-      this.error.set(
-        e instanceof ApiError && e.status === 401 ? 'Token di amministrazione non valido: esci e rientra.' : e instanceof Error ? e.message : 'Errore.',
-      );
-      return undefined;
-    } finally {
-      this.busy.set(false);
-    }
+  private act<T>(fn: () => Promise<T>): Promise<T | undefined> {
+    return adminAction({ busy: this.busy, error: this.error }, fn);
   }
 
   protected async toggle(): Promise<void> {

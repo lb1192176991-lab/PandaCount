@@ -11,6 +11,7 @@ import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
+import { transferRequest } from '../entries/entry-request';
 
 @Component({
   selector: 'app-balances',
@@ -184,15 +185,7 @@ export class BalancesPage {
     try {
       await unwrap(
         this.api.client.POST('/api/entries', {
-          body: {
-            date: today(),
-            type: 'transfer',
-            description: 'Rimborso',
-            paidById: s.fromMemberId,
-            totalCents: s.amountCents,
-            splitMode: 'exact',
-            shares: [{ memberId: s.toMemberId, amountCents: s.amountCents }],
-          },
+          body: transferRequest({ date: today(), description: 'Rimborso', paidById: s.fromMemberId, totalCents: s.amountCents }, s.toMemberId),
         }),
       );
       this.toasts.show(`Registrato: ${s.fromName} → ${s.toName} ${amount}.`, 'success');

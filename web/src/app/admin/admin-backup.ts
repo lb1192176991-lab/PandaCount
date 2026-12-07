@@ -1,11 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import createClient from 'openapi-fetch';
-import type { paths } from '../api/schema';
-import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, type Schemas, adminAuthMiddleware, unwrap, unwrapWithResponse } from '../core/http/api';
+import { type AdminGroup, type ApiClient, ApiError, type Schemas, unwrap, unwrapWithResponse } from '../core/http/api';
 import { fileNameFrom, saveBlob } from '../core/http/download';
 import { plural } from '../core/domain/format';
-import { Toasts, copyText, inputChecked, inputValue } from '../core/ui/ui';
+import { Toasts, inputChecked, inputValue } from '../core/ui/ui';
+import { CopyLink } from '../shared/copy-link';
 import { Icon } from '../shared/icon';
+import { adminErrorMessage } from './admin-action';
 
 /** Limite del server per il file di ripristino (BackupService.MaxFileBytes). */
 export const MAX_BACKUP_BYTES = 25 * 1024 * 1024;
@@ -16,13 +16,13 @@ const ALREADY_HERE = ['backup_group_exists', 'backup_ids_in_use'];
 type RestoreResult = Schemas['RestoreGroupResultDto'];
 
 /**
- * Backup e ripristino completo di un gruppo, dentro /admin. Il token admin arriva dal genitore e resta in
- * memoria; il file scaricato passa da fetch con Authorization (mai un link con il token).
+ * Backup e ripristino completo di un gruppo, dentro /admin. Il client (con il token admin) arriva dal genitore,
+ * dove il token resta in memoria; il file scaricato passa da fetch con Authorization (mai un link con il token).
  */
 @Component({
   selector: 'app-admin-backup',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon],
+  imports: [Icon, CopyLink],
   template: `
     <section class="card stack admin-backup" aria-labelledby="admin-backup-title">
       <h2 class="card__title" id="admin-backup-title"><app-icon name="archive" /> Backup e ripristino</h2>
@@ -84,29 +84,23 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
           <h3 class="card__title"><app-icon name="check" /> Ripristinato «{{ r.group.name }}»</h3>
           <p>{{ summary(r) }}</p>
           <p>Questo è il suo link nuovo. Copialo adesso: <strong>non verrà più mostrato</strong>.</p>
-          <label class="field">
+          <app-copy-link [url]="url(r)" testId="restored-link">
             <span class="visually-hidden">Link del gruppo ripristinato</span>
-            <input class="input input--mono" readonly [value]="url(r)" (focus)="select($event)" data-testid="restored-link" />
-          </label>
-          <div class="row">
-            <button type="button" class="btn btn--primary" (click)="copy(url(r))"><app-icon name="copy" /> Copia</button>
             <button type="button" class="btn btn--ghost" (click)="result.set(null)">Chiudi</button>
-          </div>
+          </app-copy-link>
         </div>
       }
     </section>
   `,
 })
 export class AdminBackup {
-  /** Token admin del genitore: solo in memoria. */
-  readonly token = input.required<string | null>();
+  /** Client dell'amministrazione (con il token admin del genitore, solo in memoria). */
+  readonly client = input.required<ApiClient>();
   readonly groups = input.required<AdminGroup[]>();
   /** Un gruppo è stato ripristinato: l'elenco del genitore va ricaricato. */
   readonly restored = output<void>();
 
   private readonly toasts = inject(Toasts);
-  private readonly status = inject(ApiStatus);
-  private readonly client = createClient<paths>({ baseUrl: inject(API_BASE_URL) });
   protected readonly value = inputValue;
   protected readonly checked = inputChecked;
 
@@ -123,10 +117,6 @@ export class AdminBackup {
   protected readonly details = signal<string[]>([]);
   protected readonly result = signal<RestoreResult | null>(null);
 
-  constructor() {
-    this.client.use(adminAuthMiddleware(() => this.token(), { rateLimited: (s) => this.status.rateLimited(s) }));
-  }
-
   protected pick(e: Event): void {
     this.file.set((e.target as HTMLInputElement).files?.[0] ?? null);
     this.fail('');
@@ -139,13 +129,13 @@ export class AdminBackup {
     this.fail('');
     try {
       const { data: blob, response } = await unwrapWithResponse(
-        this.client.GET('/api/admin/groups/{id}/backup', { params: { path: { id } }, parseAs: 'blob' }),
+        this.client().GET('/api/admin/groups/{id}/backup', { params: { path: { id } }, parseAs: 'blob' }),
       );
       const name = fileNameFrom(response.headers.get('Content-Disposition'), 'pandacount-backup.json');
       saveBlob(blob, name);
       this.toasts.show(`Backup scaricato: ${name}.`, 'success');
     } catch (e) {
-      this.fail(message(e));
+      this.fail(adminErrorMessage(e));
     } finally {
       this.busy.set(null);
     }
@@ -165,7 +155,7 @@ export class AdminBackup {
     try {
       // Il file parte così com'è, come corpo JSON: lo valida il server, campo per campo.
       const restored = await unwrap(
-        this.client.POST('/api/admin/groups/restore', {
+        this.client().POST('/api/admin/groups/restore', {
           params: { query: { newIds: this.asCopy() } },
           body: file as unknown as Schemas['GroupBackupDto'],
           bodySerializer: (body) => body as unknown as Blob,
@@ -179,7 +169,7 @@ export class AdminBackup {
         this.fail('Questo gruppo esiste già in questa istanza. Per averne una seconda copia spunta «Ripristina come copia (id nuovi)» e riprova.');
       else if (err instanceof ApiError && err.status === 400 && Object.keys(err.fieldErrors).length)
         this.fail('Il file non è un backup valido: non è stato ripristinato nulla.', Object.values(err.fieldErrors).flat());
-      else this.fail(message(err));
+      else this.fail(adminErrorMessage(err));
     } finally {
       this.busy.set(null);
     }
@@ -205,18 +195,4 @@ export class AdminBackup {
   protected url(r: RestoreResult): string {
     return `${location.origin}${r.link.linkPath}`;
   }
-
-  protected async copy(text: string): Promise<void> {
-    if (await copyText(text)) this.toasts.show('Link copiato.', 'success');
-    else this.toasts.show('Copia non riuscita: seleziona il link e copialo a mano.', 'error');
-  }
-
-  protected select(e: Event): void {
-    (e.target as HTMLInputElement).select();
-  }
-}
-
-function message(e: unknown): string {
-  if (e instanceof ApiError && e.status === 401) return 'Token di amministrazione non valido: esci e rientra.';
-  return e instanceof Error ? e.message : 'Errore.';
 }

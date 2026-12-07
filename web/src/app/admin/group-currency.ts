@@ -1,7 +1,7 @@
-import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import { type AdminGroup, type ApiClient, unwrap } from '../core/http/api';
 import { normalizeCurrency } from '../core/domain/currency';
-import { Toasts, inputValue } from '../core/ui/ui';
+import { Toasts, inputValue, messageOf } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 
 /**
@@ -55,11 +55,8 @@ export class GroupCurrency {
   readonly group = input.required<AdminGroup>();
   readonly client = input.required<ApiClient>();
   readonly disabled = input(false);
-  /**
-   * Chiamata quando la valuta è stata cambiata: la pagina ricarica l'elenco dei gruppi. È un input con una
-   * funzione, non un output(): l'app non usa output altrove e così il bundle iniziale resta nel budget.
-   */
-  readonly changed = input.required<() => void>();
+  /** La valuta è stata cambiata: la pagina ricarica l'elenco dei gruppi. */
+  readonly changed = output<void>();
 
   private readonly toasts = inject(Toasts);
   protected readonly value = inputValue;
@@ -89,10 +86,10 @@ export class GroupCurrency {
       await unwrap(this.client().PUT('/api/admin/groups/{id}', { params: { path: { id: g.id } }, body: { currency } }));
       this.open.set(false);
       this.toasts.show(`Valuta di «${g.name}» cambiata in ${currency}. Gli importi non sono stati convertiti.`, 'success');
-      this.changed()();
+      this.changed.emit();
     } catch (err) {
       // Es. 409: la valuta è già usata come valuta originale di qualche movimento del gruppo.
-      this.error.set(err instanceof Error ? err.message : 'Errore.');
+      this.error.set(messageOf(err));
     } finally {
       this.busy.set(false);
     }

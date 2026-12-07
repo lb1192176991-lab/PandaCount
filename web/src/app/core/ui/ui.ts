@@ -10,6 +10,11 @@ export interface Toast {
   action?: { label: string; run: () => void };
 }
 
+/** Testo da mostrare per un errore: il messaggio dell'Error (es. ApiError dal server), altrimenti `fallback`. */
+export function messageOf(e: unknown, fallback = 'Errore.'): string {
+  return e instanceof Error ? e.message : fallback;
+}
+
 /** Messaggi brevi in basso (aria-live). */
 @Injectable({ providedIn: 'root' })
 export class Toasts {
@@ -23,7 +28,7 @@ export class Toasts {
   }
 
   error(e: unknown): void {
-    this.show(e instanceof Error ? e.message : 'Qualcosa è andato storto.', 'error');
+    this.show(messageOf(e, 'Qualcosa è andato storto.'), 'error');
   }
 
   dismiss(id: number): void {

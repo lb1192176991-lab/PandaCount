@@ -1,5 +1,6 @@
 import { signal } from '@angular/core';
 import { isNetworkError } from '../http/api';
+import { messageOf } from '../ui/ui';
 
 /** Una richiesta di `OfflineFirst.load`: dove prendere i dati e come mostrarli. */
 export interface OfflineFirstLoad<K, R, S> {
@@ -67,7 +68,7 @@ export class OfflineFirst<K = string> {
         o.clear();
         this.shownFor = null;
       } else if (this.shownFor !== o.key) o.clear();
-      this.error.set(offline && o.offlineMessage ? o.offlineMessage : e instanceof Error ? e.message : 'Errore.');
+      this.error.set(offline && o.offlineMessage ? o.offlineMessage : messageOf(e));
     } finally {
       if (request === this.request) this.loading.set(false);
     }

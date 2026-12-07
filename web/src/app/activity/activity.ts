@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, u
 import { type AuditEvent, GroupApi, unwrap } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
 import type { EventView } from '../core/audit/audit';
-import { ACTION_FILTERS, type AuditFilters, auditQuery, filterAudit } from '../core/audit/audit-filters';
+import { ACTION_FILTERS, type AuditFilters, ENTITY_FILTERS, auditQuery, filterAudit } from '../core/audit/audit-filters';
 import { Exports } from '../core/http/exports';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
@@ -163,12 +163,7 @@ export class ActivityPage {
   protected readonly offline = inject(Connectivity).offline;
   private readonly api = inject(GroupApi);
   protected readonly exports = inject(Exports);
-  protected readonly filters: { value: Filter; label: string }[] = [
-    { value: '', label: 'Tutto' },
-    { value: 'entry', label: 'Movimenti' },
-    { value: 'member', label: 'Membri' },
-    { value: 'import', label: 'Importazioni' },
-  ];
+  protected readonly filters = ENTITY_FILTERS;
   protected readonly filter = signal<Filter>('');
   protected readonly filtersOpen = signal(false);
   protected readonly action = signal<AuditFilters['action']>('');

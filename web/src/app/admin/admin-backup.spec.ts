@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
-import { API_BASE_URL, type AdminGroup } from '../core/http/api';
+import createClient from 'openapi-fetch';
+import type { paths } from '../api/schema';
+import { type AdminGroup, adminAuthMiddleware } from '../core/http/api';
 import { AdminBackup, MAX_BACKUP_BYTES } from './admin-backup';
 
 const GROUP = { id: '11111111-1111-4111-8111-111111111111', name: 'Vacanze', isArchived: false } as AdminGroup;
@@ -25,9 +27,11 @@ function setup(respond: (req: Request) => Response) {
     requests.push(req);
     return Promise.resolve(respond(req));
   });
-  TestBed.configureTestingModule({ providers: [{ provide: API_BASE_URL, useValue: 'http://localhost' }] });
+  // Il client arriva dalla pagina /admin: lo stesso middleware, con il token in memoria.
+  const client = createClient<paths>({ baseUrl: 'http://localhost' });
+  client.use(adminAuthMiddleware(() => TOKEN, { rateLimited: () => undefined }));
   const fixture = TestBed.createComponent(AdminBackup);
-  fixture.componentRef.setInput('token', TOKEN);
+  fixture.componentRef.setInput('client', client);
   fixture.componentRef.setInput('groups', [GROUP]);
   let restored = 0;
   fixture.componentInstance.restored.subscribe(() => restored++);

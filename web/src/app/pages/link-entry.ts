@@ -6,7 +6,7 @@ import { DeviceGroups, memberKeyOf } from '../core/group/device-groups';
 import type { LinkFragment } from '../core/group/link';
 import { MemberKeys } from '../core/group/member-keys';
 import { GroupSession } from '../core/group/session';
-import { Toasts } from '../core/ui/ui';
+import { Toasts, messageOf } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 
@@ -115,7 +115,7 @@ export class LinkEntryPage {
       // Solo un 401 vuol dire link rifiutato; rete assente o server giù: errore con "Riprova".
       if (e instanceof ApiError && e.status === 401) this.state.set('rejected');
       else {
-        this.message.set(e instanceof Error ? e.message : 'Errore sconosciuto.');
+        this.message.set(messageOf(e, 'Errore sconosciuto.'));
         this.state.set('error');
       }
     }

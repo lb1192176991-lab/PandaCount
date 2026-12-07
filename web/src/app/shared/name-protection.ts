@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { Router } from '@angular/router';
 import type { MemberKey } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
-import { DeviceGroups } from '../core/group/device-groups';
 import { plural } from '../core/domain/format';
 import { MemberKeys } from '../core/group/member-keys';
 import { GroupSession } from '../core/group/session';
-import { Confirm, OFFLINE_HINT, Toasts, copyText, inputValue } from '../core/ui/ui';
+import { Confirm, OFFLINE_HINT, Toasts, inputValue } from '../core/ui/ui';
+import { CopyLink, copyLink } from './copy-link';
+import { KeyRemover, removeKeyPrompt } from './key-removal';
 import { Icon } from './icon';
 import { DateTimePipe } from './pipes';
 
@@ -18,7 +18,7 @@ import { DateTimePipe } from './pipes';
 @Component({
   selector: 'app-name-protection',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [Icon, DateTimePipe],
+  imports: [Icon, DateTimePipe, CopyLink],
   template: `
     @if (session.self(); as me) {
       @if (!me.isProtected) {
@@ -100,17 +100,13 @@ import { DateTimePipe } from './pipes';
                 del gruppo. Vale una volta sola e scade dopo 7 giorni.
               </span>
             </div>
-            <label class="field">
+            <app-copy-link [url]="url" testId="personal-link" [copied]="copied">
               <span class="field__label">Link personale</span>
-              <input class="input input--mono" readonly data-testid="personal-link" [value]="url" (focus)="select($event)" />
-            </label>
-            <div class="row">
-              <button type="button" class="btn btn--primary" (click)="copy(url)"><app-icon name="copy" /> Copia</button>
               @if (canShare) {
                 <button type="button" class="btn btn--ghost" (click)="share(url)"><app-icon name="share" /> Condividi</button>
               }
               <button type="button" class="btn btn--ghost" (click)="link.set(null)">Nascondi</button>
-            </div>
+            </app-copy-link>
             <p class="muted small">
               Sull'altro dispositivo aprilo nel browser. Nell'app installata (per esempio su iPhone) incollalo nella pagina iniziale,
               in «Incolla il link del gruppo».
@@ -124,14 +120,14 @@ import { DateTimePipe } from './pipes';
 export class NameProtection {
   protected readonly session = inject(GroupSession);
   private readonly memberKeys = inject(MemberKeys);
-  private readonly devices = inject(DeviceGroups);
+  private readonly remover = inject(KeyRemover);
   private readonly toasts = inject(Toasts);
   private readonly confirm = inject(Confirm);
-  private readonly router = inject(Router);
   protected readonly offline = inject(Connectivity).offline;
   protected readonly offlineHint = OFFLINE_HINT;
   protected readonly value = inputValue;
   protected readonly canShare = typeof navigator.share === 'function';
+  protected readonly copied = 'Link personale copiato negli appunti.';
 
   protected readonly label = signal('');
   protected readonly busy = signal(false);
@@ -235,56 +231,12 @@ export class NameProtection {
       return;
     }
     const last = k.kind === 'device' && list.filter((x) => x.kind === 'device').length <= 1;
-    const ok = await this.confirm.ask(
-      k.kind === 'link'
-        ? { title: 'Eliminare il link personale?', message: 'Chi lo ha ricevuto non potrà più usarlo.', confirmLabel: 'Elimina', danger: true }
-        : last
-          ? {
-              title: `Togliere la protezione da «${name}»?`,
-              message: 'È l\'ultimo dispositivo: chiunque abbia il link del gruppo potrà di nuovo scegliere questo nome.',
-              confirmLabel: 'Togli la protezione',
-              danger: true,
-            }
-          : k.isCurrent
-            ? {
-                title: 'Togliere questo dispositivo?',
-                message: `Da qui non si potrà più usare «${name}»: per riprenderlo servirà un link personale creato da un altro dispositivo.`,
-                confirmLabel: 'Togli questo dispositivo',
-                danger: true,
-              }
-            : {
-                title: `Togliere ${k.label ? `«${k.label}»` : 'il dispositivo'}?`,
-                message: `Da quel dispositivo non si potrà più usare «${name}».`,
-                confirmLabel: 'Togli',
-                danger: true,
-              },
-    );
-    if (!ok) return;
+    if (!(await this.confirm.ask(removeKeyPrompt(k, name, last)))) return;
     this.busy.set(true);
     try {
-      await this.memberKeys.remove(memberId, k);
-      if (k.isCurrent) {
-        // Questo dispositivo non ha più la chiave. Se il nome resta protetto non lo può più dichiarare: lo si
-        // lascia subito (nessuna richiesta deve partire con il nome e senza chiave), poi decide il server,
-        // non l'elenco di prima: nel frattempo un altro dispositivo può essere stato aggiunto o tolto.
-        if (!last) this.devices.update(group.groupId, { memberId: null, whoChosen: false });
-        const members = await this.memberKeys.membersAsGuest(group).catch(() => null);
-        const stillProtected = members ? !!members.find((m) => m.id === memberId)?.isProtected : !last;
-        if (members) this.session.members.set(members);
-        if (stillProtected) {
-          this.devices.update(group.groupId, { memberId: null, whoChosen: false });
-          this.session.whoNotice.set(`Questo dispositivo non usa più il nome «${name}». Scegli chi sei.`);
-          await this.session.refresh().catch(() => undefined);
-          void this.router.navigateByUrl('/chi-sei');
-          return;
-        }
-        this.devices.update(group.groupId, { memberId, whoChosen: true });
-        this.session.changed();
-        this.toasts.show(`Protezione tolta da «${name}».`, 'success');
-        return;
-      }
-      await this.session.reloadMembers();
-      this.session.changed();
+      const outcome = await this.remover.removeKey(group, memberId, k, name, last);
+      if (outcome === 'unprotected') this.toasts.show(`Protezione tolta da «${name}».`, 'success');
+      if (outcome !== 'removed') return;
       await this.load(memberId);
       this.toasts.show(k.kind === 'link' ? 'Link personale eliminato.' : 'Dispositivo tolto.', 'success');
     } catch (e) {
@@ -294,21 +246,12 @@ export class NameProtection {
     }
   }
 
-  protected async copy(url: string): Promise<void> {
-    if (await copyText(url)) this.toasts.show('Link personale copiato negli appunti.', 'success');
-    else this.toasts.show('Copia non riuscita: seleziona il link e copialo a mano.', 'error');
-  }
-
   protected async share(url: string): Promise<void> {
     try {
       await navigator.share({ title: `PandaCount · ${this.session.groupName()} · link personale`, url });
     } catch (e) {
       if (e instanceof DOMException && e.name === 'AbortError') return;
-      await this.copy(url);
+      await copyLink(this.toasts, url, this.copied);
     }
-  }
-
-  protected select(e: Event): void {
-    (e.target as HTMLInputElement).select();
   }
 }

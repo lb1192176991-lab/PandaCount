@@ -1,10 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/http/api';
+import type { ImportResult } from '../core/http/api';
+import { TricountImport } from '../core/http/tricount-import';
 import { plural } from '../core/domain/format';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
-import { Toasts } from '../core/ui/ui';
+import { Toasts, messageOf } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -106,7 +107,7 @@ interface Analysis {
 })
 export class ImportPage {
   protected readonly session = inject(GroupSession);
-  private readonly api = inject(GroupApi);
+  private readonly importer = inject(TricountImport);
   private readonly toasts = inject(Toasts);
   protected readonly offline = inject(Connectivity).offline;
   protected readonly files = signal<File[]>([]);
@@ -153,7 +154,7 @@ export class ImportPage {
       return;
     }
     this.analyzing.set(true);
-    this.send(files, true).then(
+    this.importer.send(files, true).then(
       (result) => {
         if (selection !== this.selection) return;
         this.analysis.set({ files, result });
@@ -161,7 +162,7 @@ export class ImportPage {
       },
       (err: unknown) => {
         if (selection !== this.selection) return;
-        this.error.set(err instanceof Error ? err.message : 'Importazione non riuscita.');
+        this.error.set(messageOf(err, 'Importazione non riuscita.'));
         this.analyzing.set(false);
       },
     );
@@ -175,7 +176,7 @@ export class ImportPage {
     this.importing.set(true);
     this.error.set('');
     try {
-      const result = await this.send(a.files, false);
+      const result = await this.importer.send(a.files, false);
       if (selection === this.selection) this.analysis.set({ files: a.files, result });
       if (result.imported) {
         this.session.changed();
@@ -183,34 +184,9 @@ export class ImportPage {
         await this.session.reloadMembers().catch(() => undefined);
       }
     } catch (err) {
-      this.error.set(err instanceof Error ? err.message : 'Importazione non riuscita.');
+      this.error.set(messageOf(err, 'Importazione non riuscita.'));
     } finally {
       this.importing.set(false);
     }
-  }
-
-  /** POST multipart; 422 (righe sbagliate) restituisce comunque un ImportResultDto. Errori come unwrap. */
-  private async send(files: File[], dryRun: boolean): Promise<ImportResult> {
-    let res: { data?: unknown; error?: unknown; response: Response };
-    try {
-      res = await this.api.client.POST('/api/import/tricount', {
-        params: { query: { dryRun } },
-        // Corpo multipart: un campo "file" per ogni file selezionato.
-        body: { file: files as unknown as string[] },
-        bodySerializer: () => {
-          const form = new FormData();
-          for (const f of files) form.append('file', f, f.name);
-          return form;
-        },
-      });
-    } catch {
-      throw new ApiError(0, NETWORK_ERROR_MESSAGE);
-    }
-    const { data, error, response } = res;
-    if (response.ok && data) return data as ImportResult;
-    if (response.status === 422 && error && typeof error === 'object' && 'errors' in error && Array.isArray(error.errors)) {
-      return error as ImportResult;
-    }
-    throw new ApiError(response.status, errorMessage(response.status, error));
   }
 }

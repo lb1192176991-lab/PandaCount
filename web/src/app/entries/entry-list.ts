@@ -12,6 +12,7 @@ import { inputChecked, inputValue } from '../core/ui/ui';
 import { Icon, type IconName } from '../shared/icon';
 import { InstallCard } from '../shared/install-card';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
+import { selfImpact } from '../core/domain/impact';
 
 const PAGE_SIZE = 100;
 
@@ -355,21 +356,6 @@ export class EntryListPage {
 
   /** Effetto del movimento sul proprio saldo, per la colonna di destra. */
   protected selfImpact(e: Entry): { text: string; positive: boolean } | null {
-    const me = this.session.memberId();
-    if (!me || e.deletedAt) return null;
-    const share = e.shares.find((s) => s.memberId === me)?.amountCents ?? 0;
-    const sign = e.type === 'income' ? -1 : 1;
-    const delta = sign * ((e.paidById === me ? e.totalCents : 0) - share);
-    if (delta === 0 && share === 0 && e.paidById !== me) return null;
-    const money = new MoneyPipe();
-    if (delta === 0) return { text: 'in pari', positive: false };
-    if (e.type === 'transfer') {
-      return delta > 0
-        ? { text: `hai dato ${money.transform(delta, this.session.currency())}`, positive: true }
-        : { text: `hai ricevuto ${money.transform(-delta, this.session.currency())}`, positive: false };
-    }
-    return delta > 0
-      ? { text: `ti devono ${money.transform(delta, this.session.currency())}`, positive: true }
-      : { text: `la tua quota: ${money.transform(-delta, this.session.currency())}`, positive: false };
+    return selfImpact(e, this.session.memberId(), this.session.currency());
   }
 }
