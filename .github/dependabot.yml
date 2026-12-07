@@ -13,8 +13,8 @@ updates:
     schedule:
       interval: weekly
 
-  # Immagini FROM letterali del Dockerfile. NB: le immagini base del Dockerfile sono nei default degli ARG
-  # (FROM ${SDK_IMAGE} ...), che Dependabot docker non legge: vanno aggiornate a mano.
+  # Immagini base del Dockerfile: scritte per intero nei FROM, perché Dependabot docker non legge i
+  # default degli ARG usati in FROM ${...}.
   - package-ecosystem: docker
     directory: /
     schedule:

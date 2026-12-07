@@ -4,7 +4,7 @@ import { DeviceGroups, type SavedGroup, memberKeyOf } from '../group/device-grou
 import { OfflineStore } from './offline-store';
 import { GroupSession } from '../group/session';
 
-/** Massimo di pageSize accettato dal server (EntryService.MaxPageSize). */
+/** Massimo di pageSize accettato dal server (Paging.MaxPageSize). */
 const PAGE_SIZE = 500;
 /** Limite di sicurezza: 40 pagine da 500 = 20.000 movimenti per gruppo. */
 const MAX_PAGES = 40;

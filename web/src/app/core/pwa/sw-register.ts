@@ -1,7 +1,7 @@
 import { ApplicationRef, inject } from '@angular/core';
 
 export const SW_SCRIPT = '/ngsw-worker.js';
-/** Nome della policy Trusted Types: deve comparire in `trusted-types` nella CSP del server (Hardening.cs). */
+/** Nome della policy Trusted Types: deve comparire in `trusted-types` nella CSP del server (SecurityHeadersMiddleware.cs). */
 export const SW_POLICY = 'pandacount#sw';
 /** Attesa massima prima di registrare, se l'app non diventa stabile. */
 const MAX_WAIT_MS = 10_000;

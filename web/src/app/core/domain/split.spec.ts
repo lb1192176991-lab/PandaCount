@@ -1,7 +1,7 @@
 import vectors from '../../../../../docs/split-vectors.json';
 import { compareGuid, compareOrdinal, previewSplit, serverOrder, splitEqual, splitWeighted } from './split';
 
-// Stessi casi di tests/PandaCount.Tests/UnitTests.cs (SplitCalculatorTests).
+// Stessi casi di tests/PandaCount.Tests/SplitCalculatorTests.cs.
 describe('splitEqual (come SplitCalculator.Equal)', () => {
   it('resto ai primi partecipanti', () => {
     expect(splitEqual(100, 3)).toEqual([34, 33, 33]);
