@@ -33,7 +33,7 @@
     "@angular/cli": "^22.3.0",
     "@angular/compiler-cli": "^22.3.0",
     "@eslint/js": "^10.0.1",
-    "@playwright/test": "1.63.0",
+    "@playwright/test": "1.65.2",
     "angular-eslint": "22.8.0",
     "eslint": "^10.14.0",
     "fake-indexeddb": "^6.2.9",
