@@ -93,7 +93,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
     public async Task<byte[]> AuditJsonAsync(AuditFilter filter, CancellationToken ct)
     {
         var list = await audit.Query(filter).ToListAsync(ct);
-        return JsonSerializer.SerializeToUtf8Bytes(list.Select(AuditWriter.ToDto).ToList(), ExportJson);
+        return JsonSerializer.SerializeToUtf8Bytes(list.Select(Mapping.ToDto).ToList(), ExportJson);
     }
 
     public async Task<byte[]> AuditCsvAsync(AuditFilter filter, CancellationToken ct)

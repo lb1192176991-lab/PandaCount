@@ -42,21 +42,4 @@ public sealed class AuditWriter(PandaCountDbContext db, RequestActor actor, Grou
         db.AuditEvents.Add(ev);
         return ev;
     }
-
-    public static AuditEventDto ToDto(AuditEvent e) => new(
-        e.Id,
-        e.CreatedAt,
-        e.Actor,
-        e.ActorMemberId,
-        e.Action,
-        e.EntityType,
-        e.EntityId,
-        Parse(e.Before),
-        Parse(e.After),
-        e.ActorVerified,
-        e.RevertsEventId,
-        e.BatchId);
-
-    private static JsonElement? Parse(string? json) =>
-        json is null ? null : JsonDocument.Parse(json).RootElement.Clone();
 }

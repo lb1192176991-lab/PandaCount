@@ -120,7 +120,7 @@ Dettagli e casi limite in [`docs/api.md`](docs/api.md#annullamento-delle-modific
 ```text
 PandaCount.sln
 src/PandaCount.Api      API, migrazioni EF Core, file statici del frontend (wwwroot)
-src/PandaCount.Shared   DTO e contratti dell'API, calcolo delle divisioni
+src/PandaCount.Shared   contratti pubblici dell'API e calcolo puro delle divisioni (senza ASP.NET/EF)
 tests/PandaCount.Tests  test xUnit (unitari e di integrazione su Postgres vero)
 docs/                   api.md e openapi.json (contratto per il client TypeScript)
 web/                    frontend Angular 22 (servito dall'API da wwwroot)

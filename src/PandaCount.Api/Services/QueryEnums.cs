@@ -30,14 +30,3 @@ public static class QueryEnums
         Enum.GetValues(enumType).Cast<object>().Select(v =>
             typeof(EnumStrings).GetMethod(nameof(EnumStrings.ToWire))!.MakeGenericMethod(enumType).Invoke(null, [v])!.ToString()!);
 }
-
-/// <summary>Paginazione: page e pageSize ricondotti a valori per cui (page - 1) * pageSize non va in overflow.</summary>
-public static class Paging
-{
-    public static (int Page, int PageSize) Clamp(int page, int pageSize, int maxPageSize)
-    {
-        pageSize = Math.Clamp(pageSize, 1, maxPageSize);
-        page = Math.Clamp(page, 1, int.MaxValue / pageSize);
-        return (page, pageSize);
-    }
-}

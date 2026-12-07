@@ -32,8 +32,6 @@ public sealed class EntryFilter
 
 public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, GroupContext group, TimeProvider time)
 {
-    public const int MaxPageSize = 500;
-
     public IQueryable<Entry> Query(EntryFilter f) =>
         Filtered(f)
             .Include(e => e.PaidBy)
@@ -84,7 +82,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
 
     public async Task<PagedResult<EntryDto>> ListAsync(EntryFilter f, int page, int pageSize, CancellationToken ct)
     {
-        (page, pageSize) = Paging.Clamp(page, pageSize, MaxPageSize);
+        (page, pageSize) = Paging.Clamp(page, pageSize, Paging.MaxPageSize);
         var q = Query(f);
         var total = await q.CountAsync(ct);
         var items = await q.Skip((page - 1) * pageSize).Take(pageSize).AsSplitQuery().ToListAsync(ct);
@@ -139,9 +137,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         CheckExpectedVersion(entry, expectedVersion);
         if (entry.DeletedAt is not null) return; // già cancellato: idempotente, nessun nuovo evento
         var before = Mapping.ToDto(entry);
-        entry.DeletedAt = time.GetUtcNow();
-        entry.UpdatedAt = entry.DeletedAt.Value;
-        entry.Version++;
+        entry.SoftDelete(time.GetUtcNow());
         audit.Add(AuditAction.Deleted, AuditEntityType.Entry, entry.Id.ToString(), before, Mapping.ToDto(entry));
         await db.SaveChangesAsync(ct);
     }
@@ -152,9 +148,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         if (entry.DeletedAt is null)
             throw ApiProblemException.Conflict("Il movimento non è stato eliminato.");
         var before = Mapping.ToDto(entry);
-        entry.DeletedAt = null;
-        entry.UpdatedAt = time.GetUtcNow();
-        entry.Version++;
+        entry.Restore(time.GetUtcNow());
         var after = Mapping.ToDto(entry);
         audit.Add(AuditAction.Restored, AuditEntityType.Entry, entry.Id.ToString(), before, after);
         await db.SaveChangesAsync(ct);
@@ -170,7 +164,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             .Where(a => a.GroupId == group.GroupId && a.EntityType == AuditEntityType.Entry && a.EntityId == key)
             .OrderBy(a => a.Id)
             .ToListAsync(ct);
-        return events.Select(AuditWriter.ToDto).ToList();
+        return events.Select(Mapping.ToDto).ToList();
     }
 
     public async Task<IReadOnlyList<string>> CategoriesAsync(CancellationToken ct) =>

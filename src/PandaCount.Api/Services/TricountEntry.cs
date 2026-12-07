@@ -1,7 +1,8 @@
 using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
+using PandaCount.Shared;
 
-namespace PandaCount.Shared;
+namespace PandaCount.Api.Services;
 
 /// <summary>
 /// Riga del formato JSON esportato da Tricount (un array di questi oggetti).

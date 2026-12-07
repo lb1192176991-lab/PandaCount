@@ -3,15 +3,21 @@ using PandaCount.Shared;
 
 namespace PandaCount.Api.Endpoints;
 
-/// <summary>Annullamento delle modifiche dallo storico: per evento (gruppo e amministrazione) e «riporta il gruppo a una data».</summary>
-public static class RevertEndpoints
+/// <summary>Storico delle modifiche e annullamento: per evento (gruppo e amministrazione) e «riporta il gruppo a una data».</summary>
+public static class AuditEndpoints
 {
-    /// <param name="api">Gruppo <c>/api</c>.</param>
-    /// <param name="tenant">Gruppo degli endpoint con il token del link (porta già le risposte comuni).</param>
-    public static void MapRevertEndpoints(this RouteGroupBuilder api, RouteGroupBuilder tenant)
+    public static void MapAudit(this RouteGroupBuilder g)
     {
-        tenant.MapGroup("/audit").WithTags("Storico")
-            .MapPost("/{eventId:long}/revert", (long eventId, RevertService s, CancellationToken ct) => s.RevertAsync(eventId, ct))
+        g.MapGet("/", ([AsParameters] AuditFilter filter, AuditService s, CancellationToken ct, int page = 1, int pageSize = 50) =>
+                s.ListAsync(filter, page, pageSize, ct))
+            .WithName("ListAuditEvents")
+            .WithSummary("Storico delle modifiche, dal più recente.");
+    }
+
+    /// <summary>Annullamento di una modifica dallo storico del gruppo (gruppo <c>/api/audit</c>).</summary>
+    public static void MapAuditRevert(this RouteGroupBuilder g)
+    {
+        g.MapPost("/{eventId:long}/revert", (long eventId, RevertService s, CancellationToken ct) => s.RevertAsync(eventId, ct))
             .WithName("RevertAuditEvent")
             .WithSummary("Annulla una modifica: riporta il movimento, il membro o l'import a com'era prima di quell'evento.")
             .WithDescription("Lo storico resta append-only: l'annullamento è una modifica nuova, registrata con azione reverted e " +
@@ -23,10 +29,12 @@ public static class RevertEndpoints
                              "applicabile (membri che non esistono più, nome occupato). 403 per i membri con il nome protetto.")
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
+    }
 
-        var admin = api.MapGroup("/admin/groups").WithTags("Amministrazione");
-
-        admin.MapGet("/{id:guid}/audit", (Guid id, [AsParameters] AuditFilter filter, AuditService s, CancellationToken ct, int page = 1, int pageSize = 50) =>
+    /// <summary>Storico e annullamenti dall'amministrazione (gruppo <c>/api/admin/groups</c>).</summary>
+    public static void MapAdminAudit(this RouteGroupBuilder g)
+    {
+        g.MapGet("/{id:guid}/audit", (Guid id, [AsParameters] AuditFilter filter, AuditService s, CancellationToken ct, int page = 1, int pageSize = 50) =>
                 s.ListForGroupAsync(id, filter, page, pageSize, ct))
             .WithName("AdminListGroupAuditEvents")
             .WithSummary("Storico di un gruppo, dal più recente, con gli stessi filtri di GET /api/audit.")
@@ -34,7 +42,7 @@ public static class RevertEndpoints
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        admin.MapPost("/{id:guid}/audit/{eventId:long}/revert", (Guid id, long eventId, RevertService s, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/audit/{eventId:long}/revert", (Guid id, long eventId, RevertService s, CancellationToken ct) =>
                 s.AdminRevertAsync(id, eventId, ct))
             .WithName("AdminRevertAuditEvent")
             .WithSummary("Annulla una modifica come POST /api/audit/{eventId}/revert, con attore admin: senza i vincoli dei nomi protetti, anche in un gruppo archiviato, e in più per rinomina, valuta e archiviazione del gruppo.")
@@ -42,7 +50,7 @@ public static class RevertEndpoints
             .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
-        admin.MapPost("/{id:guid}/revert-to", (Guid id, RevertToRequest req, RevertService s, CancellationToken ct) =>
+        g.MapPost("/{id:guid}/revert-to", (Guid id, RevertToRequest req, RevertToDateService s, CancellationToken ct) =>
                 s.AdminRevertToAsync(id, req, ct))
             .WithName("AdminRevertGroupTo")
             .WithSummary("Riporta movimenti e membri del gruppo allo stato che avevano in un istante. Con dryRun=true non salva nulla e restituisce l'anteprima.")

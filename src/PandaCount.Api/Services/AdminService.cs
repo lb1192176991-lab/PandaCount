@@ -51,7 +51,7 @@ public sealed class AdminService(
         };
         db.Groups.Add(group);
         var dto = ToDto(group, 0, 0, now);
-        audit.AddFor(group.Id, AuditAction.Created, AuditEntityType.Group, group.Id.ToString(), null, Snapshot(group));
+        audit.AddFor(group.Id, AuditAction.Created, AuditEntityType.Group, group.Id.ToString(), null, AuditSnapshots.Of(group));
         await db.SaveChangesAsync(ct);
         logger.LogInformation("Amministrazione: creato il gruppo {GroupId} \"{GroupName}\".", group.Id, group.Name);
         return new CreatedGroupDto(dto, Link(token));
@@ -79,24 +79,20 @@ public sealed class AdminService(
     public async Task<AdminGroupDto> UpdateAsync(Guid id, UpdateGroupRequest req, CancellationToken ct)
     {
         var group = await LoadAsync(id, ct);
-        var before = Snapshot(group);
+        var before = AuditSnapshots.Of(group);
         if (req.Name is not null) group.Name = ValidateName(req.Name);
         if (req.Currency is not null)
         {
             if (string.IsNullOrWhiteSpace(req.Currency))
                 throw ApiProblemException.Validation("currency", "La valuta deve essere un codice ISO 4217 di tre lettere (es. EUR).");
             var currency = ValidateCurrency(req.Currency);
-            // Corregge solo l'etichetta: gli importi non si convertono. Un movimento in valuta estera non può
-            // avere come valuta originale quella del gruppo.
-            if (currency != group.Currency
-                && await db.Entries.IgnoreQueryFilters().AnyAsync(e => e.GroupId == id && e.OriginalCurrency == currency, ct))
-                throw ApiProblemException.Conflict(
-                    $"Nel gruppo ci sono movimenti inseriti in {currency} come valuta estera: la valuta del gruppo non può diventare {currency}.");
+            // Corregge solo l'etichetta: gli importi non si convertono.
+            await GroupRules.EnsureCurrencyAllowedAsync(db, group, currency, "diventare", ct);
             group.Currency = currency;
         }
         if (req.IsArchived is { } archived)
             group.ArchivedAt = archived ? group.ArchivedAt ?? time.GetUtcNow() : null;
-        var after = Snapshot(group);
+        var after = AuditSnapshots.Of(group);
         if (before != after)
         {
             audit.AddFor(group.Id, AuditAction.Updated, AuditEntityType.Group, group.Id.ToString(), before, after);
@@ -134,10 +130,6 @@ public sealed class AdminService(
         await db.Groups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw ApiProblemException.NotFound("Gruppo");
 
     private static GroupLinkDto Link(string token) => new(token, "/g#" + token);
-
-    private static GroupSnapshot Snapshot(Group g) => new GroupSnapshot(g.Id, g.Name, g.Currency, g.ArchivedAt is not null);
-
-    private sealed record GroupSnapshot(Guid Id, string Name, string Currency, bool IsArchived);
 
     private static AdminGroupDto ToDto(Group g, int members, int entries, DateTimeOffset? lastActivity) =>
         new(g.Id, g.Name, g.Currency, g.ArchivedAt is not null, g.CreatedAt, g.TokenRotatedAt, members, entries, lastActivity);

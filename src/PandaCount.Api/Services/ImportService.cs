@@ -180,7 +180,7 @@ public sealed class ImportService(
             var m = members.NewMember(name);
             db.Members.Add(m);
             byName[name] = m;
-            audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, Mapping.ToSnapshot(m), batchId: batchId);
+            audit.Add(AuditAction.Created, AuditEntityType.Member, m.Id.ToString(), null, AuditSnapshots.Of(m), batchId: batchId);
         }
 
         var now = time.GetUtcNow();
