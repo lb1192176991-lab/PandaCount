@@ -2,11 +2,11 @@ import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/cor
 import { RouterLink } from '@angular/router';
 import createClient from 'openapi-fetch';
 import type { paths } from '../api/schema';
-import { type AdminGroup, type AdminMember, API_BASE_URL, ApiError, ApiStatus, adminAuthMiddleware, unwrap } from '../core/api';
-import { Confirm, Toasts, copyText, inputValue } from '../core/ui';
+import { type AdminGroup, type AdminMember, API_BASE_URL, ApiError, ApiStatus, adminAuthMiddleware, unwrap } from '../core/http/api';
+import { Confirm, Toasts, copyText, inputValue } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
-import { plural } from '../core/format';
+import { plural } from '../core/domain/format';
 import { DateTimePipe } from '../shared/pipes';
 import { ThemePicker } from '../shared/theme-picker';
 import { GroupCurrency } from './group-currency';

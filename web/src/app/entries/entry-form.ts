@@ -1,13 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { ApiError, type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
-import { convertTotal, hasOriginal, normalizeCurrency, parseRate, rateFromApi, rateToInput } from '../core/currency';
-import { plural, today } from '../core/format';
-import { MAX_AMOUNT_CENTS, centsToInput, formatCents, parseAmount, parseCents } from '../core/money';
-import { Connectivity } from '../core/connectivity';
-import { GroupSession } from '../core/session';
-import { type SplitMode, previewSplit, serverOrder } from '../core/split';
-import { OFFLINE_HINT, Toasts, inputChecked, inputValue } from '../core/ui';
+import { ApiError, type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/http/api';
+import { convertTotal, hasOriginal, normalizeCurrency, parseRate, rateFromApi, rateToInput } from '../core/domain/currency';
+import { plural, today } from '../core/domain/format';
+import { MAX_AMOUNT_CENTS, centsToInput, formatCents, parseAmount, parseCents } from '../core/domain/money';
+import { Connectivity } from '../core/http/connectivity';
+import { GroupSession } from '../core/group/session';
+import { type SplitMode, previewSplit, serverOrder } from '../core/domain/split';
+import { OFFLINE_HINT, Toasts, inputChecked, inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 

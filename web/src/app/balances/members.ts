@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { GroupApi, type Member, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { GroupSession } from '../core/session';
-import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
+import { GroupApi, type Member, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { GroupSession } from '../core/group/session';
+import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { NameProtection } from '../shared/name-protection';

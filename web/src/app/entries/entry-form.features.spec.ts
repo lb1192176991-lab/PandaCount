@@ -1,8 +1,8 @@
 import { type ComponentFixture, TestBed } from '@angular/core/testing';
 import { computed, signal } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
-import { type Entry, GroupApi, type Member, type Schemas } from '../core/api';
-import { GroupSession } from '../core/session';
+import { type Entry, GroupApi, type Member, type Schemas } from '../core/http/api';
+import { GroupSession } from '../core/group/session';
 import { EntryFormPage } from './entry-form';
 
 // Quote «Importi» precompilate, conflitto di modifica (409 entry_conflict) e valuta estera nel form.

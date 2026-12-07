@@ -32,7 +32,7 @@ const exceptions = [
     why: "link del gruppo appena creato: location.origin + linkPath restituito dall'API admin (sempre /g#<token>), sanitizzato da Angular",
   },
   {
-    file: 'src/app/core/download.ts',
+    file: 'src/app/core/http/download.ts',
     rule: 'assegnazione di href',
     contains: 'a.href = url;',
     why: 'URL blob: creato con URL.createObjectURL per scaricare un export già ottenuto con fetch',

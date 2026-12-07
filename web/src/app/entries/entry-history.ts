@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { type AuditEvent, GroupApi, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { describeHistoryEvent, isRevertable, revertPrompt } from '../core/revert';
-import { GroupSession } from '../core/session';
-import { Confirm, Toasts } from '../core/ui';
+import { type AuditEvent, GroupApi, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { describeHistoryEvent, isRevertable, revertPrompt } from '../core/audit/revert';
+import { GroupSession } from '../core/group/session';
+import { Confirm, Toasts } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 

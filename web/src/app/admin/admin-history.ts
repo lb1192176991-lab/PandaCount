@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
-import { type AdminGroup, type ApiClient, ApiError, type AuditEvent, unwrap } from '../core/api';
-import { formatDateTime } from '../core/format';
-import { ACTION_FILTERS, type RevertResult, describeHistoryEvent, isRevertable, revertCounts, revertPrompt, revertSummary } from '../core/revert';
-import { Confirm, Toasts, inputValue } from '../core/ui';
+import { type AdminGroup, type ApiClient, ApiError, type AuditEvent, unwrap } from '../core/http/api';
+import { formatDateTime } from '../core/domain/format';
+import { ACTION_FILTERS } from '../core/audit/audit-filters';
+import { type RevertResult, describeHistoryEvent, isRevertable, revertCounts, revertPrompt, revertSummary } from '../core/audit/revert';
+import { Confirm, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 

@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { type Entry, GroupApi } from '../core/api';
-import { GroupSession } from '../core/session';
-import { Confirm, Toasts } from '../core/ui';
+import { type Entry, GroupApi } from '../core/http/api';
+import { GroupSession } from '../core/group/session';
+import { Confirm, Toasts } from '../core/ui/ui';
 import { EntryDetailPage } from './entry-detail';
 import { EntryListPage } from './entry-list';
 

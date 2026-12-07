@@ -1,12 +1,12 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { Router } from '@angular/router';
-import type { MemberKey } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { DeviceGroups } from '../core/device-groups';
-import { plural } from '../core/format';
-import { MemberKeys } from '../core/member-keys';
-import { GroupSession } from '../core/session';
-import { Confirm, OFFLINE_HINT, Toasts, copyText, inputValue } from '../core/ui';
+import type { MemberKey } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { DeviceGroups } from '../core/group/device-groups';
+import { plural } from '../core/domain/format';
+import { MemberKeys } from '../core/group/member-keys';
+import { GroupSession } from '../core/group/session';
+import { Confirm, OFFLINE_HINT, Toasts, copyText, inputValue } from '../core/ui/ui';
 import { Icon } from './icon';
 import { DateTimePipe } from './pipes';
 

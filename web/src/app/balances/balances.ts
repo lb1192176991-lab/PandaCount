@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type Balance, GroupApi, type Settlement, isNetworkError, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { formatCents } from '../core/money';
-import { today } from '../core/format';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
+import { type Balance, GroupApi, type Settlement, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { formatCents } from '../core/domain/money';
+import { today } from '../core/domain/format';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
@@ -124,7 +125,8 @@ export class BalancesPage {
   private readonly balances = signal<Balance[]>([]);
   protected readonly settlements = signal<Settlement[]>([]);
   protected readonly loaded = signal(false);
-  protected readonly error = signal('');
+  private readonly loader = new OfflineFirst();
+  protected readonly error = this.loader.error;
   protected readonly busy = signal(false);
 
   protected readonly self = computed(() => this.balances().find((b) => b.memberId === this.session.memberId()) ?? null);
@@ -145,47 +147,24 @@ export class BalancesPage {
     });
   }
 
-  private request = 0;
-  /** Gruppo a cui appartengono i saldi mostrati. */
-  private shownFor: string | null = null;
-
-  async load(): Promise<void> {
-    // Vale solo l'ultima richiesta: dopo un cambio di gruppo una risposta vecchia non sovrascrive i saldi.
-    const request = ++this.request;
+  load(): Promise<void> {
     const groupId = this.session.group()?.groupId ?? '';
-    this.error.set('');
+    const show = (balances: Balance[], settlements: Settlement[], loaded = true) => {
+      this.balances.set(balances);
+      this.settlements.set(settlements);
+      this.loaded.set(loaded);
+    };
     // Prima i saldi salvati sul dispositivo (all'apertura e al cambio di gruppo), poi la rete li aggiorna.
-    if (this.shownFor !== groupId) void this.showSaved(request, groupId, false);
-    try {
-      const [b, s] = await Promise.all([unwrap(this.api.client.GET('/api/balances')), unwrap(this.api.client.GET('/api/settlements'))]);
-      if (request !== this.request) return;
-      this.balances.set(b.balances);
-      this.settlements.set(s);
-      this.loaded.set(true);
-      this.shownFor = groupId;
-    } catch (e) {
-      if (request !== this.request) return;
-      // Senza rete: saldi e rimborsi calcolati dal server all'ultima sincronizzazione.
-      if (isNetworkError(e) && (await this.showSaved(request, groupId, true))) return;
-      if (request !== this.request) return;
-      if (this.shownFor !== groupId) {
-        this.balances.set([]);
-        this.settlements.set([]);
-        this.loaded.set(false);
-      }
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    }
-  }
-
-  private async showSaved(request: number, groupId: string, fallback: boolean): Promise<boolean> {
-    const saved = await this.store.group(groupId);
-    if (!saved || request !== this.request) return false;
-    if (!fallback && this.shownFor === groupId) return false;
-    this.balances.set(saved.balances);
-    this.settlements.set(saved.settlements);
-    this.loaded.set(true);
-    this.shownFor = groupId;
-    return true;
+    // Senza rete restano saldi e rimborsi calcolati dal server all'ultima sincronizzazione.
+    return this.loader.load({
+      key: groupId,
+      preview: true,
+      remote: () => Promise.all([unwrap(this.api.client.GET('/api/balances')), unwrap(this.api.client.GET('/api/settlements'))]),
+      saved: () => this.store.group(groupId),
+      showRemote: ([b, s]) => show(b.balances, s),
+      showSaved: (saved) => show(saved.balances, saved.settlements),
+      clear: () => show([], [], false),
+    });
   }
 
   protected name(id: string, fallback: string): string {

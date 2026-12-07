@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { InstallPrompt } from '../core/install-prompt';
+import { InstallPrompt } from '../core/pwa/install-prompt';
 import { Icon } from './icon';
 
 /** Invito a installare l'app: pulsante dove il browser lo permette, istruzioni su iPhone e iPad. */

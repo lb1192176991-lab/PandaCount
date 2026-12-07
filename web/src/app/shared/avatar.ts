@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, computed, input } from '@angular/core';
-import { avatarIndex, initials } from '../core/format';
+import { avatarIndex, initials } from '../core/domain/format';
 
 /** Cerchio con le iniziali; il colore viene da --avatar-N del tema. */
 @Component({

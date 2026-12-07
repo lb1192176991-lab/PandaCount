@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/api';
-import { plural } from '../core/format';
-import { Connectivity } from '../core/connectivity';
-import { GroupSession } from '../core/session';
-import { Toasts } from '../core/ui';
+import { ApiError, GroupApi, NETWORK_ERROR_MESSAGE, type ImportResult, errorMessage } from '../core/http/api';
+import { plural } from '../core/domain/format';
+import { Connectivity } from '../core/http/connectivity';
+import { GroupSession } from '../core/group/session';
+import { Toasts } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 
 const MAX_BYTES = 5 * 1024 * 1024;

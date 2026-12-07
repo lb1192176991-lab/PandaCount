@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, ElementRef, Injector, afterNextRender, effect, inject, signal, untracked, viewChild } from '@angular/core';
-import { Confirm, inputValue } from '../core/ui';
+import { Confirm, inputValue } from '../core/ui/ui';
 
 /** Finestra di conferma: <dialog> nativo (focus intrappolato, Esc per annullare). */
 @Component({

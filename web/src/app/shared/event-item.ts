@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import type { EventView } from '../core/audit';
+import type { EventView } from '../core/audit/audit';
 import { Icon } from './icon';
 import { DateTimePipe } from './pipes';
 

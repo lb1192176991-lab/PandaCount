@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { API_BASE_URL, type AdminGroup } from '../core/api';
+import { API_BASE_URL, type AdminGroup } from '../core/http/api';
 import { AdminBackup, MAX_BACKUP_BYTES } from './admin-backup';
 
 const GROUP = { id: '11111111-1111-4111-8111-111111111111', name: 'Vacanze', isArchived: false } as AdminGroup;

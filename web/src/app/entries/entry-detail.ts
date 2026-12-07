@@ -1,14 +1,15 @@
 import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { serverOrder } from '../core/split';
-import { ApiError, type AuditEvent, type Entry, GroupApi, isNetworkError, unwrap } from '../core/api';
-import { hasOriginal, rateFromApi, rateToInput } from '../core/currency';
-import { Connectivity } from '../core/connectivity';
-import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/format';
-import { DeviceGroups } from '../core/device-groups';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
+import { serverOrder } from '../core/domain/split';
+import { ApiError, type AuditEvent, type Entry, GroupApi, unwrap } from '../core/http/api';
+import { hasOriginal, rateFromApi, rateToInput } from '../core/domain/currency';
+import { Connectivity } from '../core/http/connectivity';
+import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/domain/format';
+import { DeviceGroups } from '../core/group/device-groups';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
@@ -126,7 +127,8 @@ export class EntryDetailPage {
   /** Lo storico mostrato viene dalle attività salvate sul dispositivo (può essere parziale). */
   protected readonly savedHistory = signal(false);
   protected readonly events = signal<AuditEvent[]>([]);
-  protected readonly error = signal('');
+  private readonly loader = new OfflineFirst();
+  protected readonly error = this.loader.error;
   protected readonly busy = signal(false);
 
   constructor() {
@@ -137,52 +139,41 @@ export class EntryDetailPage {
     });
   }
 
-  private request = 0;
-
-  async load(id: string): Promise<void> {
+  load(id: string): Promise<void> {
     // Come entry-list: vale solo la risposta dell'ultima richiesta (id cambiato o ricarica nel frattempo).
-    const request = ++this.request;
-    this.error.set('');
     const groupId = this.devices.active()?.groupId ?? '';
-    if (this.entry()?.id !== id) {
-      this.entry.set(null);
-      this.events.set([]);
-      // Prima il movimento salvato sul dispositivo, poi la rete lo aggiorna.
-      void this.showSaved(request, groupId, id, false);
-    }
-    try {
-      const [entry, events] = await Promise.all([
-        unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } })),
-        unwrap(this.api.client.GET('/api/entries/{id}/history', { params: { path: { id } } })),
-      ]);
-      if (request !== this.request) return;
+    const show = (entry: Entry | null, events: AuditEvent[]) => {
       this.entry.set(entry);
       this.events.set(events);
-      this.savedHistory.set(false);
-      this.fromNetwork = request;
-    } catch (e) {
-      if (request !== this.request) return;
-      if (isNetworkError(e) && (await this.showSaved(request, groupId, id, true))) return;
-      if (request !== this.request) return;
-      this.entry.set(null);
-      this.events.set([]);
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    }
-  }
-
-  private fromNetwork = 0;
-
-  /** Movimento e storico dell'ultima sincronizzazione. false se sul dispositivo non c'è. */
-  private async showSaved(request: number, groupId: string, id: string, fallback: boolean): Promise<boolean> {
-    const [entry, saved] = await Promise.all([this.store.entry(groupId, id), this.store.group(groupId)]);
-    if (!entry || request !== this.request) return false;
-    // L'anteprima non sostituisce la risposta della rete, se è già arrivata.
-    if (!fallback && this.fromNetwork === request) return false;
-    this.entry.set(entry);
-    // /api/audit è dal più recente; lo storico del movimento è in ordine di tempo.
-    this.events.set((saved?.audit ?? []).filter((ev) => ev.entityType === 'entry' && ev.entityId === id).reverse());
-    this.savedHistory.set(true);
-    return true;
+    };
+    // Prima il movimento salvato sul dispositivo, poi la rete lo aggiorna.
+    if (!this.loader.isShowing(id)) show(null, []);
+    return this.loader.load({
+      key: id,
+      preview: true,
+      remote: () =>
+        Promise.all([
+          unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } })),
+          unwrap(this.api.client.GET('/api/entries/{id}/history', { params: { path: { id } } })),
+        ]),
+      // Movimento e storico dell'ultima sincronizzazione (se il movimento sul dispositivo non c'è, niente).
+      saved: async () => {
+        const [entry, saved] = await Promise.all([this.store.entry(groupId, id), this.store.group(groupId)]);
+        return entry ? { entry, audit: saved?.audit ?? [] } : null;
+      },
+      showRemote: ([entry, events]) => {
+        show(entry, events);
+        this.savedHistory.set(false);
+      },
+      showSaved: ({ entry, audit }) => {
+        // /api/audit è dal più recente; lo storico del movimento è in ordine di tempo.
+        show(entry, audit.filter((ev) => ev.entityType === 'entry' && ev.entityId === id).reverse());
+        this.savedHistory.set(true);
+      },
+      // In caso di errore non resta il movimento di prima, nemmeno se è lo stesso.
+      clear: () => show(null, []),
+      keepOnError: false,
+    });
   }
 
   /** Quote nell'ordine con cui il server distribuisce i resti (nome, poi id). */

@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { DeviceGroups } from '../core/device-groups';
-import { GroupSession } from '../core/session';
+import { DeviceGroups } from '../core/group/device-groups';
+import { GroupSession } from '../core/group/session';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 

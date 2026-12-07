@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { PENDING_LINK } from '../app.config';
-import { parsePastedLink } from '../core/device-groups';
-import { inputValue } from '../core/ui';
+import { parsePastedLink } from '../core/group/link';
+import { inputValue } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 import { ThemePicker } from '../shared/theme-picker';

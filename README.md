@@ -218,13 +218,13 @@ UPDATE_OPENAPI=1 dotnet test --filter OpenApiContractTests   # aggiorna docs/ope
 La CI fallisce (`npm run check:api`) se il client non corrisponde al contratto.
 
 **Importi.** L'API parla in centesimi interi; il frontend non fa mai aritmetica in virgola mobile sugli
-importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts`) replica
+importi (`src/app/core/domain/money.ts`). La divisione nel form (`src/app/core/domain/split.ts`) replica
 `PandaCount.Shared/SplitCalculator.cs` e il suo ordine (nome con confronto ordinale, poi id): i vettori di
 `docs/split-vectors.json` sono generati dai test C# (`UPDATE_VECTORS=1 dotnet test --filter SplitVectorsTests`)
 e verificati dai test del frontend. Lo stesso comando genera `docs/currency-vectors.json`, i vettori della
 conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
 
-**Valuta estera nel client.** `src/app/core/currency.ts` replica `ConvertTotal` e `Proportional` per
+**Valuta estera nel client.** `src/app/core/domain/currency.ts` replica `ConvertTotal` e `Proportional` per
 l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un numero in virgola mobile, e i
 test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
 numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
@@ -241,12 +241,12 @@ restituisce solo l'URL costante `/ngsw-worker.js`).
 nella build di produzione (non con `npm start`) e mette in cache i file dell'app, mai le risposte di `/api`
 (le chiamate hanno l'header `ngsw-bypass` e non passano dal worker). L'API serve `index.html`,
 `ngsw-worker.js`, `ngsw.json` e `safety-worker.js` con `Cache-Control: no-cache`. La registrazione è in
-`src/app/core/sw-register.ts` e non usa quella di Angular, che passa una stringa a
+`src/app/core/pwa/sw-register.ts` e non usa quella di Angular, che passa una stringa a
 `navigator.serviceWorker.register`: con `require-trusted-types-for 'script'` il browser la rifiuta. I dati
-offline stanno in IndexedDB (`src/app/core/offline-store.ts`, database `pandacount-offline`: `groups` con un
+offline stanno in IndexedDB (`src/app/core/offline/offline-store.ts`, database `pandacount-offline`: `groups` con un
 record per gruppo, `entries` con un record per movimento e chiave `[groupId, id]`) e li scrive
-`src/app/core/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. Lo stato
-offline (`src/app/core/connectivity.ts`) viene da `navigator.onLine` e dall'esito dell'ultima chiamata
+`src/app/core/offline/offline-sync.ts` dopo ogni caricamento e ogni modifica, in una sola transazione. Lo stato
+offline (`src/app/core/http/connectivity.ts`) viene da `navigator.onLine` e dall'esito dell'ultima chiamata
 all'API. Per togliere il service worker da un'installazione: servire `safety-worker.js` al posto di
 `ngsw-worker.js`.
 
@@ -414,10 +414,10 @@ senza attributi `style` nel markup e dentro la CSP; i colori sono le variabili d
 scuro), gli stili stanno in `web/src/styles/stats.css`.
 
 **Senza rete** la pagina mostra le stesse statistiche calcolate sul dispositivo dai movimenti dell'ultima
-sincronizzazione (`web/src/app/core/stats.ts`, stesse regole del server), con una nota che lo dice; se sul
+sincronizzazione (`web/src/app/stats/stats-calc.ts`, stesse regole del server), con una nota che lo dice; se sul
 dispositivo non c'è ancora nulla di salvato, avvisa che serve la rete.
 
-Test: `tests/PandaCount.Tests/StatsTests.cs`, `web/src/app/core/stats.spec.ts`,
+Test: `tests/PandaCount.Tests/StatsTests.cs`, `web/src/app/stats/stats-calc.spec.ts`,
 `web/src/app/stats/stats.spec.ts` e l'end-to-end `web/e2e/stats.e2e.ts`.
 
 ## Import da Tricount

@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { type CanActivateChildFn, type CanActivateFn, Router, type Routes } from '@angular/router';
-import { DeviceGroups } from './core/device-groups';
-import { GroupSession } from './core/session';
+import { DeviceGroups } from './core/group/device-groups';
+import { GroupSession } from './core/group/session';
 
 /** "/" : con un gruppo salvato si va ai movimenti, altrimenti la pagina di benvenuto. */
 const homeRedirect: CanActivateFn = () => {
@@ -85,7 +85,7 @@ export const routes: Routes = [
       { path: 'membri', title: 'Membri · PandaCount', loadComponent: () => import('./balances/members').then((m) => m.MembersPage) },
       { path: 'attivita', title: 'Attività · PandaCount', loadComponent: () => import('./activity/activity').then((m) => m.ActivityPage) },
       { path: 'importa', title: 'Importa · PandaCount', loadComponent: () => import('./activity/import').then((m) => m.ImportPage) },
-      { path: 'gruppo', title: 'Gruppo · PandaCount', loadComponent: () => import('./pages/group').then((m) => m.GroupPage) },
+      { path: 'gruppo', title: 'Gruppo · PandaCount', loadComponent: () => import('./group/group').then((m) => m.GroupPage) },
     ],
   },
   { path: '**', redirectTo: '' },

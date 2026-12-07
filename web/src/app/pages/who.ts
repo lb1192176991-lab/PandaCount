@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { Router } from '@angular/router';
-import { GroupApi, type Member, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { canUseMember } from '../core/member-keys';
-import { GroupSession } from '../core/session';
-import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
+import { GroupApi, type Member, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { canUseMember } from '../core/group/member-keys';
+import { GroupSession } from '../core/group/session';
+import { OFFLINE_HINT, Toasts, inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { NameProtection } from '../shared/name-protection';

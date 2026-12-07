@@ -1,13 +1,14 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { type Balance, type Entry, type EntryType, GroupApi, isNetworkError, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import { hasOriginal } from '../core/currency';
-import { type EntryFilters, filterEntries } from '../core/entry-filter';
-import { ENTRY_TYPE_LABEL } from '../core/format';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import { inputChecked, inputValue } from '../core/ui';
+import { type Balance, type Entry, type EntryType, GroupApi, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import { hasOriginal } from '../core/domain/currency';
+import { type EntryFilters, filterEntries } from './entry-filter';
+import { ENTRY_TYPE_LABEL } from '../core/domain/format';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import { inputChecked, inputValue } from '../core/ui/ui';
 import { Icon, type IconName } from '../shared/icon';
 import { InstallCard } from '../shared/install-card';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
@@ -224,14 +225,12 @@ export class EntryListPage {
 
   protected readonly entries = signal<Entry[]>([]);
   protected readonly total = signal(0);
-  protected readonly loading = signal(false);
+  private readonly loader = new OfflineFirst();
+  protected readonly loading = this.loader.loading;
   protected readonly loaded = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = this.loader.error;
   private readonly balances = signal<Balance[]>([]);
   private page = 1;
-  private request = 0;
-  /** Gruppo a cui appartengono i movimenti mostrati. */
-  private shownFor: string | null = null;
   private debounce: ReturnType<typeof setTimeout> | undefined;
 
   protected readonly hasMore = computed(() => this.entries().length < this.total());
@@ -280,11 +279,8 @@ export class EntryListPage {
     return v === 'expense' || v === 'transfer' || v === 'income' ? v : '';
   }
 
-  async load(reset: boolean): Promise<void> {
-    const id = ++this.request;
+  load(reset: boolean): Promise<void> {
     if (reset) this.page = 1;
-    this.loading.set(true);
-    this.error.set('');
     const groupId = this.session.group()?.groupId ?? '';
     const filters: EntryFilters = {
       q: this.debouncedQ() || undefined,
@@ -295,61 +291,50 @@ export class EntryListPage {
       includeDeleted: this.includeDeleted() || undefined,
     };
     // Prima i dati salvati sul dispositivo (all'apertura e al cambio di gruppo), poi la rete li aggiorna.
-    if (reset && this.shownFor !== groupId) void this.showSaved(id, groupId, filters, false);
-    try {
-      const [result, balances, totals] = await Promise.all([
-        unwrap(this.api.client.GET('/api/entries', { params: { query: { ...filters, page: this.page, pageSize: PAGE_SIZE } } })),
-        reset && this.session.memberId() ? unwrap(this.api.client.GET('/api/balances')).then((b) => b.balances) : Promise.resolve(null),
-        // Totali del mese su tutti i movimenti filtrati (l'elenco è paginato). Se falliscono si somma la pagina.
-        reset
-          ? unwrap(this.api.client.GET('/api/entries/monthly-totals', { params: { query: filters } })).then(
-              (t) => new Map(t.map((m) => [m.month, m.expensesCents])),
-              () => null,
-            )
-          : Promise.resolve(undefined),
-      ]);
-      if (id !== this.request) return;
-      this.entries.set(reset ? result.items : mergeById(this.entries(), result.items));
-      if (totals !== undefined) this.monthlyTotals.set(totals);
-      this.total.set(result.totalCount);
-      if (balances) this.balances.set(balances);
-      this.page += 1;
-      this.loaded.set(true);
-      this.shownFor = groupId;
-    } catch (e) {
-      if (id !== this.request) return;
-      // Senza rete: movimenti dell'ultima sincronizzazione, con ricerca e filtri applicati sul dispositivo.
-      if (isNetworkError(e) && (await this.showSaved(id, groupId, filters, true))) return;
-      if (id !== this.request) return;
-      if (this.shownFor !== groupId) {
+    // Senza rete: movimenti dell'ultima sincronizzazione, con ricerca e filtri applicati sul dispositivo.
+    return this.loader.load({
+      key: groupId,
+      preview: reset,
+      remote: () =>
+        Promise.all([
+          unwrap(this.api.client.GET('/api/entries', { params: { query: { ...filters, page: this.page, pageSize: PAGE_SIZE } } })),
+          reset && this.session.memberId() ? unwrap(this.api.client.GET('/api/balances')).then((b) => b.balances) : Promise.resolve(null),
+          // Totali del mese su tutti i movimenti filtrati (l'elenco è paginato). Se falliscono si somma la pagina.
+          reset
+            ? unwrap(this.api.client.GET('/api/entries/monthly-totals', { params: { query: filters } })).then(
+                (t) => new Map(t.map((m) => [m.month, m.expensesCents])),
+                () => null,
+              )
+            : Promise.resolve(undefined),
+        ]),
+      saved: async () => {
+        const [saved, entries] = await Promise.all([this.store.group(groupId), this.store.entries(groupId)]);
+        return saved ? { saved, entries } : null;
+      },
+      showRemote: ([result, balances, totals]) => {
+        this.entries.set(reset ? result.items : mergeById(this.entries(), result.items));
+        if (totals !== undefined) this.monthlyTotals.set(totals);
+        this.total.set(result.totalCount);
+        if (balances) this.balances.set(balances);
+        this.page += 1;
+        this.loaded.set(true);
+      },
+      showSaved: ({ saved, entries }) => {
+        const list = filterEntries(entries, filters);
+        this.entries.set(list);
+        this.total.set(list.length);
+        // Tutti i movimenti sono sul dispositivo: i totali del mese si sommano qui.
+        this.monthlyTotals.set(null);
+        this.balances.set(saved.balances);
+        this.loaded.set(true);
+      },
+      clear: () => {
         this.entries.set([]);
         this.total.set(0);
         this.balances.set([]);
         this.loaded.set(false);
-      }
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    } finally {
-      if (id === this.request) this.loading.set(false);
-    }
-  }
-
-  /**
-   * Mostra i movimenti salvati sul dispositivo. `fallback` = la rete non c'è; altrimenti è l'anteprima in
-   * attesa della risposta e non sostituisce dati già arrivati. false se il gruppo non è mai stato sincronizzato.
-   */
-  private async showSaved(id: number, groupId: string, filters: EntryFilters, fallback: boolean): Promise<boolean> {
-    const [saved, entries] = await Promise.all([this.store.group(groupId), this.store.entries(groupId)]);
-    if (!saved || id !== this.request) return false;
-    if (!fallback && this.shownFor === groupId) return false;
-    const list = filterEntries(entries, filters);
-    this.entries.set(list);
-    this.total.set(list.length);
-    // Tutti i movimenti sono sul dispositivo: i totali del mese si sommano qui.
-    this.monthlyTotals.set(null);
-    this.balances.set(saved.balances);
-    this.loaded.set(true);
-    this.shownFor = groupId;
-    return true;
+      },
+    });
   }
 
   protected typeIcon(type: EntryType): IconName {

@@ -1,5 +1,5 @@
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
-import { type ThemeChoice, ThemeService } from '../core/theme';
+import { type ThemeChoice, ThemeService } from '../core/ui/theme';
 import { Icon, type IconName } from './icon';
 
 @Component({

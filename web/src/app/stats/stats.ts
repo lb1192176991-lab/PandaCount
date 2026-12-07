@@ -1,12 +1,13 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
-import { GroupApi, isNetworkError, unwrap } from '../core/api';
-import { formatDay, formatMonth, plural, today } from '../core/format';
-import { formatCents } from '../core/money';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import { type PeriodKind, type Stats, barPercent, computeStats, fillMonths, formatMonthShort, periodRange, sharePercent } from '../core/stats';
-import { inputValue } from '../core/ui';
+import { GroupApi, unwrap } from '../core/http/api';
+import { formatDay, formatMonth, plural, today } from '../core/domain/format';
+import { formatCents } from '../core/domain/money';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import { type PeriodKind, type Stats, barPercent, computeStats, fillMonths, formatMonthShort, periodRange, sharePercent } from './stats-calc';
+import { inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
@@ -248,9 +249,10 @@ export class StatsPage {
   protected readonly period = computed(() => periodRange(this.kind(), today(), this.from(), this.to()));
 
   protected readonly stats = signal<Stats | null>(null);
-  protected readonly error = signal('');
+  private readonly loader = new OfflineFirst();
+  protected readonly error = this.loader.error;
   /** Le statistiche mostrate sono calcolate dai movimenti salvati sul dispositivo (senza rete). */
-  protected readonly fromDevice = signal(false);
+  protected readonly fromDevice = this.loader.fromDevice;
 
   protected readonly periodLabel = computed(() => {
     const { from, to } = this.period();
@@ -308,38 +310,25 @@ export class StatsPage {
     });
   }
 
-  private request = 0;
-
-  async load(): Promise<void> {
+  load(): Promise<void> {
     // Vale solo l'ultima richiesta: cambiando periodo in fretta una risposta vecchia non sovrascrive quella nuova.
-    const request = ++this.request;
     const groupId = this.session.group()?.groupId ?? '';
     const period = this.period();
-    this.error.set('');
-    try {
-      const query = { ...(period.from ? { from: period.from } : {}), ...(period.to ? { to: period.to } : {}) };
-      const s = await unwrap(this.api.client.GET('/api/stats', { params: { query } }));
-      if (request !== this.request) return;
-      this.stats.set(s);
-      this.fromDevice.set(false);
-    } catch (e) {
-      if (request !== this.request) return;
-      if (isNetworkError(e)) {
+    const query = { ...(period.from ? { from: period.from } : {}), ...(period.to ? { to: period.to } : {}) };
+    return this.loader.load({
+      key: groupId,
+      remote: () => unwrap(this.api.client.GET('/api/stats', { params: { query } })),
+      // Senza rete le statistiche si calcolano dai movimenti salvati sul dispositivo.
+      saved: async () => {
         const saved = await this.store.group(groupId);
-        const entries = saved ? await this.store.entries(groupId) : [];
-        if (request !== this.request) return;
-        if (saved) {
-          this.stats.set(computeStats(entries, saved.members, saved.me.group.currency, period));
-          this.fromDevice.set(true);
-          return;
-        }
-        this.stats.set(null);
-        this.error.set('Per le statistiche serve la rete: su questo dispositivo non ci sono ancora dati salvati.');
-        return;
-      }
-      this.stats.set(null);
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    }
+        return saved ? { saved, entries: await this.store.entries(groupId) } : null;
+      },
+      showRemote: (s) => this.stats.set(s),
+      showSaved: ({ saved, entries }) => this.stats.set(computeStats(entries, saved.members, saved.me.group.currency, period)),
+      clear: () => this.stats.set(null),
+      keepOnError: false,
+      offlineMessage: 'Per le statistiche serve la rete: su questo dispositivo non ci sono ancora dati salvati.',
+    });
   }
 
   protected value(e: Event): string {

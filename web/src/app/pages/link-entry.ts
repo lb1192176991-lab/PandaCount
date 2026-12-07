@@ -1,11 +1,12 @@
 import { ChangeDetectionStrategy, Component, effect, inject, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { PENDING_LINK } from '../app.config';
-import { ApiError, GroupApi, unwrap } from '../core/api';
-import { DeviceGroups, type LinkFragment, memberKeyOf } from '../core/device-groups';
-import { MemberKeys } from '../core/member-keys';
-import { GroupSession } from '../core/session';
-import { Toasts } from '../core/ui';
+import { ApiError, GroupApi, unwrap } from '../core/http/api';
+import { DeviceGroups, memberKeyOf } from '../core/group/device-groups';
+import type { LinkFragment } from '../core/group/link';
+import { MemberKeys } from '../core/group/member-keys';
+import { GroupSession } from '../core/group/session';
+import { Toasts } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
 

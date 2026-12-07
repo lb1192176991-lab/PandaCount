@@ -1,9 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
-import { Connectivity } from '../core/connectivity';
-import { DeviceGroups } from '../core/device-groups';
-import { OfflineSync } from '../core/offline-sync';
-import { GroupSession } from '../core/session';
+import { Connectivity } from '../core/http/connectivity';
+import { DeviceGroups } from '../core/group/device-groups';
+import { OfflineSync } from '../core/offline/offline-sync';
+import { GroupSession } from '../core/group/session';
 import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
 import { Logo } from '../shared/logo';

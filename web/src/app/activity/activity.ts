@@ -1,21 +1,14 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
-import { type AuditEvent, GroupApi, isNetworkError, unwrap } from '../core/api';
-import { Connectivity } from '../core/connectivity';
-import type { EventView } from '../core/audit';
-import { Exports } from '../core/exports';
-import { OfflineStore } from '../core/offline-store';
-import {
-  ACTION_FILTERS,
-  type AuditFilters,
-  auditQuery,
-  describeHistoryEvent,
-  filterAudit,
-  isRevertable,
-  revertPrompt,
-  revertSummary,
-} from '../core/revert';
-import { GroupSession } from '../core/session';
-import { Confirm, OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
+import { type AuditEvent, GroupApi, unwrap } from '../core/http/api';
+import { Connectivity } from '../core/http/connectivity';
+import type { EventView } from '../core/audit/audit';
+import { ACTION_FILTERS, type AuditFilters, auditQuery, filterAudit } from '../core/audit/audit-filters';
+import { Exports } from '../core/http/exports';
+import { OfflineFirst } from '../core/offline/offline-first';
+import { OfflineStore } from '../core/offline/offline-store';
+import { describeHistoryEvent, isRevertable, revertPrompt, revertSummary } from '../core/audit/revert';
+import { GroupSession } from '../core/group/session';
+import { Confirm, OFFLINE_HINT, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 
@@ -193,15 +186,13 @@ export class ActivityPage {
   protected readonly busy = signal(false);
   private readonly events = signal<AuditEvent[]>([]);
   private readonly total = signal(0);
-  protected readonly loading = signal(false);
+  private readonly loader = new OfflineFirst();
+  protected readonly loading = this.loader.loading;
   protected readonly loaded = signal(false);
-  protected readonly error = signal('');
+  protected readonly error = this.loader.error;
   /** Le attività mostrate vengono dal dispositivo (manca la rete). */
-  protected readonly saved = signal(false);
-  /** Gruppo a cui appartengono le attività mostrate. */
-  private shownFor: string | null = null;
+  protected readonly saved = this.loader.fromDevice;
   private page = 1;
-  private request = 0;
 
   protected readonly hasMore = computed(() => this.events().length < this.total());
   protected readonly rows = computed<Row[]>(() => {
@@ -238,55 +229,37 @@ export class ActivityPage {
     });
   }
 
-  async load(reset: boolean): Promise<void> {
-    const id = ++this.request;
+  load(reset: boolean): Promise<void> {
     if (reset) this.page = 1;
-    this.loading.set(true);
-    this.error.set('');
     const groupId = this.session.group()?.groupId ?? '';
     const filter = this.query();
+    const show = (events: AuditEvent[], total: number, loaded = true) => {
+      this.events.set(events);
+      this.total.set(total);
+      this.loaded.set(loaded);
+    };
     // Prima le attività salvate sul dispositivo (all'apertura e al cambio di gruppo), poi la rete le aggiorna.
-    if (reset && this.shownFor !== groupId) void this.showSaved(id, groupId, filter, false);
-    try {
-      const result = await unwrap(
-        this.api.client.GET('/api/audit', {
-          params: { query: { ...auditQuery(filter), page: this.page, pageSize: PAGE_SIZE } },
-        }),
-      );
-      if (id !== this.request) return;
-      this.events.set(reset ? result.items : [...this.events(), ...result.items]);
-      this.total.set(result.totalCount);
-      this.page += 1;
-      this.loaded.set(true);
-      this.saved.set(false);
-      this.shownFor = groupId;
-    } catch (e) {
-      if (id !== this.request) return;
-      if (isNetworkError(e) && (await this.showSaved(id, groupId, filter, true))) return;
-      if (id !== this.request) return;
-      if (this.shownFor !== groupId) {
-        this.events.set([]);
-        this.total.set(0);
-        this.loaded.set(false);
-      }
-      this.error.set(e instanceof Error ? e.message : 'Errore.');
-    } finally {
-      if (id === this.request) this.loading.set(false);
-    }
-  }
-
-  /** Attività dell'ultima sincronizzazione, con il filtro applicato sul dispositivo. */
-  private async showSaved(id: number, groupId: string, filter: AuditFilters, fallback: boolean): Promise<boolean> {
-    const saved = await this.store.group(groupId);
-    if (!saved || id !== this.request) return false;
-    if (!fallback && this.shownFor === groupId) return false;
-    const events = filterAudit(saved.audit, filter);
-    this.events.set(events);
-    this.total.set(events.length);
-    this.loaded.set(true);
-    this.saved.set(fallback);
-    this.shownFor = groupId;
-    return true;
+    // Senza rete: attività dell'ultima sincronizzazione, con il filtro applicato sul dispositivo.
+    return this.loader.load({
+      key: groupId,
+      preview: reset,
+      remote: () =>
+        unwrap(
+          this.api.client.GET('/api/audit', {
+            params: { query: { ...auditQuery(filter), page: this.page, pageSize: PAGE_SIZE } },
+          }),
+        ),
+      saved: () => this.store.group(groupId),
+      showRemote: (result) => {
+        show(reset ? result.items : [...this.events(), ...result.items], result.totalCount);
+        this.page += 1;
+      },
+      showSaved: (saved) => {
+        const events = filterAudit(saved.audit, filter);
+        show(events, events.length);
+      },
+      clear: () => show([], 0, false),
+    });
   }
 
   protected setAction(value: string): void {

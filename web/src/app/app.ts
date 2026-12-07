@@ -1,8 +1,8 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { RouterOutlet } from '@angular/router';
-import { ApiStatus } from './core/api';
-import { AppUpdate } from './core/app-update';
-import { Toasts } from './core/ui';
+import { ApiStatus } from './core/http/api';
+import { AppUpdate } from './core/pwa/app-update';
+import { Toasts } from './core/ui/ui';
 import { ConfirmDialog } from './shared/confirm-dialog';
 import { Icon } from './shared/icon';
 

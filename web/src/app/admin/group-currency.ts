@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, signal } from '@angular/core';
-import { type AdminGroup, type ApiClient, unwrap } from '../core/api';
-import { normalizeCurrency } from '../core/currency';
-import { Toasts, inputValue } from '../core/ui';
+import { type AdminGroup, type ApiClient, unwrap } from '../core/http/api';
+import { normalizeCurrency } from '../core/domain/currency';
+import { Toasts, inputValue } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 
 /**

@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { signal } from '@angular/core';
 import { provideRouter } from '@angular/router';
-import { GroupApi } from '../core/api';
-import { today } from '../core/format';
-import { OfflineStore } from '../core/offline-store';
-import { GroupSession } from '../core/session';
-import type { Stats } from '../core/stats';
+import { GroupApi } from '../core/http/api';
+import { today } from '../core/domain/format';
+import { OfflineStore } from '../core/offline/offline-store';
+import { GroupSession } from '../core/group/session';
+import type { Stats } from './stats-calc';
 import { StatsPage } from './stats';
 
 interface Result {

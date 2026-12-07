@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import type { AdminGroup, AuditEvent } from '../core/api';
-import { Confirm } from '../core/ui';
+import type { AdminGroup, AuditEvent } from '../core/http/api';
+import { Confirm } from '../core/ui/ui';
 import { AdminHistory } from './admin-history';
 
 const group = { id: 'g1', name: 'Casa', currency: 'EUR', isArchived: false } as AdminGroup;

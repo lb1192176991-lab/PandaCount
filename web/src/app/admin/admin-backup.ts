@@ -1,10 +1,10 @@
 import { ChangeDetectionStrategy, Component, computed, inject, input, output, signal } from '@angular/core';
 import createClient from 'openapi-fetch';
 import type { paths } from '../api/schema';
-import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, type Schemas, adminAuthMiddleware, unwrap } from '../core/api';
-import { fileNameFrom, saveBlob } from '../core/download';
-import { plural } from '../core/format';
-import { Toasts, copyText, inputChecked, inputValue } from '../core/ui';
+import { type AdminGroup, API_BASE_URL, ApiError, ApiStatus, type Schemas, adminAuthMiddleware, unwrap, unwrapWithResponse } from '../core/http/api';
+import { fileNameFrom, saveBlob } from '../core/http/download';
+import { plural } from '../core/domain/format';
+import { Toasts, copyText, inputChecked, inputValue } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 
 /** Limite del server per il file di ripristino (BackupService.MaxFileBytes). */
@@ -138,14 +138,10 @@ export class AdminBackup {
     this.busy.set('download');
     this.fail('');
     try {
-      let response: Response | undefined;
-      const blob = await unwrap(
-        this.client.GET('/api/admin/groups/{id}/backup', { params: { path: { id } }, parseAs: 'blob' }).then((r) => {
-          response = r.response;
-          return r;
-        }),
+      const { data: blob, response } = await unwrapWithResponse(
+        this.client.GET('/api/admin/groups/{id}/backup', { params: { path: { id } }, parseAs: 'blob' }),
       );
-      const name = fileNameFrom(response?.headers.get('Content-Disposition') ?? null, 'pandacount-backup.json');
+      const name = fileNameFrom(response.headers.get('Content-Disposition'), 'pandacount-backup.json');
       saveBlob(blob, name);
       this.toasts.show(`Backup scaricato: ${name}.`, 'success');
     } catch (e) {
