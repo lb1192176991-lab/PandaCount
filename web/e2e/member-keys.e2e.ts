@@ -219,6 +219,11 @@ test('proteggere il nome, altro dispositivo rifiutato, link personale, reset dal
   await expect(page.getByRole('alert')).toContainText(
     'Il nome «Anna» non si può più usare da questo dispositivo',
   );
+  // L'avviso è salvato con il gruppo: resta anche ricaricando l'app.
+  await page.reload();
+  await expect(page.getByRole('alert')).toContainText(
+    'Il nome «Anna» non si può più usare da questo dispositivo',
+  );
   await expect(page.getByRole('button', { name: 'Anna' })).not.toContainText('protetto');
   const after = await saved(page);
   expect(after.memberId).toBeNull();

@@ -31,8 +31,14 @@ export class GroupSession {
   readonly selfProtected = computed(() => !!this.self()?.isProtected && memberKeyOf(this.group()) !== null);
   /** Avviso da mostrare in "Chi sei?" (es. link personale già usato). */
   readonly whoNotice = signal('');
-  /** Nome che il server ha rifiutato a questo dispositivo: "Chi sei?" spiega perché. */
-  readonly whoRejected = signal<{ name: string; hadKey: boolean } | null>(null);
+  /**
+   * Nome che il server ha rifiutato a questo dispositivo: "Chi sei?" spiega perché. Salvato con il gruppo,
+   * resta anche ricaricando l'app; non vale più appena c'è di nuovo un nome scelto (anche da link personale).
+   */
+  readonly whoRejected = computed(() => {
+    const g = this.group();
+    return g && !g.memberId ? (g.rejected ?? null) : null;
+  });
   readonly currency = computed(() => this.me()?.group.currency ?? 'EUR');
   readonly groupName = computed(() => this.me()?.group.name ?? this.group()?.name ?? '');
   readonly readOnly = computed(() => this.me()?.group.isArchived ?? this.group()?.isArchived ?? false);
@@ -101,7 +107,8 @@ export class GroupSession {
     if (!outcome) return;
     if (outcome === 'stale') this.changed();
     else {
-      this.whoRejected.set({ name: this.memberName(rejected.memberId), hadKey: rejected.hadKey });
+      const g = this.devices.groups().find((x) => x.token === rejected.token);
+      if (g) this.devices.update(g.groupId, { rejected: { name: this.memberName(rejected.memberId), hadKey: rejected.hadKey } });
       void this.router.navigateByUrl('/chi-sei');
     }
     this.refresh().catch(() => undefined);
@@ -205,8 +212,8 @@ export class GroupSession {
   chooseMember(memberId: string | null): void {
     const g = this.group();
     if (!g) return;
-    this.clearWhoNotice();
-    this.devices.update(g.groupId, { memberId, whoChosen: true });
+    this.whoNotice.set('');
+    this.devices.update(g.groupId, { memberId, whoChosen: true, rejected: undefined });
     // Un errore (rete) resta in loadState/loadError e le pagine lo mostrano con "Riprova"; qui solo un avviso.
     this.refresh().catch((e: unknown) => this.toasts.error(e));
   }
@@ -219,17 +226,13 @@ export class GroupSession {
   switchTo(groupId: string): void {
     this.devices.activate(groupId);
     this.loadedFor = null;
-    this.clearWhoNotice();
+    // L'avviso di un nome rifiutato resta con il suo gruppo (in localStorage): si vede tornandoci.
+    this.whoNotice.set('');
     this.me.set(null);
     this.members.set([]);
     this.loadState.set('idle');
     this.changed();
     this.refresh().catch(() => undefined);
-  }
-
-  private clearWhoNotice(): void {
-    this.whoNotice.set('');
-    this.whoRejected.set(null);
   }
 
   memberName(id: string): string {

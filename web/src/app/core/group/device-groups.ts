@@ -29,6 +29,23 @@ export interface SavedGroup {
    * Al tentativo successivo, o alla prossima apertura, si riusano (vedi member-keys.ts).
    */
   pendingKeys?: Record<string, string>;
+  /**
+   * Il server ha rifiutato il nome scelto (403 "nome protetto"): "Chi sei?" spiega perché finché non si
+   * sceglie di nuovo. Sta qui e non in memoria perché l'avviso resti anche se l'app viene ricaricata.
+   */
+  rejected?: RejectedName;
+}
+
+/** Nome rifiutato dal server a questo dispositivo, con o senza una chiave (protezione azzerata o altrui). */
+export interface RejectedName {
+  name: string;
+  hadKey: boolean;
+}
+
+function cleanRejected(v: unknown): RejectedName | undefined {
+  if (typeof v !== 'object' || v === null) return undefined;
+  const r = v as Record<string, unknown>;
+  return typeof r['name'] === 'string' && typeof r['hadKey'] === 'boolean' ? { name: r['name'], hadKey: r['hadKey'] } : undefined;
 }
 
 /** Chiave di questo dispositivo per il membro scelto nel gruppo, se c'è. */
@@ -69,9 +86,16 @@ export function readGroups(storage: Storage): SavedGroup[] {
     const parsed: unknown = raw ? JSON.parse(raw) : [];
     return Array.isArray(parsed)
       ? parsed.filter(isSavedGroup).map((g) => {
-          const { memberKeys, ...rest } = g;
+          const { memberKeys, rejected, ...rest } = g;
           const keys = cleanMemberKeys(memberKeys);
-          return { ...rest, isArchived: !!g.isArchived, whoChosen: !!g.whoChosen, ...(keys ? { memberKeys: keys } : {}) };
+          const why = cleanRejected(rejected);
+          return {
+            ...rest,
+            isArchived: !!g.isArchived,
+            whoChosen: !!g.whoChosen,
+            ...(keys ? { memberKeys: keys } : {}),
+            ...(why ? { rejected: why } : {}),
+          };
         })
       : [];
   } catch {

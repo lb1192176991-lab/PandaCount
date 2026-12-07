@@ -400,6 +400,40 @@ describe('nome protetto: sessione', () => {
     expect(t.session.whoRejected()).toBeNull();
   });
 
+  it('l\'avviso del nome rifiutato resta anche ricaricando l\'app, finché non si sceglie di nuovo', async () => {
+    const server = fakeServer(people());
+    server.members[0].deviceKeys = [KEY];
+    const t = setup(server);
+    t.devices.update('g1', { memberId: ANNA, whoChosen: true });
+    t.devices.setMemberKey('g1', ANNA, KEY);
+    await t.session.ensureLoaded();
+
+    server.members[0].deviceKeys = []; // reset dall'amministrazione, visto da una richiesta in background
+    await t.session.refresh();
+    expect(t.session.whoRejected()).toEqual({ name: 'Anna', hadKey: true });
+
+    // App ricaricata: niente stato in memoria, si riparte da localStorage.
+    const reloaded = setup(server);
+    expect(readGroups(localStorage)[0]).toMatchObject({ memberId: null, rejected: { name: 'Anna', hadKey: true } });
+    expect(reloaded.session.whoRejected()).toEqual({ name: 'Anna', hadKey: true });
+    reloaded.session.chooseMember(null); // "Sto solo guardando" è una risposta: l'avviso sparisce
+    expect(reloaded.session.whoRejected()).toBeNull();
+    expect(localStorage.getItem(GROUPS_KEY)).not.toContain('rejected');
+  });
+
+  it('nome rifiutato e poi ripreso da un link personale: l\'avviso vecchio non si mostra più', () => {
+    const t = setup(fakeServer(people()));
+    t.devices.update('g1', { memberId: null, whoChosen: false, rejected: { name: 'Anna', hadKey: true } });
+    expect(t.session.whoRejected()).toEqual({ name: 'Anna', hadKey: true });
+    t.devices.update('g1', { memberId: ANNA, whoChosen: true });
+    expect(t.session.whoRejected()).toBeNull();
+  });
+
+  it('valori non validi per l\'avviso in localStorage si scartano', () => {
+    localStorage.setItem(GROUPS_KEY, JSON.stringify([{ groupId: 'g1', token: TOKEN, name: 'M', memberId: null, rejected: { name: 3 } }]));
+    expect(readGroups(localStorage)[0].rejected).toBeUndefined();
+  });
+
   it('nome protetto da un altro dispositivo mentre lo si usava: si torna a "Chi sei?" anche da una richiesta qualsiasi', async () => {
     const server = fakeServer(people());
     const t = setup(server);
