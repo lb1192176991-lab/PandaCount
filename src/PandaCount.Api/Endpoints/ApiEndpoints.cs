@@ -31,10 +31,13 @@ public static class ApiEndpoints
         MapMemberKeys(tenant.MapGroup("/members/{id:guid}/keys").WithTags("Nomi protetti"));
         MapEntries(tenant.MapGroup("/entries").WithTags("Movimenti"));
         MapBalances(tenant.MapGroup("").WithTags("Saldi"));
+        tenant.MapGroup("/stats").WithTags("Statistiche").MapStats();
         MapAudit(tenant.MapGroup("/audit").WithTags("Storico"));
         MapImportExport(tenant.MapGroup("").WithTags("Import ed export").RequireRateLimiting(RateLimits.ImportExport));
         MapAdmin(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
         MapAdminMembers(api.MapGroup("/admin/groups").WithTags("Amministrazione"));
+        api.MapGroup("/admin/groups").WithTags("Amministrazione").MapBackup();
+        api.MapRevertEndpoints(tenant);
 
         // Qualsiasi altro /api/* risponde 404 (e non l'index.html del frontend).
         api.Map("/{**rest}", () => TypedResults.Problem(statusCode: StatusCodes.Status404NotFound, title: "Endpoint inesistente."))
@@ -159,6 +162,10 @@ public static class ApiEndpoints
             .WithName("ListCategories")
             .WithSummary("Categorie già usate nei movimenti.");
 
+        g.MapGet("/currencies", (EntryService s, CancellationToken ct) => s.CurrenciesAsync(ct))
+            .WithName("ListEntryCurrencies")
+            .WithSummary("Valute originali già usate nei movimenti del gruppo, con l'ultimo cambio usato (la più recente per prima).");
+
         g.MapGet("/{id:guid}", (Guid id, EntryService s, CancellationToken ct) => s.GetAsync(id, ct))
             .WithName("GetEntry")
             .ProducesProblem(StatusCodes.Status404NotFound);
@@ -173,18 +180,20 @@ public static class ApiEndpoints
 
         g.MapPut("/{id:guid}", (Guid id, EntryRequest req, EntryService s, CancellationToken ct) => s.UpdateAsync(id, req, ct))
             .WithName("UpdateEntry")
+            .WithSummary("Modifica un movimento. Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict.")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);
 
-        g.MapDelete("/{id:guid}", async Task<NoContent> (Guid id, EntryService s, CancellationToken ct) =>
+        g.MapDelete("/{id:guid}", async Task<NoContent> (Guid id, EntryService s, CancellationToken ct, int? expectedVersion = null) =>
             {
-                await s.DeleteAsync(id, ct);
+                await s.DeleteAsync(id, expectedVersion, ct);
                 return TypedResults.NoContent();
             })
             .WithName("DeleteEntry")
-            .WithSummary("Cancellazione logica (ripristinabile).")
-            .ProducesProblem(StatusCodes.Status404NotFound);
+            .WithSummary("Cancellazione logica (ripristinabile). Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict.")
+            .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict);
 
         g.MapPost("/{id:guid}/restore", (Guid id, EntryService s, CancellationToken ct) => s.RestoreAsync(id, ct))
             .WithName("RestoreEntry")
@@ -239,7 +248,7 @@ public static class ApiEndpoints
                 return TypedResults.File(bytes, "application/json", FileName("movimenti", "json"));
             })
             .WithName("ExportEntriesJson")
-            .WithSummary("Movimenti nello stesso formato dell'import Tricount (importi decimali).")
+            .WithSummary("Movimenti nello stesso formato dell'import Tricount (importi decimali); i movimenti in valuta estera hanno in più valuta, importi originali e cambio.")
             .Produces<List<TricountEntry>>(StatusCodes.Status200OK, "application/json");
 
         g.MapGet("/export/entries.csv", async ([AsParameters] EntryFilter filter, ExportService s, ILogger<ExportService> log, CancellationToken ct) =>
@@ -290,9 +299,10 @@ public static class ApiEndpoints
 
         g.MapPut("/{id:guid}", (Guid id, UpdateGroupRequest req, AdminService s, CancellationToken ct) => s.UpdateAsync(id, req, ct))
             .WithName("AdminUpdateGroup")
-            .WithSummary("Rinomina e/o archivia un gruppo (archiviato = sola lettura).")
+            .WithSummary("Rinomina e/o archivia un gruppo (archiviato = sola lettura), o ne corregge la valuta (gli importi non vengono convertiti).")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
+            .ProducesProblem(StatusCodes.Status409Conflict)
             .ProducesProblem(StatusCodes.Status503ServiceUnavailable);
 
         g.MapPost("/{id:guid}/rotate-token", (Guid id, AdminService s, CancellationToken ct) => s.RotateTokenAsync(id, ct))

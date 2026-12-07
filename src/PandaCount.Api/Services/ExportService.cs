@@ -33,6 +33,13 @@ public sealed class ExportService(EntryService entries, AuditService audit)
             PaidBy = e.PaidBy!.Name,
             Total = Money.ToDecimal(e.TotalCents),
             Shares = e.Shares.ToDictionary(s => s.Member!.Name, s => Money.ToDecimal(s.AmountCents)),
+            // Movimenti in valuta estera: i campi in più fanno sì che il file reimportato li conservi.
+            OriginalCurrency = e.OriginalCurrency,
+            OriginalTotal = e.OriginalTotalCents is { } originalTotal ? Money.ToDecimal(originalTotal) : null,
+            ExchangeRate = Money.NormalizeRate(e.ExchangeRate),
+            OriginalShares = e.OriginalCurrency is null
+                ? null
+                : e.Shares.ToDictionary(s => s.Member!.Name, s => Money.ToDecimal(s.OriginalAmountCents ?? 0)),
             Deleted = e.DeletedAt is not null,
         }).ToList();
     }
@@ -42,7 +49,8 @@ public sealed class ExportService(EntryService entries, AuditService audit)
 
     /// <summary>
     /// CSV per Excel in italiano: separatore ';', BOM UTF-8, importi con la virgola,
-    /// una colonna per membro con la sua quota.
+    /// una colonna per membro con la sua quota. Totale e quote sono nella valuta del gruppo; per i movimenti in
+    /// valuta estera le colonne "Valuta originale", "Totale originale" e "Cambio" dicono da dove arrivano.
     /// </summary>
     public async Task<byte[]> EntriesCsvAsync(EntryFilter filter, CancellationToken ct)
     {
@@ -54,7 +62,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
             .ToList();
 
         var sb = new StringBuilder();
-        var header = new List<string> { "Data", "Tipo", "Descrizione", "Categoria", "Pagato da", "Totale" };
+        var header = new List<string> { "Data", "Tipo", "Descrizione", "Categoria", "Pagato da", "Totale", "Valuta originale", "Totale originale", "Cambio" };
         header.AddRange(memberNames.Select(Text));
         if (filter.IncludeDeleted == true) header.Add("Cancellato il");
         AppendRow(sb, header);
@@ -70,6 +78,9 @@ public sealed class ExportService(EntryService entries, AuditService audit)
                 Text(e.Category ?? ""),
                 Text(e.PaidBy!.Name),
                 Money.FormatCsv(e.TotalCents),
+                e.OriginalCurrency ?? "",
+                e.OriginalTotalCents is { } originalTotal ? Money.FormatCsv(originalTotal) : "",
+                e.ExchangeRate is { } rate ? Money.FormatRateCsv(rate) : "",
             };
             row.AddRange(memberNames.Select(n => shares.TryGetValue(n, out var c) ? Money.FormatCsv(c) : ""));
             if (filter.IncludeDeleted == true) row.Add(e.DeletedAt is { } d ? FormatLocal(d) : "");
@@ -89,7 +100,7 @@ public sealed class ExportService(EntryService entries, AuditService audit)
     {
         var list = await audit.Query(filter).ToListAsync(ct);
         var sb = new StringBuilder();
-        AppendRow(sb, ["Data e ora", "Attore", "Azione", "Tipo", "Id", "Prima", "Dopo", "Verificato"]);
+        AppendRow(sb, ["Data e ora", "Attore", "Azione", "Tipo", "Id", "Prima", "Dopo", "Evento annullato", "Operazione", "Verificato"]);
         foreach (var a in list)
         {
             AppendRow(sb,
@@ -101,6 +112,8 @@ public sealed class ExportService(EntryService entries, AuditService audit)
                 a.EntityId ?? "",
                 Text(a.Before ?? ""),
                 Text(a.After ?? ""),
+                a.RevertsEventId?.ToString(CultureInfo.InvariantCulture) ?? "",
+                a.BatchId?.ToString() ?? "",
                 a.ActorVerified ? "sì" : "no",
             ]);
         }

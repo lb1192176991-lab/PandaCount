@@ -928,3 +928,19 @@
 .member-row.is-archived .list__main {
   color: var(--color-text-muted);
 }
+
+/* --- Valuta estera --- */
+.entry__original,
+.shares__original {
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+}
+
+/* Componente figlio dentro una riga flex: i suoi elementi si dispongono come figli diretti della riga. */
+.contents {
+  display: contents;
+}
+
+.currency-edit {
+  flex: 1 1 100%;
+}

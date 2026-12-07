@@ -55,6 +55,12 @@ public enum AuditAction
 
     /// <summary>L'amministrazione ha azzerato le chiavi di un membro.</summary>
     [JsonStringEnumMemberName("memberKeysReset")] MemberKeysReset,
+
+    /// <summary>
+    /// Una modifica precedente è stata annullata: l'evento riporta l'entità a com'era prima e indica
+    /// l'evento annullato in <c>revertsEventId</c>.
+    /// </summary>
+    [JsonStringEnumMemberName("reverted")] Reverted,
 }
 
 /// <summary>Tipo di chiave di un membro.</summary>
@@ -126,6 +132,15 @@ public static class Limits
     public const int MaxNewMembersPerImport = 500;
 
     /// <summary>
+    /// Cambio massimo (unità di valuta del gruppo per 1 unità di valuta originale). Con 8 decimali sono al
+    /// massimo 15 cifre significative: il valore passa senza perdite anche per i Number di JavaScript.
+    /// </summary>
+    public const int MaxExchangeRate = 1_000_000;
+
+    /// <summary>Decimali massimi di un cambio.</summary>
+    public const int ExchangeRateDecimals = 8;
+
+    /// <summary>
     /// Testo ammesso nei campi a riga singola (nomi, descrizioni, categorie, filtri): niente caratteri
     /// di controllo (es. NUL) e niente surrogati UTF-16 isolati.
     /// </summary>
@@ -166,9 +181,19 @@ public static class PandaCountHeaders
     public const string NewMemberKey = "X-PandaCount-New-Member-Key";
 }
 
-/// <summary>Valori di <c>code</c> nei ProblemDetails dei 403 legati ai nomi protetti.</summary>
+/// <summary>Valori di <c>code</c> nei ProblemDetails: 403 legati ai nomi protetti e 409 di concorrenza sui movimenti.</summary>
 public static class ProblemCodes
 {
+    /// <summary>
+    /// 409: il movimento è stato modificato da qualcun altro (la versione attesa non è quella attuale, oppure
+    /// due richieste sono arrivate insieme). Quando è nota, il ProblemDetails porta la versione attuale in
+    /// <see cref="CurrentVersionExtension"/>.
+    /// </summary>
+    public const string EntryConflict = "entry_conflict";
+
+    /// <summary>Nome del campo del ProblemDetails con la versione attuale del movimento (<see cref="EntryConflict"/>).</summary>
+    public const string CurrentVersionExtension = "currentVersion";
+
     /// <summary>Il nome è protetto e la richiesta non ha <c>X-PandaCount-Member-Key</c>.</summary>
     public const string MemberKeyRequired = "member_key_required";
 
@@ -205,8 +230,11 @@ public sealed record AdminGroupDto(
 /// <summary>Creazione di un gruppo. Valuta ISO 4217 (default EUR).</summary>
 public sealed record CreateGroupRequest(string Name, string? Currency = null);
 
-/// <summary>Modifica di un gruppo: i campi null restano invariati. Un gruppo archiviato è in sola lettura.</summary>
-public sealed record UpdateGroupRequest(string? Name = null, bool? IsArchived = null);
+/// <summary>
+/// Modifica di un gruppo: i campi null restano invariati. Un gruppo archiviato è in sola lettura.
+/// <c>Currency</c> (ISO 4217) corregge solo l'etichetta della valuta: gli importi non vengono convertiti.
+/// </summary>
+public sealed record UpdateGroupRequest(string? Name = null, bool? IsArchived = null, string? Currency = null);
 
 /// <summary>Cancellazione definitiva: va ripetuto il nome esatto del gruppo.</summary>
 public sealed record DeleteGroupRequest(string ConfirmName);
@@ -249,8 +277,17 @@ public sealed record CreateMemberRequest(string Name);
 /// <summary>Modifica di un membro: i campi null restano invariati.</summary>
 public sealed record UpdateMemberRequest(string? Name = null, bool? IsArchived = null);
 
-public sealed record EntryShareDto(Guid MemberId, string MemberName, long AmountCents);
+/// <summary>
+/// Quota di un movimento. <c>AmountCents</c> è sempre nella valuta del gruppo. <c>OriginalAmountCents</c> c'è solo
+/// nei movimenti in valuta estera: è la quota nella valuta originale (la somma è <c>OriginalTotalCents</c>).
+/// </summary>
+public sealed record EntryShareDto(Guid MemberId, string MemberName, long AmountCents, long? OriginalAmountCents = null);
 
+/// <summary>
+/// Movimento. <c>TotalCents</c> e le quote sono sempre nella valuta del gruppo. <c>Version</c> parte da 1 e cresce
+/// di 1 a ogni modifica, eliminazione o ripristino. <c>OriginalCurrency</c>, <c>OriginalTotalCents</c> ed
+/// <c>ExchangeRate</c> sono valorizzati (tutti e tre) solo per i movimenti inseriti in valuta estera.
+/// </summary>
 public sealed record EntryDto(
     Guid Id,
     DateOnly Date,
@@ -263,7 +300,14 @@ public sealed record EntryDto(
     IReadOnlyList<EntryShareDto> Shares,
     DateTimeOffset CreatedAt,
     DateTimeOffset UpdatedAt,
-    DateTimeOffset? DeletedAt);
+    DateTimeOffset? DeletedAt,
+    int Version = 1,
+    string? OriginalCurrency = null,
+    long? OriginalTotalCents = null,
+    decimal? ExchangeRate = null);
+
+/// <summary>Valuta originale già usata nel gruppo, con il cambio dell'ultimo movimento che l'ha usata.</summary>
+public sealed record EntryCurrencyDto(string Currency, decimal ExchangeRate);
 
 /// <summary>Quota in ingresso: per <c>exact</c> serve <c>AmountCents</c>, per <c>weights</c> serve <c>Weight</c>, per <c>equal</c> basta <c>MemberId</c>.</summary>
 public sealed record ShareInput(
@@ -271,6 +315,16 @@ public sealed record ShareInput(
     [property: Range(0, Limits.MaxAmountCents)] long? AmountCents = null,
     [property: Range(1, Limits.MaxWeight)] int? Weight = null);
 
+/// <summary>
+/// Creazione o modifica di un movimento.
+/// <list type="bullet">
+/// <item><c>OriginalCurrency</c> + <c>ExchangeRate</c> (insieme, facoltativi): movimento in valuta estera. In quel caso
+/// <c>TotalCents</c> e gli <c>AmountCents</c> delle quote sono nella valuta ORIGINALE; il server converte nella valuta
+/// del gruppo. Il cambio è quante unità della valuta del gruppo vale 1 unità della valuta originale.</item>
+/// <item><c>ExpectedVersion</c> (facoltativo, solo in modifica): se non è la versione attuale del movimento la
+/// risposta è 409 con <c>code</c> <c>entry_conflict</c>.</item>
+/// </list>
+/// </summary>
 public sealed record EntryRequest(
     DateOnly Date,
     EntryType Type,
@@ -279,7 +333,10 @@ public sealed record EntryRequest(
     [property: Range(0, Limits.MaxAmountCents)] long TotalCents,
     SplitMode SplitMode,
     IReadOnlyList<ShareInput> Shares,
-    string? Category = null);
+    string? Category = null,
+    string? OriginalCurrency = null,
+    decimal? ExchangeRate = null,
+    int? ExpectedVersion = null);
 
 public sealed record BalanceDto(Guid MemberId, string MemberName, bool IsArchived, long PaidCents, long OwedCents, long BalanceCents);
 
@@ -287,6 +344,10 @@ public sealed record BalancesResponse(string Currency, IReadOnlyList<BalanceDto>
 
 public sealed record SettlementDto(Guid FromMemberId, string FromName, Guid ToMemberId, string ToName, long AmountCents);
 
+/// <summary>
+/// Evento dello storico. <c>RevertsEventId</c>: id dell'evento annullato (azione <c>reverted</c>).
+/// <c>BatchId</c>: uguale per tutti gli eventi nati dalla stessa operazione (es. un import).
+/// </summary>
 public sealed record AuditEventDto(
     long Id,
     DateTimeOffset CreatedAt,
@@ -297,7 +358,9 @@ public sealed record AuditEventDto(
     string? EntityId,
     JsonElement? Before,
     JsonElement? After,
-    bool ActorVerified = false);
+    bool ActorVerified = false,
+    long? RevertsEventId = null,
+    Guid? BatchId = null);
 
 /// <summary>Errore di una riga dell'import. <c>Row</c> parte da 1 (0 = errore sul file intero); <c>File</c> è il nome del file nel multipart.</summary>
 public sealed record ImportRowError(int Row, string Message, string? File = null);

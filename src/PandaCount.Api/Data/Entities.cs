@@ -85,7 +85,26 @@ public class Entry
     public Guid PaidById { get; set; }
     public Member? PaidBy { get; set; }
 
+    /// <summary>Totale nella valuta del gruppo (per i movimenti in valuta estera: il totale convertito).</summary>
     public long TotalCents { get; set; }
+
+    /// <summary>
+    /// Valuta originale (ISO 4217) di un movimento in valuta estera; null se è nella valuta del gruppo.
+    /// Valuta, totale originale e cambio sono tutti null o tutti valorizzati (check in database).
+    /// </summary>
+    public string? OriginalCurrency { get; set; }
+
+    /// <summary>Totale nella valuta originale, in centesimi.</summary>
+    public long? OriginalTotalCents { get; set; }
+
+    /// <summary>Unità della valuta del gruppo per 1 unità della valuta originale (numeric(18,8), mai double).</summary>
+    public decimal? ExchangeRate { get; set; }
+
+    /// <summary>
+    /// Versione: parte da 1 e cresce di 1 a ogni modifica, eliminazione o ripristino. È il token di concorrenza:
+    /// l'UPDATE vale solo se in database c'è ancora la versione letta.
+    /// </summary>
+    public int Version { get; set; } = 1;
 
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
@@ -104,7 +123,11 @@ public class EntryShare
     public Guid MemberId { get; set; }
     public Member? Member { get; set; }
 
+    /// <summary>Quota nella valuta del gruppo.</summary>
     public long AmountCents { get; set; }
+
+    /// <summary>Quota nella valuta originale: solo per i movimenti in valuta estera.</summary>
+    public long? OriginalAmountCents { get; set; }
 }
 
 /// <summary>
@@ -139,4 +162,10 @@ public class AuditEvent
 
     /// <summary>Snapshot JSON (jsonb) dopo la modifica.</summary>
     public string? After { get; set; }
+
+    /// <summary>Per l'azione <c>reverted</c>: id dell'evento annullato (stesso gruppo).</summary>
+    public long? RevertsEventId { get; set; }
+
+    /// <summary>Uguale per tutti gli eventi nati dalla stessa operazione (es. un import).</summary>
+    public Guid? BatchId { get; set; }
 }

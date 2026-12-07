@@ -1,23 +1,23 @@
-import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
+import { ChangeDetectionStrategy, Component, effect, inject, input, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { serverOrder } from '../core/split';
-import { type AuditEvent, type Entry, GroupApi, isNetworkError, unwrap } from '../core/api';
+import { ApiError, type AuditEvent, type Entry, GroupApi, isNetworkError, unwrap } from '../core/api';
+import { hasOriginal, rateFromApi, rateToInput } from '../core/currency';
 import { Connectivity } from '../core/connectivity';
-import { describeEvent } from '../core/audit';
 import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/format';
 import { DeviceGroups } from '../core/device-groups';
 import { OfflineStore } from '../core/offline-store';
 import { GroupSession } from '../core/session';
 import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui';
 import { Avatar } from '../shared/avatar';
-import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
+import { EntryHistory } from './entry-history';
 
 @Component({
   selector: 'app-entry-detail',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar, MoneyPipe, EventItem],
+  imports: [RouterLink, Icon, Avatar, MoneyPipe, EntryHistory],
   template: `
     <a class="back" routerLink="/movimenti"><app-icon name="chevronLeft" /> Movimenti</a>
 
@@ -31,6 +31,14 @@ import { MoneyPipe } from '../shared/pipes';
           <span class="badge" [class]="'badge badge--' + e.type">{{ typeLabel(e.type) }}</span>
           <h1 class="detail__title">{{ e.description }}</h1>
           <p class="detail__amount">{{ e.totalCents | money: session.currency() }}</p>
+          @if (original(e); as o) {
+            <p class="muted small" data-testid="original-amount">
+              {{ o.totalCents | money: o.currency }} · {{ e.totalCents | money: session.currency() }}
+              @if (o.rate) {
+                (cambio {{ o.rate }})
+              }
+            </p>
+          }
           <p class="muted">
             {{ dayLong(e.date) }}
             @if (e.category) {
@@ -63,6 +71,11 @@ import { MoneyPipe } from '../shared/pipes';
                     <span class="badge badge--primary">tu</span>
                   }
                 </span>
+                @if (original(e); as o) {
+                  @if (s.originalAmountCents !== null && s.originalAmountCents !== undefined) {
+                    <span class="shares__original">{{ s.originalAmountCents | money: o.currency }}</span>
+                  }
+                }
                 <span class="shares__amount">{{ s.amountCents | money: session.currency() }}</span>
               </li>
             }
@@ -91,21 +104,7 @@ import { MoneyPipe } from '../shared/pipes';
           }
         }
 
-        <section class="card">
-          <h2 class="card__title">Storico delle modifiche</h2>
-          @if (savedHistory()) {
-            <p class="muted small">Senza rete si vedono solo le modifiche salvate su questo dispositivo.</p>
-          }
-          @if (history().length) {
-            <ol class="events">
-              @for (ev of history(); track ev.id) {
-                <li><app-event-item [event]="ev" [linkEntries]="false" /></li>
-              }
-            </ol>
-          } @else {
-            <p class="muted">Nessuna modifica registrata.</p>
-          }
-        </section>
+        <app-entry-history [events]="events()" [saved]="savedHistory()" />
       </article>
     } @else if (!error()) {
       <p class="muted center" role="status">Caricamento…</p>
@@ -126,12 +125,7 @@ export class EntryDetailPage {
   protected readonly entry = signal<Entry | null>(null);
   /** Lo storico mostrato viene dalle attività salvate sul dispositivo (può essere parziale). */
   protected readonly savedHistory = signal(false);
-  private readonly events = signal<AuditEvent[]>([]);
-  protected readonly history = computed(() =>
-    this.events()
-      .map((ev) => describeEvent(ev, this.session.currency()))
-      .reverse(),
-  );
+  protected readonly events = signal<AuditEvent[]>([]);
   protected readonly error = signal('');
   protected readonly busy = signal(false);
 
@@ -196,6 +190,13 @@ export class EntryDetailPage {
     return serverOrder(e.shares.map((s) => ({ ...s, id: s.memberId, name: s.memberName })));
   }
 
+  /** Importo nella valuta in cui il movimento è stato inserito, se diversa da quella del gruppo. */
+  protected original(e: Entry): { currency: string; totalCents: number; rate: string } | null {
+    if (!hasOriginal(e)) return null;
+    const rate = rateFromApi(e.exchangeRate);
+    return { currency: e.originalCurrency, totalCents: e.originalTotalCents, rate: rate ? rateToInput(rate) : '' };
+  }
+
   protected typeLabel(t: string): string {
     return ENTRY_TYPE_LABEL[t] ?? t;
   }
@@ -223,11 +224,18 @@ export class EntryDetailPage {
     if (!ok) return;
     this.busy.set(true);
     try {
-      await unwrap(this.api.client.DELETE('/api/entries/{id}', { params: { path: { id: e.id } } }));
+      // Con la versione vista dall'utente: se nel frattempo qualcuno ha cambiato il movimento il server rifiuta (409).
+      // I movimenti salvati sul dispositivo prima della concorrenza non hanno `version`: si elimina come prima.
+      const query = e.version ? { expectedVersion: e.version } : {};
+      await unwrap(this.api.client.DELETE('/api/entries/{id}', { params: { path: { id: e.id }, query } }));
       this.session.changed();
       this.toasts.show('Movimento eliminato.', 'success', { label: 'Annulla', run: () => void this.restore(e) });
     } catch (err) {
-      this.toasts.error(err);
+      if (err instanceof ApiError && err.status === 409 && err.code === 'entry_conflict') {
+        // Niente eliminazione alla cieca: si mostra il movimento com'è adesso e l'utente decide di nuovo.
+        this.toasts.show('Il movimento è stato modificato da qualcun altro: non è stato eliminato. Ecco com\'è adesso.', 'error');
+        await this.load(e.id);
+      } else this.toasts.error(err);
     } finally {
       this.busy.set(false);
     }

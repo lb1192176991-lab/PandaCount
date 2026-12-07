@@ -1,8 +1,9 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, signal, untracked } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
-import { type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
+import { ApiError, type Entry, type EntryType, GroupApi, type Member, type Schemas, unwrap } from '../core/api';
+import { convertTotal, hasOriginal, normalizeCurrency, parseRate, rateFromApi, rateToInput } from '../core/currency';
 import { plural, today } from '../core/format';
-import { centsToInput, formatCents, parseAmount, parseCents } from '../core/money';
+import { MAX_AMOUNT_CENTS, centsToInput, formatCents, parseAmount, parseCents } from '../core/money';
 import { Connectivity } from '../core/connectivity';
 import { GroupSession } from '../core/session';
 import { type SplitMode, previewSplit, serverOrder } from '../core/split';
@@ -17,6 +18,8 @@ interface ParticipantState {
 }
 
 const MAX_WEIGHT = 1_000_000;
+/** `code` del 409 quando il movimento è cambiato dopo l'apertura del form (ProblemCodes sul server). */
+export const ENTRY_CONFLICT = 'entry_conflict';
 
 @Component({
   selector: 'app-entry-form',
@@ -67,20 +70,22 @@ const MAX_WEIGHT = 1_000_000;
 
         <div class="grid-2">
           <label class="field">
-            <span class="field__label">Importo ({{ session.currency() }})</span>
+            <span class="field__label">Importo ({{ displayCurrency() }})</span>
             <input
               class="input input--amount"
               inputmode="decimal"
               autocomplete="off"
               placeholder="0,00"
               [value]="amountText()"
-              (input)="amountText.set(value($event))"
+              (input)="setAmountText(value($event))"
               [attr.aria-invalid]="touched() && totalCents() === null"
               aria-describedby="amount-help"
             />
             <span id="amount-help" class="field__help" [class.field__help--error]="amountText() !== '' && totalCents() === null">
               @if (amountText() !== '' && amountError(); as err) {
                 {{ err }}
+              } @else if (convertedText(); as converted) {
+                <span data-testid="converted">= {{ converted }}</span> nei saldi del gruppo
               } @else {
                 Es. 12,50
               }
@@ -90,6 +95,62 @@ const MAX_WEIGHT = 1_000_000;
             <span class="field__label">Data</span>
             <input class="input" type="date" required [value]="date()" (change)="date.set(value($event))" />
           </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span class="field__label">Valuta</span>
+            <input
+              class="input"
+              list="currencies"
+              maxlength="3"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              [value]="currencyText()"
+              (input)="setCurrency(value($event))"
+              [attr.aria-invalid]="!!currencyError()"
+              aria-describedby="currency-help"
+            />
+            <datalist id="currencies">
+              @for (c of currencyOptions(); track c) {
+                <option [value]="c"></option>
+              }
+            </datalist>
+            <span id="currency-help" class="field__help" [class.field__help--error]="!!currencyError()">
+              @if (currencyError()) {
+                {{ currencyError() }}
+              } @else if (foreignCurrency()) {
+                Saldi e quote restano in {{ session.currency() }}, convertiti con il cambio.
+              } @else {
+                {{ session.currency() }} è la valuta del gruppo. Per una spesa in un'altra valuta scrivi il codice, es. USD.
+              }
+            </span>
+          </label>
+          @if (foreignCurrency(); as fc) {
+            <label class="field">
+              <span class="field__label">Cambio: 1 {{ fc }} in {{ session.currency() }}</span>
+              <input
+                class="input input--amount"
+                inputmode="decimal"
+                autocomplete="off"
+                placeholder="0,0000"
+                [value]="rateText()"
+                (input)="setRate(value($event))"
+                [attr.aria-invalid]="(touched() || rateText() !== '') && !rate()"
+                aria-describedby="rate-help"
+              />
+              <span id="rate-help" class="field__help" [class.field__help--error]="rateText() !== '' && !rate()">
+                @if (rateText() !== '' && rateError(); as err) {
+                  {{ err }}
+                } @else if (rateFromHistory()) {
+                  Ultimo cambio usato per {{ fc }}: controlla che valga ancora.
+                } @else {
+                  Quanto vale 1 {{ fc }} in {{ session.currency() }}, es. 0,9225.
+                }
+              </span>
+            </label>
+          }
         </div>
 
         <div class="grid-2">
@@ -131,7 +192,7 @@ const MAX_WEIGHT = 1_000_000;
             <legend class="split__legend">{{ sharesLabel() }}</legend>
             <div class="segmented segmented--full" role="radiogroup" aria-label="Modalità di divisione">
               @for (m of modes; track m.value) {
-                <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="mode() === m.value" (click)="mode.set(m.value)">
+                <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="mode() === m.value" (click)="setMode(m.value)">
                   {{ m.label }}
                 </button>
               }
@@ -187,7 +248,30 @@ const MAX_WEIGHT = 1_000_000;
                 </li>
               }
             </ul>
+            @if (mode() === 'exact' && manualShares()) {
+              <button type="button" class="btn btn--small btn--ghost" (click)="resetExact()">Dividi in parti uguali</button>
+            }
           </fieldset>
+        }
+
+        @if (conflict()) {
+          <div class="card stack conflict" role="alert">
+            <p class="banner banner--danger">
+              <app-icon name="alert" />
+              <span>
+                Qualcun altro ha modificato questo movimento mentre lo stavi modificando. Puoi ricaricarlo per vedere com'è adesso,
+                oppure salvare la tua versione sopra la sua.
+              </span>
+            </p>
+            <div class="row">
+              <button type="button" class="btn btn--small btn--ghost" [disabled]="saving() || offline()" (click)="reloadEntry()">
+                Ricarica (perdi le tue modifiche)
+              </button>
+              <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="saving() || offline()" (click)="overwrite()">
+                Sovrascrivi comunque
+              </button>
+            </div>
+          </div>
         }
 
         @if (serverError()) {
@@ -250,6 +334,24 @@ export class EntryFormPage {
   private readonly original = signal<Entry | null>(null);
   protected readonly categories = signal<string[]>([]);
 
+  /** Valuta scritta nel form: quella del gruppo, oppure un codice ISO diverso (movimento in valuta estera). */
+  protected readonly currencyText = signal('');
+  protected readonly rateText = signal('');
+  /** Valute estere già usate nel gruppo con l'ultimo cambio (GET /api/entries/currencies). */
+  private readonly usedCurrencies = signal<Schemas['EntryCurrencyDto'][]>([]);
+  /** Il cambio nel campo l'ha messo il form (ultimo usato, o quello salvato): cambiando valuta si sostituisce. */
+  private rateAuto = true;
+  /** Il cambio mostrato è l'ultimo usato per quella valuta: il form invita a controllarlo. */
+  protected readonly rateFromHistory = signal(false);
+
+  /**
+   * L'utente ha scritto a mano almeno una quota in modalità «Importi» (o il movimento salvato era già a importi
+   * esatti): da quel momento le quote non si ricalcolano più da sole.
+   */
+  protected readonly manualShares = signal(false);
+  /** Il salvataggio è stato rifiutato perché il movimento è cambiato nel frattempo (409 entry_conflict). */
+  protected readonly conflict = signal(false);
+
   protected readonly ready = signal(false);
   protected readonly loadError = signal('');
   protected readonly offline = inject(Connectivity).offline;
@@ -261,6 +363,33 @@ export class EntryFormPage {
   protected readonly totalCents = computed(() => parseCents(this.amountText()));
   protected readonly amountError = computed(() => parseAmount(this.amountText()).error ?? '');
   protected readonly simpleTransfer = computed(() => this.type() === 'transfer' && !this.multiTransfer());
+
+  /** Codice della valuta estera, o null se il movimento è nella valuta del gruppo (o il codice non è valido). */
+  protected readonly foreignCurrency = computed(() => {
+    const code = normalizeCurrency(this.currencyText());
+    return code && code !== this.session.currency().toUpperCase() ? code : null;
+  });
+  protected readonly currencyError = computed(() =>
+    this.currencyText().trim() !== '' && !normalizeCurrency(this.currencyText()) ? 'La valuta è un codice di tre lettere, es. USD.' : '',
+  );
+  /** Valuta in cui si scrivono totale e quote. */
+  protected readonly displayCurrency = computed(() => this.foreignCurrency() ?? this.session.currency());
+  protected readonly currencyOptions = computed(() => {
+    const group = this.session.currency();
+    return [group, ...this.usedCurrencies().map((c) => c.currency).filter((c) => c !== group)];
+  });
+  protected readonly rate = computed(() => (this.foreignCurrency() ? parseRate(this.rateText()).rate : null));
+  protected readonly rateError = computed(() => parseRate(this.rateText()).error ?? '');
+  /** Totale nella valuta del gruppo come lo calcolerà il server; null se non c'è valuta estera o manca un dato. */
+  protected readonly convertedCents = computed(() => {
+    const total = this.totalCents();
+    const rate = this.rate();
+    return total === null || !rate ? null : convertTotal(total, rate);
+  });
+  protected readonly convertedText = computed(() => {
+    const cents = this.convertedCents();
+    return cents === null ? '' : formatCents(cents, this.session.currency());
+  });
 
   /** Membri attivi più gli archiviati già presenti nel movimento che si modifica. */
   protected readonly members = computed<Member[]>(() => {
@@ -282,7 +411,7 @@ export class EntryFormPage {
 
   protected readonly remainder = computed<{ main: string; sub: string; tone: 'ok' | 'warn' | 'error' | 'neutral' }>(() => {
     const total = this.totalCents();
-    const cur = this.session.currency();
+    const cur = this.displayCurrency();
     if (total === null) return { main: 'Inserisci l\'importo', sub: '', tone: 'neutral' };
     if (this.simpleTransfer()) {
       const to = this.members().find((m) => m.id === this.transferTo());
@@ -332,6 +461,14 @@ export class EntryFormPage {
       void unwrap(this.api.client.GET('/api/entries/categories'))
         .then((c) => this.categories.set(c))
         .catch(() => undefined);
+      void unwrap(this.api.client.GET('/api/entries/currencies'))
+        .then((c) => {
+          this.usedCurrencies.set(c);
+          // La valuta è stata scritta prima che arrivasse l'elenco: il cambio si precompila adesso.
+          if (this.foreignCurrency() && this.rateText() === '') this.prefillRate();
+        })
+        .catch(() => undefined);
+      this.currencyText.set(this.session.currency());
       if (id) {
         const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
         if (e.deletedAt) throw new Error('Il movimento è stato eliminato: ripristinalo prima di modificarlo.');
@@ -350,13 +487,24 @@ export class EntryFormPage {
   }
 
   private fill(e: Entry): void {
+    // Movimento in valuta estera: nel form tornano totale e quote ORIGINALI, con valuta e cambio salvati, così
+    // salvare senza cambiare nulla fa ricalcolare al server gli stessi identici importi.
+    const savedRate = hasOriginal(e) ? rateFromApi(e.exchangeRate) : null;
+    const foreign = hasOriginal(e) && savedRate ? e : null;
+    const total = foreign ? foreign.originalTotalCents : e.totalCents;
+    this.currencyText.set(foreign ? foreign.originalCurrency : this.session.currency());
+    this.rateText.set(savedRate && foreign ? rateToInput(savedRate) : '');
+    this.rateAuto = true;
+    this.rateFromHistory.set(false);
     this.type.set(e.type);
     this.description.set(e.description);
-    this.amountText.set(centsToInput(e.totalCents));
+    this.amountText.set(centsToInput(total));
     this.date.set(e.date);
     this.category.set(e.category ?? '');
     this.paidById.set(e.paidById);
-    const shares = new Map(e.shares.map((s) => [s.memberId, s.amountCents]));
+    const shares = new Map(e.shares.map((s) => [s.memberId, foreign ? (s.originalAmountCents ?? s.amountCents) : s.amountCents]));
+    this.multiTransfer.set(false);
+    this.transferTo.set('');
     if (e.type === 'transfer' && e.shares.length === 1) {
       this.transferTo.set(e.shares[0].memberId);
     } else if (e.type === 'transfer') {
@@ -370,9 +518,64 @@ export class EntryFormPage {
     this.state.set(st);
     // Se gli importi sono esattamente quelli di una divisione in parti uguali, si riapre in quella modalità.
     const participants = this.members().filter((m) => shares.has(m.id));
-    const equal = previewSplit('equal', e.totalCents, participants);
+    const equal = previewSplit('equal', total, participants);
     const isEqual = equal.lines.every((l) => shares.get(l.memberId) === l.amountCents);
     this.mode.set(isEqual && participants.length > 0 && e.type !== 'transfer' ? 'equal' : 'exact');
+    // Un movimento salvato con importi esatti resta com'è: le sue quote valgono come scritte a mano.
+    this.manualShares.set(this.mode() === 'exact');
+  }
+
+  protected setAmountText(text: string): void {
+    this.amountText.set(text);
+    this.prefillExact();
+  }
+
+  protected setMode(mode: SplitMode): void {
+    this.mode.set(mode);
+    this.prefillExact();
+  }
+
+  /**
+   * Modalità «Importi»: finché nessuna quota è stata scritta a mano i campi mostrano la divisione in parti
+   * uguali del totale tra i selezionati, con lo stesso calcolo e lo stesso resto di «In parti uguali»
+   * (previewSplit: ordine del server). Si richiama entrando nella modalità e quando cambiano il totale o i
+   * selezionati; dopo la prima modifica a mano non tocca più nulla.
+   */
+  private prefillExact(): void {
+    if (this.mode() !== 'exact' || this.manualShares()) return;
+    const total = this.totalCents();
+    const st = this.state();
+    const included = this.members().filter((m) => st[m.id]?.on);
+    const lines = total && included.length ? previewSplit('equal', total, included).lines : [];
+    const amounts = new Map(lines.map((l) => [l.memberId, centsToInput(l.amountCents)]));
+    this.state.set(Object.fromEntries(Object.entries(st).map(([id, p]) => [id, { ...p, amount: amounts.get(id) ?? '' }])));
+  }
+
+  /** «Dividi in parti uguali»: butta le quote scritte a mano e torna alla precompilazione automatica. */
+  protected resetExact(): void {
+    this.manualShares.set(false);
+    this.prefillExact();
+  }
+
+  protected setCurrency(text: string): void {
+    const before = this.foreignCurrency();
+    this.currencyText.set(text.toUpperCase());
+    if (this.foreignCurrency() !== before && (this.rateAuto || this.rateText() === '')) this.prefillRate();
+  }
+
+  /** Cambio precompilato con l'ultimo usato per la valuta scelta (vuoto se non è mai stata usata). */
+  private prefillRate(): void {
+    const code = this.foreignCurrency();
+    const last = code ? rateFromApi(this.usedCurrencies().find((c) => c.currency === code)?.exchangeRate) : null;
+    this.rateText.set(last ? rateToInput(last) : '');
+    this.rateAuto = true;
+    this.rateFromHistory.set(last !== null);
+  }
+
+  protected setRate(text: string): void {
+    this.rateText.set(text);
+    this.rateAuto = false;
+    this.rateFromHistory.set(false);
   }
 
   protected payerLabel(): string {
@@ -391,18 +594,21 @@ export class EntryFormPage {
 
   protected amountFor(memberId: string): string {
     const line = this.preview().lines.find((l) => l.memberId === memberId);
-    return line ? formatCents(line.amountCents, this.session.currency()) : '';
+    return line ? formatCents(line.amountCents, this.displayCurrency()) : '';
   }
 
   protected toggle(memberId: string, on: boolean): void {
     this.state.update((s) => ({ ...s, [memberId]: { ...(s[memberId] ?? { amount: '', weight: 1 }), on } }));
+    this.prefillExact();
   }
 
   protected setAll(on: boolean): void {
     this.state.update((s) => Object.fromEntries(this.members().map((m) => [m.id, { ...(s[m.id] ?? { amount: '', weight: 1 }), on }])));
+    this.prefillExact();
   }
 
   protected setAmount(memberId: string, amount: string): void {
+    this.manualShares.set(true);
     this.state.update((s) => ({ ...s, [memberId]: { ...s[memberId], amount } }));
   }
 
@@ -427,13 +633,20 @@ export class EntryFormPage {
   }
 
   /** Corpo della richiesta, o il primo errore da mostrare. */
-  private buildRequest(): Schemas['EntryRequest'] | string {
+  private buildRequest(overwrite: boolean): Schemas['EntryRequest'] | string {
     const total = this.totalCents();
     if (!this.description().trim()) return 'Scrivi una descrizione.';
     if (total === null) return this.amountError() || 'Importo non valido.';
     if (total === 0) return 'L\'importo deve essere maggiore di zero.';
     if (!this.paidById()) return 'Scegli chi ha pagato.';
     if (!/^\d{4}-\d{2}-\d{2}$/.test(this.date())) return 'Scegli una data.';
+    if (this.currencyError()) return this.currencyError();
+    const foreign = this.foreignCurrency();
+    const rate = this.rate();
+    if (foreign && !rate) return this.rateError() || 'Cambio non valido.';
+    if (foreign && rate && convertTotal(total, rate) > MAX_AMOUNT_CENTS) {
+      return `Importo convertito troppo grande: il massimo è ${formatCents(MAX_AMOUNT_CENTS, this.session.currency())}.`;
+    }
     const base = {
       date: this.date(),
       type: this.type(),
@@ -441,6 +654,11 @@ export class EntryFormPage {
       paidById: this.paidById(),
       totalCents: total,
       category: this.simpleTransfer() ? (this.original()?.category ?? null) : this.category().trim() || null,
+      // Con la valuta estera totale e quote esatte sono nella valuta originale: li converte il server.
+      // Il cambio viaggia come numero JSON: ha al massimo 15 cifre significative, quindi arriva identico.
+      ...(foreign && rate ? { originalCurrency: foreign, exchangeRate: Number(rate.text) } : {}),
+      // In modifica: il server rifiuta con 409 se il movimento è cambiato da quando è stato aperto.
+      ...(this.id() && !overwrite && this.original()?.version ? { expectedVersion: this.original()?.version } : {}),
     };
     if (this.simpleTransfer()) {
       if (!this.transferTo()) return 'Scegli a chi vanno i soldi.';
@@ -465,14 +683,47 @@ export class EntryFormPage {
 
   protected async save(e: Event): Promise<void> {
     e.preventDefault();
+    await this.submit(false);
+  }
+
+  /** «Sovrascrivi comunque»: ripete il salvataggio senza expectedVersion, così vince questa versione. */
+  protected async overwrite(): Promise<void> {
+    await this.submit(true);
+  }
+
+  /** «Ricarica»: rilegge il movimento com'è adesso e lo rimette nel form al posto delle modifiche fatte qui. */
+  protected async reloadEntry(): Promise<void> {
+    const id = this.id();
+    if (!id) return;
+    this.saving.set(true);
+    this.serverError.set('');
+    try {
+      const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
+      this.conflict.set(false);
+      if (e.deletedAt) {
+        this.loadError.set('Il movimento è stato eliminato: ripristinalo prima di modificarlo.');
+        return;
+      }
+      this.original.set(e);
+      this.fill(e);
+      this.touched.set(false);
+    } catch (err) {
+      this.serverError.set(err instanceof Error ? err.message : 'Errore.');
+    } finally {
+      this.saving.set(false);
+    }
+  }
+
+  private async submit(overwrite: boolean): Promise<void> {
     this.touched.set(true);
     this.serverError.set('');
-    const req = this.buildRequest();
+    const req = this.buildRequest(overwrite);
     if (typeof req === 'string') {
       this.serverError.set(req);
       return;
     }
     this.saving.set(true);
+    this.conflict.set(false);
     try {
       const id = this.id();
       const saved = id
@@ -482,7 +733,9 @@ export class EntryFormPage {
       this.toasts.show(id ? 'Modifiche salvate.' : 'Movimento aggiunto.', 'success');
       await this.router.navigate(['/movimenti', saved.id], { replaceUrl: true });
     } catch (err) {
-      this.serverError.set(err instanceof Error ? err.message : 'Errore.');
+      // Il form resta com'è: l'utente sceglie se ricaricare o sovrascrivere.
+      if (err instanceof ApiError && err.status === 409 && err.code === ENTRY_CONFLICT) this.conflict.set(true);
+      else this.serverError.set(err instanceof Error ? err.message : 'Errore.');
     } finally {
       this.saving.set(false);
     }

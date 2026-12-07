@@ -67,7 +67,18 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             {
                 t.HasCheckConstraint("ck_entries_type", "type IN ('expense', 'transfer', 'income')");
                 t.HasCheckConstraint("ck_entries_total_cents", "total_cents >= 0");
+                t.HasCheckConstraint("ck_entries_version", "version >= 1");
+                // Valuta originale, totale originale e cambio: tutti null o tutti valorizzati (e sensati).
+                // IS NOT NULL espliciti: un confronto con NULL dà NULL, che per un check non è una violazione.
+                // COLLATE "C": senza, in alcune localizzazioni [A-Z] comprende anche le minuscole.
+                t.HasCheckConstraint("ck_entries_original_currency",
+                    "(original_currency IS NULL AND original_total_cents IS NULL AND exchange_rate IS NULL) OR " +
+                    "(original_currency IS NOT NULL AND original_total_cents IS NOT NULL AND exchange_rate IS NOT NULL AND " +
+                    "original_currency COLLATE \"C\" ~ '^[A-Z]{3}$' AND original_total_cents >= 0 AND exchange_rate > 0)");
             });
+            e.Property(x => x.OriginalCurrency).HasMaxLength(3).IsFixedLength();
+            e.Property(x => x.ExchangeRate).HasPrecision(18, 8);
+            e.Property(x => x.Version).HasDefaultValue(1).IsConcurrencyToken();
             e.Property(x => x.Type).HasMaxLength(20).IsRequired().HasConversion(WireConverter<EntryType>());
             e.Property(x => x.Description).HasMaxLength(500).IsRequired();
             e.Property(x => x.Category).HasMaxLength(100);
@@ -80,7 +91,11 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
 
         b.Entity<EntryShare>(e =>
         {
-            e.ToTable("entry_shares", t => t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0"));
+            e.ToTable("entry_shares", t =>
+            {
+                t.HasCheckConstraint("ck_entry_shares_amount_cents", "amount_cents >= 0");
+                t.HasCheckConstraint("ck_entry_shares_original_amount_cents", "original_amount_cents IS NULL OR original_amount_cents >= 0");
+            });
             e.HasKey(x => new { x.EntryId, x.MemberId });
             e.HasOne(x => x.Member).WithMany().HasForeignKey(x => x.MemberId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.Entry!.GroupId == CurrentGroupId);
@@ -98,6 +113,9 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             e.Property(x => x.After).HasColumnType("jsonb");
             e.HasIndex(x => new { x.GroupId, x.CreatedAt });
             e.HasIndex(x => new { x.EntityType, x.EntityId });
+            // Niente chiave esterna su reverts_event_id: lo storico è append-only e si cancella solo con il gruppo.
+            e.HasIndex(x => x.RevertsEventId).HasFilter("reverts_event_id IS NOT NULL");
+            e.HasIndex(x => x.BatchId).HasFilter("batch_id IS NOT NULL");
             e.HasOne<Group>().WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.GroupId == CurrentGroupId);
         });

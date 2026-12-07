@@ -1,5 +1,6 @@
 import type { AuditEvent } from './api';
 import { ENTRY_TYPE_LABEL, formatDay, plural } from './format';
+import { rateFromApi, rateToInput } from './currency';
 import { formatCents } from './money';
 import { compareOrdinal } from './split';
 
@@ -54,11 +55,26 @@ function sharesText(v: unknown, currency: string): string {
     .join(', ');
 }
 
-const ENTRY_FIELDS: { key: string; label: string; format: (v: unknown, currency: string) => string }[] = [
+/** Cambio di uno snapshot (numero JSON) come testo ("0,9225"); vuoto se il movimento non è in valuta estera. */
+function rateText(v: unknown): string {
+  const rate = typeof v === 'number' ? rateFromApi(v) : null;
+  return rate ? rateToInput(rate) : '';
+}
+
+/** `snapshot` è il movimento intero: serve ai campi che dipendono da un altro (l'importo originale dalla sua valuta). */
+const ENTRY_FIELDS: { key: string; label: string; format: (v: unknown, currency: string, snapshot: Snapshot) => string }[] = [
   { key: 'description', label: 'Descrizione', format: (v) => str(v) },
   { key: 'type', label: 'Tipo', format: (v) => ENTRY_TYPE_LABEL[str(v)] ?? str(v) },
   { key: 'date', label: 'Data', format: (v) => formatDay(str(v)) },
   { key: 'totalCents', label: 'Totale', format: (v, c) => (num(v) === null ? '' : formatCents(num(v)!, c)) },
+  // Valuta estera: gli snapshot più vecchi non hanno questi campi (valgono come "nessuna valuta estera").
+  { key: 'originalCurrency', label: 'Valuta originale', format: (v) => str(v) || '—' },
+  {
+    key: 'originalTotalCents',
+    label: 'Importo originale',
+    format: (v, _c, s) => (num(v) === null || !str(s['originalCurrency']) ? '—' : formatCents(num(v)!, str(s['originalCurrency']))),
+  },
+  { key: 'exchangeRate', label: 'Cambio', format: (v) => rateText(v) || '—' },
   { key: 'paidByName', label: 'Pagato da', format: (v) => str(v) },
   { key: 'category', label: 'Categoria', format: (v) => str(v) || '—' },
   { key: 'shares', label: 'Quote', format: (v, c) => sharesText(v, c) },
@@ -76,8 +92,8 @@ export function entryChanges(before: unknown, after: unknown, currency: string):
   if (!b || !a) return [];
   const changes: FieldChange[] = [];
   for (const f of ENTRY_FIELDS) {
-    const bv = f.format(b[f.key], currency);
-    const av = f.format(a[f.key], currency);
+    const bv = f.format(b[f.key], currency, b);
+    const av = f.format(a[f.key], currency, a);
     if (bv !== av) changes.push({ label: f.label, before: bv, after: av });
   }
   return changes;
@@ -176,6 +192,7 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
       base.subject = str(snap['name']);
       if (ev.action === 'tokenRotated') return { ...base, icon: 'link', summary: 'ha rigenerato il link del gruppo' };
       if (ev.action === 'created') return { ...base, icon: 'plus', summary: 'ha creato il gruppo' };
+      if (ev.action === 'restored') return { ...base, icon: 'restore', summary: 'ha ripristinato da un backup il gruppo' };
       const changes: FieldChange[] = [];
       if (before && after) {
         if (str(before['name']) !== str(after['name'])) changes.push({ label: 'Nome', before: str(before['name']), after: str(after['name']) });

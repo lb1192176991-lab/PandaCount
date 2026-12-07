@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, injec
 import { RouterLink } from '@angular/router';
 import { type Balance, type Entry, type EntryType, GroupApi, isNetworkError, unwrap } from '../core/api';
 import { Connectivity } from '../core/connectivity';
+import { hasOriginal } from '../core/currency';
 import { type EntryFilters, filterEntries } from '../core/entry-filter';
 import { ENTRY_TYPE_LABEL } from '../core/format';
 import { OfflineStore } from '../core/offline-store';
@@ -167,6 +168,9 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
                 </span>
                 <span class="entry__amounts">
                   <span class="entry__amount">{{ e.totalCents | money: session.currency() }}</span>
+                  @if (hasOriginal(e)) {
+                    <span class="entry__original">{{ e.originalTotalCents | money: e.originalCurrency }}</span>
+                  }
                   @if (selfImpact(e); as s) {
                     <span class="entry__mine" [class.is-positive]="s.positive">{{ s.text }}</span>
                   }
@@ -207,6 +211,7 @@ export class EntryListPage {
   protected readonly offline = inject(Connectivity).offline;
   protected readonly value = inputValue;
   protected readonly checked = inputChecked;
+  protected readonly hasOriginal = hasOriginal;
 
   protected readonly q = signal('');
   private readonly debouncedQ = signal('');

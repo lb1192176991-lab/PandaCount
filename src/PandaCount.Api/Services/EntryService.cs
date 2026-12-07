@@ -97,7 +97,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     public async Task<EntryDto> CreateAsync(EntryRequest req, CancellationToken ct)
     {
         var members = await LoadMembersAsync(ct);
-        var shares = ValidateAndComputeShares(req, members);
+        var computed = ValidateAndCompute(req, members, await GroupCurrencyAsync(ct));
         var now = time.GetUtcNow();
         var entry = new Entry
         {
@@ -106,7 +106,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             CreatedAt = now,
             UpdatedAt = now,
         };
-        Apply(entry, req, shares, members);
+        Apply(entry, req, computed, members);
         db.Entries.Add(entry);
         var dto = Mapping.ToDto(entry, members);
         audit.Add(AuditAction.Created, AuditEntityType.Entry, entry.Id.ToString(), null, dto);
@@ -117,27 +117,31 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     public async Task<EntryDto> UpdateAsync(Guid id, EntryRequest req, CancellationToken ct)
     {
         var entry = await LoadAsync(id, tracking: true, ct);
+        CheckExpectedVersion(entry, req.ExpectedVersion);
         if (entry.DeletedAt is not null)
             throw ApiProblemException.Conflict("Il movimento è stato eliminato: ripristinalo prima di modificarlo.");
         var members = await LoadMembersAsync(ct);
-        var shares = ValidateAndComputeShares(req, members);
+        var computed = ValidateAndCompute(req, members, await GroupCurrencyAsync(ct));
         var before = Mapping.ToDto(entry, members);
 
-        Apply(entry, req, shares, members);
+        Apply(entry, req, computed, members);
         entry.UpdatedAt = time.GetUtcNow();
+        entry.Version++;
         var after = Mapping.ToDto(entry, members);
         audit.Add(AuditAction.Updated, AuditEntityType.Entry, entry.Id.ToString(), before, after);
         await db.SaveChangesAsync(ct);
         return after;
     }
 
-    public async Task DeleteAsync(Guid id, CancellationToken ct)
+    public async Task DeleteAsync(Guid id, int? expectedVersion, CancellationToken ct)
     {
         var entry = await LoadAsync(id, tracking: true, ct);
+        CheckExpectedVersion(entry, expectedVersion);
         if (entry.DeletedAt is not null) return; // già cancellato: idempotente, nessun nuovo evento
         var before = Mapping.ToDto(entry);
         entry.DeletedAt = time.GetUtcNow();
         entry.UpdatedAt = entry.DeletedAt.Value;
+        entry.Version++;
         audit.Add(AuditAction.Deleted, AuditEntityType.Entry, entry.Id.ToString(), before, Mapping.ToDto(entry));
         await db.SaveChangesAsync(ct);
     }
@@ -150,6 +154,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         var before = Mapping.ToDto(entry);
         entry.DeletedAt = null;
         entry.UpdatedAt = time.GetUtcNow();
+        entry.Version++;
         var after = Mapping.ToDto(entry);
         audit.Add(AuditAction.Restored, AuditEntityType.Entry, entry.Id.ToString(), before, after);
         await db.SaveChangesAsync(ct);
@@ -176,6 +181,32 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             .OrderBy(c => c)
             .ToListAsync(ct);
 
+    /// <summary>
+    /// Valute originali già usate nei movimenti del gruppo, ognuna con il cambio del movimento modificato più di
+    /// recente (per precompilare il form); la più recente per prima.
+    /// </summary>
+    public async Task<IReadOnlyList<EntryCurrencyDto>> CurrenciesAsync(CancellationToken ct)
+    {
+        var used = db.Entries.AsNoTracking().Where(e => e.GroupId == group.GroupId && e.OriginalCurrency != null);
+        var rows = await used
+            .Where(e => !used.Any(o => o.OriginalCurrency == e.OriginalCurrency
+                                       && (o.UpdatedAt > e.UpdatedAt || (o.UpdatedAt == e.UpdatedAt && o.Id > e.Id))))
+            .OrderByDescending(e => e.UpdatedAt).ThenByDescending(e => e.Id)
+            .Select(e => new { e.OriginalCurrency, e.ExchangeRate })
+            .ToListAsync(ct);
+        return rows.Select(r => new EntryCurrencyDto(r.OriginalCurrency!, Money.NormalizeRate(r.ExchangeRate!.Value))).ToList();
+    }
+
+    /// <summary>Concorrenza ottimistica: se il client dice quale versione ha letto, deve essere ancora quella.</summary>
+    private static void CheckExpectedVersion(Entry entry, int? expectedVersion)
+    {
+        if (expectedVersion is { } expected && expected != entry.Version)
+            throw ApiProblemException.EntryConflict(entry.Version);
+    }
+
+    private Task<string> GroupCurrencyAsync(CancellationToken ct) =>
+        db.Groups.AsNoTracking().Where(g => g.Id == group.GroupId).Select(g => g.Currency).FirstAsync(ct);
+
     private async Task<Entry> LoadAsync(Guid id, bool tracking, CancellationToken ct)
     {
         IQueryable<Entry> q = db.Entries
@@ -189,8 +220,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     private Task<Dictionary<Guid, Member>> LoadMembersAsync(CancellationToken ct) =>
         db.Members.Where(m => m.GroupId == group.GroupId).ToDictionaryAsync(m => m.Id, ct);
 
-    private static void Apply(Entry entry, EntryRequest req, IReadOnlyList<(Guid MemberId, long Amount)> shares,
-        IReadOnlyDictionary<Guid, Member> members)
+    private static void Apply(Entry entry, EntryRequest req, ComputedEntry computed, IReadOnlyDictionary<Guid, Member> members)
     {
         entry.Date = req.Date;
         entry.Type = req.Type;
@@ -199,32 +229,55 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         entry.PaidById = req.PaidById;
         // Anche la navigazione: altrimenti risposta e snapshot "after" avrebbero l'id nuovo con il nome vecchio.
         entry.PaidBy = members[req.PaidById];
-        entry.TotalCents = req.TotalCents;
+        entry.TotalCents = computed.TotalCents;
+        entry.OriginalCurrency = computed.OriginalCurrency;
+        entry.OriginalTotalCents = computed.OriginalTotalCents;
+        entry.ExchangeRate = computed.ExchangeRate;
 
         // Aggiorna le quote sul posto (la chiave è entry_id + member_id).
-        var wanted = shares.ToDictionary(s => s.MemberId, s => s.Amount);
+        var shares = computed.Shares;
+        var wanted = shares.ToDictionary(s => s.MemberId);
         foreach (var existing in entry.Shares.ToList())
         {
-            if (wanted.Remove(existing.MemberId, out var amount))
+            if (wanted.Remove(existing.MemberId, out var share))
             {
-                existing.AmountCents = amount;
+                existing.AmountCents = share.Amount;
+                existing.OriginalAmountCents = share.OriginalAmount;
                 existing.Member = members[existing.MemberId];
             }
             else entry.Shares.Remove(existing);
         }
-        foreach (var (memberId, amount) in shares.Where(s => wanted.ContainsKey(s.MemberId)))
-            entry.Shares.Add(new EntryShare { EntryId = entry.Id, MemberId = memberId, Member = members[memberId], AmountCents = amount });
+        foreach (var share in shares.Where(s => wanted.ContainsKey(s.MemberId)))
+            entry.Shares.Add(new EntryShare
+            {
+                EntryId = entry.Id,
+                MemberId = share.MemberId,
+                Member = members[share.MemberId],
+                AmountCents = share.Amount,
+                OriginalAmountCents = share.OriginalAmount,
+            });
         // Mantiene l'ordine deterministico anche negli snapshot.
         var order = shares.Select((s, i) => (s.MemberId, i)).ToDictionary(x => x.MemberId, x => x.i);
         entry.Shares.Sort((a, b) => order[a.MemberId].CompareTo(order[b.MemberId]));
     }
 
+    /// <summary>Quota calcolata: importo nella valuta del gruppo e, per i movimenti in valuta estera, nella valuta originale.</summary>
+    public sealed record ComputedShare(Guid MemberId, long Amount, long? OriginalAmount);
+
+    /// <summary>Importi da salvare: totale e quote nella valuta del gruppo, più i dati della valuta originale se usata.</summary>
+    public sealed record ComputedEntry(
+        long TotalCents, string? OriginalCurrency, long? OriginalTotalCents, decimal? ExchangeRate, IReadOnlyList<ComputedShare> Shares);
+
     /// <summary>
-    /// Valida la richiesta e restituisce gli importi delle quote (in centesimi) da salvare.
-    /// Le quote a zero non vengono salvate.
+    /// Valida la richiesta e restituisce totale e quote (in centesimi) da salvare. Le quote a zero non vengono salvate.
+    /// <para>
+    /// Movimento in valuta estera (<c>OriginalCurrency</c> + <c>ExchangeRate</c>): il totale della richiesta e le quote
+    /// sono nella valuta originale. Il totale nella valuta del gruppo è <c>round(originale × cambio)</c>; le quote si
+    /// calcolano prima nella valuta originale con la modalità scelta e poi si convertono in proporzione
+    /// (<see cref="SplitCalculator.Proportional"/>), così la loro somma è esattamente il totale convertito.
+    /// </para>
     /// </summary>
-    public static IReadOnlyList<(Guid MemberId, long Amount)> ValidateAndComputeShares(
-        EntryRequest req, IReadOnlyDictionary<Guid, Member> members)
+    public static ComputedEntry ValidateAndCompute(EntryRequest req, IReadOnlyDictionary<Guid, Member> members, string groupCurrency)
     {
         var errors = new ValidationErrors();
         if (!Enum.IsDefined(req.Type))
@@ -243,10 +296,34 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
             errors.Add(nameof(req.Date), "La data è obbligatoria.");
         if (!members.ContainsKey(req.PaidById))
             errors.Add(nameof(req.PaidById), "Il pagante non è un membro del gruppo.");
+
+        // Valuta originale e cambio: insieme o nessuno dei due.
+        var currency = string.IsNullOrWhiteSpace(req.OriginalCurrency) ? null : req.OriginalCurrency.Trim().ToUpperInvariant();
+        var rate = req.ExchangeRate;
+        var foreign = currency is not null || rate is not null;
+        if (currency is null && rate is not null)
+            errors.Add(nameof(req.OriginalCurrency), "Con il cambio va indicata anche la valuta originale.");
+        else if (currency is not null && (currency.Length != 3 || !currency.All(char.IsAsciiLetterUpper)))
+            errors.Add(nameof(req.OriginalCurrency), "La valuta deve essere un codice ISO 4217 di tre lettere (es. USD).");
+        else if (currency is not null && currency == groupCurrency)
+            errors.Add(nameof(req.OriginalCurrency), $"La valuta originale è la valuta del gruppo ({groupCurrency}): lascia vuoti valuta e cambio.");
+        if (currency is not null && rate is null)
+            errors.Add(nameof(req.ExchangeRate), "Con la valuta originale va indicato anche il cambio.");
+        else if (rate is <= 0)
+            errors.Add(nameof(req.ExchangeRate), "Il cambio deve essere maggiore di zero.");
+        else if (rate > Limits.MaxExchangeRate)
+            errors.Add(nameof(req.ExchangeRate), $"Il cambio non può superare {Limits.MaxExchangeRate}.");
+        else if (rate is { } r && decimal.Round(r, Limits.ExchangeRateDecimals) != r)
+            errors.Add(nameof(req.ExchangeRate), $"Il cambio può avere al massimo {Limits.ExchangeRateDecimals} decimali.");
+
+        // Nei messaggi gli importi della richiesta hanno la valuta in cui sono espressi.
+        var inputCurrency = foreign ? currency ?? "" : null;
+        string Fmt(long cents) => inputCurrency is null ? Money.Format(cents) : Money.Format(cents, inputCurrency).TrimEnd();
+
         if (req.TotalCents < 0)
             errors.Add(nameof(req.TotalCents), "Il totale non può essere negativo.");
         else if (req.TotalCents > Limits.MaxAmountCents)
-            errors.Add(nameof(req.TotalCents), $"Il totale non può superare {Money.Format(Limits.MaxAmountCents)}.");
+            errors.Add(nameof(req.TotalCents), $"Il totale non può superare {Fmt(Limits.MaxAmountCents)}.");
         if (!Enum.IsDefined(req.SplitMode))
             errors.Add(nameof(req.SplitMode), "Modalità di divisione non valida: usa exact, equal o weights.");
 
@@ -267,6 +344,7 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         // Ordine deterministico per distribuire i centesimi di resto: nome (ordinale), poi id.
         var ordered = SplitCalculator.OrderForRemainder(shares, s => members[s.MemberId].Name, s => s.MemberId).ToList();
 
+        // Importi nella valuta della richiesta (quella originale per i movimenti in valuta estera).
         long[] amounts;
         switch (req.SplitMode)
         {
@@ -285,19 +363,33 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
                 else if (ordered.Any(s => s.AmountCents < 0))
                     errors.Add(nameof(req.Shares), "Le quote non possono essere negative.");
                 else if (ordered.Any(s => s.AmountCents > Limits.MaxAmountCents))
-                    errors.Add(nameof(req.Shares), $"Una quota non può superare {Money.Format(Limits.MaxAmountCents)}.");
+                    errors.Add(nameof(req.Shares), $"Una quota non può superare {Fmt(Limits.MaxAmountCents)}.");
                 errors.ThrowIfAny();
                 amounts = ordered.Select(s => s.AmountCents!.Value).ToArray();
                 var sum = 0L;
                 foreach (var a in amounts) sum = checked(sum + a);
                 if (sum != req.TotalCents)
                     errors.Add(nameof(req.Shares),
-                        $"La somma delle quote ({Money.Format(sum)}) è diversa dal totale ({Money.Format(req.TotalCents)}).");
+                        $"La somma delle quote ({Fmt(sum)}) è diversa dal totale ({Fmt(req.TotalCents)}).");
                 errors.ThrowIfAny();
                 break;
         }
 
-        return ordered.Select((s, i) => (s.MemberId, amounts[i])).Where(x => x.Item2 > 0).ToList();
+        if (!foreign)
+            return new ComputedEntry(req.TotalCents, null, null, null,
+                ordered.Select((s, i) => new ComputedShare(s.MemberId, amounts[i], null)).Where(x => x.Amount > 0).ToList());
+
+        // Valuta estera: totale convertito con decimal (mai double), quote convertite in proporzione.
+        var total = SplitCalculator.ConvertTotal(req.TotalCents, rate!.Value);
+        if (total > Limits.MaxAmountCents)
+        {
+            errors.Add(nameof(req.TotalCents), $"Il totale convertito non può superare {Money.FormatPlain(Limits.MaxAmountCents)} {groupCurrency}.");
+            errors.ThrowIfAny();
+        }
+        var converted = SplitCalculator.Proportional(total, amounts);
+        // Resta ogni quota con un importo originale, anche se convertita vale zero: serve a riaprire il movimento com'era.
+        return new ComputedEntry(total, currency, req.TotalCents, Money.NormalizeRate(rate.Value),
+            ordered.Select((s, i) => new ComputedShare(s.MemberId, converted[i], amounts[i])).Where(x => x.OriginalAmount > 0).ToList());
     }
 
     private static string EscapeLike(string s) =>

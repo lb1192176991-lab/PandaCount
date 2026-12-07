@@ -162,6 +162,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/entries/currencies": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Valute originali già usate nei movimenti del gruppo, con l'ultimo cambio usato (la più recente per prima). */
+        get: operations["ListEntryCurrencies"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/entries/{id}": {
         parameters: {
             query?: never;
@@ -170,9 +187,10 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetEntry"];
+        /** Modifica un movimento. Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict. */
         put: operations["UpdateEntry"];
         post?: never;
-        /** Cancellazione logica (ripristinabile). */
+        /** Cancellazione logica (ripristinabile). Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict. */
         delete: operations["DeleteEntry"];
         options?: never;
         head?: never;
@@ -246,6 +264,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Statistiche del periodo (from/to come nell'elenco dei movimenti): spese totali, per categoria, per mese e per membro, media e spesa più grande, entrate a parte, trasferimenti esclusi. Importi nella valuta del gruppo. */
+        get: operations["GetStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/audit": {
         parameters: {
             query?: never;
@@ -290,7 +325,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Movimenti nello stesso formato dell'import Tricount (importi decimali). */
+        /** Movimenti nello stesso formato dell'import Tricount (importi decimali); i movimenti in valuta estera hanno in più valuta, importi originali e cambio. */
         get: operations["ExportEntriesJson"];
         put?: never;
         post?: never;
@@ -349,6 +384,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/audit/{eventId}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Annulla una modifica: riporta il movimento, il membro o l'import a com'era prima di quell'evento.
+         * @description Lo storico resta append-only: l'annullamento è una modifica nuova, registrata con azione reverted e revertsEventId. Movimento: torna allo snapshot before dell'evento (creato o importato: eliminazione logica), anche se ci sono modifiche successive. Membro: nome e archiviazione di prima; creato: eliminato se senza movimenti; eliminato: ricreato con lo stesso id. Import (solo con batchId): elimina i movimenti del batch non modificati dopo e i membri che aveva creato rimasti senza movimenti. 409 se non c'è nulla da annullare, se l'evento non è annullabile (gruppo, link, chiavi, import senza batchId) o se lo stato di prima non è più applicabile (membri che non esistono più, nome occupato). 403 per i membri con il nome protetto.
+         */
+        post: operations["RevertAuditEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/groups": {
         parameters: {
             query?: never;
@@ -375,7 +430,7 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Rinomina e/o archivia un gruppo (archiviato = sola lettura). */
+        /** Rinomina e/o archivia un gruppo (archiviato = sola lettura), o ne corregge la valuta (gli importi non vengono convertiti). */
         put: operations["AdminUpdateGroup"];
         post?: never;
         /** Cancella il gruppo con tutti i dati. Nel corpo va ripetuto il nome esatto del gruppo. */
@@ -436,6 +491,100 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/groups/{id}/backup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scarica il backup completo di un gruppo: membri, movimenti (anche eliminati), storico e hash delle chiavi dei nomi protetti.
+         * @description Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database.
+         */
+        get: operations["AdminBackupGroup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).
+         * @description Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 25 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).
+         */
+        post: operations["AdminRestoreGroup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/{id}/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Storico di un gruppo, dal più recente, con gli stessi filtri di GET /api/audit. */
+        get: operations["AdminListGroupAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/{id}/audit/{eventId}/revert": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Annulla una modifica come POST /api/audit/{eventId}/revert, con attore admin: senza i vincoli dei nomi protetti, anche in un gruppo archiviato, e in più per rinomina, valuta e archiviazione del gruppo. */
+        post: operations["AdminRevertAuditEvent"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/groups/{id}/revert-to": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Riporta movimenti e membri del gruppo allo stato che avevano in un istante. Con dryRun=true non salva nulla e restituisce l'anteprima.
+         * @description Per ogni movimento o membro con eventi successivi all'istante: torna allo snapshot before del primo evento successivo; se è stato creato dopo, viene eliminato (i membri con movimenti si archiviano). Una sola transazione; la risposta è il riepilogo, con quello che è stato saltato e perché. Nome, valuta e archiviazione del gruppo, link e nomi protetti non cambiano.
+         */
+        post: operations["AdminRevertGroupTo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -466,7 +615,7 @@ export interface components {
             keyCount: number;
         };
         /** @enum {unknown} */
-        AuditAction: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+        AuditAction: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
         /** @enum {unknown} */
         AuditEntityType: "entry" | "member" | "import" | "group";
         AuditEventDto: {
@@ -484,6 +633,95 @@ export interface components {
             after: null | components["schemas"]["JsonElement"];
             /** @default false */
             actorVerified: boolean;
+            /** Format: int64 */
+            revertsEventId?: null | number;
+            /** Format: uuid */
+            batchId?: null | string;
+        };
+        BackupAuditEventDto: {
+            /** Format: int64 */
+            id: number;
+            /** Format: date-time */
+            createdAt: string;
+            actor: string;
+            /** Format: uuid */
+            actorMemberId: null | string;
+            actorVerified: boolean;
+            action: components["schemas"]["AuditAction"];
+            entityType: components["schemas"]["AuditEntityType"];
+            entityId: null | string;
+            before: null | components["schemas"]["JsonElement"];
+            after: null | components["schemas"]["JsonElement"];
+            /** Format: int64 */
+            revertsEventId: null | number;
+            /** Format: uuid */
+            batchId: null | string;
+        };
+        BackupEntryDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            type: components["schemas"]["EntryType"];
+            description: string;
+            category: null | string;
+            /** Format: uuid */
+            paidById: string;
+            /** Format: int64 */
+            totalCents: number;
+            originalCurrency: null | string;
+            /** Format: int64 */
+            originalTotalCents: null | number;
+            /** Format: double */
+            exchangeRate: null | number;
+            /** Format: int32 */
+            version: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** Format: date-time */
+            deletedAt: null | string;
+            shares: components["schemas"]["BackupShareDto"][];
+        };
+        BackupGroupDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            currency: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            archivedAt: null | string;
+        };
+        BackupMemberDto: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            archivedAt: null | string;
+        };
+        BackupMemberKeyDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            memberId: string;
+            keyHash: string;
+            label: null | string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            lastUsedAt: null | string;
+        };
+        BackupShareDto: {
+            /** Format: uuid */
+            memberId: string;
+            /** Format: int64 */
+            amountCents: number;
+            /** Format: int64 */
+            originalAmountCents: null | number;
         };
         BalanceDto: {
             /** Format: uuid */
@@ -501,6 +739,13 @@ export interface components {
             currency: string;
             balances: components["schemas"]["BalanceDto"][];
         };
+        CategoryStatDto: {
+            category: null | string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+        };
         CreatedGroupDto: {
             group: components["schemas"]["AdminGroupDto"];
             link: components["schemas"]["GroupLinkDto"];
@@ -512,8 +757,22 @@ export interface components {
         CreateMemberRequest: {
             name: string;
         };
+        CurrencyStatDto: {
+            currency: string;
+            /** Format: int64 */
+            originalTotalCents: number;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+        };
         DeleteGroupRequest: {
             confirmName: string;
+        };
+        EntryCurrencyDto: {
+            currency: string;
+            /** Format: double */
+            exchangeRate: number;
         };
         EntryDto: {
             /** Format: uuid */
@@ -535,6 +794,16 @@ export interface components {
             updatedAt: string;
             /** Format: date-time */
             deletedAt: null | string;
+            /**
+             * Format: int32
+             * @default 1
+             */
+            version: number;
+            originalCurrency?: null | string;
+            /** Format: int64 */
+            originalTotalCents?: null | number;
+            /** Format: double */
+            exchangeRate?: null | number;
         };
         EntryRequest: {
             /** Format: date */
@@ -548,6 +817,11 @@ export interface components {
             splitMode: components["schemas"]["SplitMode"];
             shares: components["schemas"]["ShareInput"][];
             category?: null | string;
+            originalCurrency?: null | string;
+            /** Format: double */
+            exchangeRate?: null | number;
+            /** Format: int32 */
+            expectedVersion?: null | number;
         };
         EntryShareDto: {
             /** Format: uuid */
@@ -555,9 +829,23 @@ export interface components {
             memberName: string;
             /** Format: int64 */
             amountCents: number;
+            /** Format: int64 */
+            originalAmountCents?: null | number;
         };
         /** @enum {unknown} */
         EntryType: "expense" | "transfer" | "income";
+        GroupBackupDto: {
+            format: string;
+            /** Format: int32 */
+            formatVersion: number;
+            /** Format: date-time */
+            exportedAt: string;
+            group: components["schemas"]["BackupGroupDto"];
+            members: components["schemas"]["BackupMemberDto"][];
+            memberKeys: components["schemas"]["BackupMemberKeyDto"][];
+            entries: components["schemas"]["BackupEntryDto"][];
+            auditEvents: components["schemas"]["BackupAuditEventDto"][];
+        };
         GroupDto: {
             /** Format: uuid */
             id: string;
@@ -601,6 +889,17 @@ export interface components {
             file?: null | string;
         };
         JsonElement: unknown;
+        LargestExpenseDto: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            description: string;
+            category: null | string;
+            paidByName: string;
+            /** Format: int64 */
+            totalCents: number;
+        };
         MeDto: {
             group: components["schemas"]["GroupDto"];
             member: null | components["schemas"]["MemberDto"];
@@ -630,12 +929,33 @@ export interface components {
         };
         /** @enum {unknown} */
         MemberKeyKind: "device" | "link";
+        MemberStatDto: {
+            /** Format: uuid */
+            memberId: string;
+            memberName: string;
+            isArchived: boolean;
+            /** Format: int64 */
+            paidCents: number;
+            /** Format: int64 */
+            shareCents: number;
+        };
         MonthlyTotalDto: {
             month: string;
             /** Format: int64 */
             expensesCents: number;
             /** Format: int32 */
             expenseCount: number;
+        };
+        MonthStatDto: {
+            month: string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+            /** Format: int64 */
+            incomeCents: number;
+            /** Format: int32 */
+            incomeCount: number;
         };
         PagedResultOfAuditEventDto: {
             items: components["schemas"]["AuditEventDto"][];
@@ -667,6 +987,47 @@ export interface components {
             label?: null | string;
             kind?: components["schemas"]["MemberKeyKind"];
         };
+        RestoreGroupResultDto: {
+            group: components["schemas"]["AdminGroupDto"];
+            link: components["schemas"]["GroupLinkDto"];
+            newIds: boolean;
+            /** Format: int32 */
+            members: number;
+            /** Format: int32 */
+            entries: number;
+            /** Format: int32 */
+            auditEvents: number;
+            /** Format: int32 */
+            memberKeys: number;
+        };
+        RevertResultDto: {
+            dryRun: boolean;
+            /** Format: int32 */
+            entriesRestored: number;
+            /** Format: int32 */
+            entriesDeleted: number;
+            /** Format: int32 */
+            membersRestored: number;
+            /** Format: int32 */
+            membersDeleted: number;
+            /** Format: int32 */
+            membersArchived: number;
+            groupRestored: boolean;
+            skipped: components["schemas"]["RevertSkippedDto"][];
+            eventIds: number[];
+        };
+        RevertSkippedDto: {
+            entityType: components["schemas"]["AuditEntityType"];
+            entityId: string;
+            label: string;
+            reason: string;
+        };
+        RevertToRequest: {
+            /** Format: date-time */
+            timestamp: string;
+            /** @default false */
+            dryRun: boolean;
+        };
         SettlementDto: {
             /** Format: uuid */
             fromMemberId: string;
@@ -687,6 +1048,32 @@ export interface components {
         };
         /** @enum {unknown} */
         SplitMode: "exact" | "equal" | "weights";
+        StatsDto: {
+            currency: string;
+            /** Format: date */
+            from: null | string;
+            /** Format: date */
+            to: null | string;
+            /** Format: int64 */
+            expensesCents: number;
+            /** Format: int32 */
+            expenseCount: number;
+            /** Format: int64 */
+            incomeCents: number;
+            /** Format: int32 */
+            incomeCount: number;
+            /** Format: int32 */
+            transferCount: number;
+            /** Format: int32 */
+            entryCount: number;
+            /** Format: int64 */
+            averageExpenseCents: number;
+            largestExpense: null | components["schemas"]["LargestExpenseDto"];
+            categories: components["schemas"]["CategoryStatDto"][];
+            months: components["schemas"]["MonthStatDto"][];
+            members: components["schemas"]["MemberStatDto"][];
+            originalCurrencies: components["schemas"]["CurrencyStatDto"][];
+        };
         TricountEntry: {
             date: string;
             type: string;
@@ -698,11 +1085,20 @@ export interface components {
             shares: {
                 [key: string]: number;
             };
+            original_currency?: null | string;
+            /** Format: double */
+            original_total?: null | number;
+            /** Format: double */
+            exchange_rate?: null | number;
+            original_shares?: null | {
+                [key: string]: number;
+            };
             deleted?: boolean;
         };
         UpdateGroupRequest: {
             name?: null | string;
             isArchived?: null | boolean;
+            currency?: null | string;
         };
         UpdateMemberRequest: {
             name?: null | string;
@@ -1677,6 +2073,65 @@ export interface operations {
             };
         };
     };
+    ListEntryCurrencies: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntryCurrencyDto"][];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     GetEntry: {
         parameters: {
             query?: never;
@@ -1832,7 +2287,9 @@ export interface operations {
     };
     DeleteEntry: {
         parameters: {
-            query?: never;
+            query?: {
+                expectedVersion?: number;
+            };
             header?: {
                 /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
                 "X-PandaCount-Member"?: string;
@@ -2174,6 +2631,68 @@ export interface operations {
             };
         };
     };
+    GetStats: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+            };
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StatsDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
     ListAuditEvents: {
         parameters: {
             query?: {
@@ -2181,7 +2700,7 @@ export interface operations {
                 entityId?: string;
                 actor?: string;
                 actorMemberId?: string;
-                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
                 from?: string;
                 to?: string;
                 page?: number;
@@ -2266,6 +2785,14 @@ export interface operations {
                     /** Format: double */
                     total: number;
                     shares: {
+                        [key: string]: number;
+                    };
+                    original_currency?: null | string;
+                    /** Format: double */
+                    original_total?: null | number;
+                    /** Format: double */
+                    exchange_rate?: null | number;
+                    original_shares?: null | {
                         [key: string]: number;
                     };
                     deleted?: boolean;
@@ -2500,7 +3027,7 @@ export interface operations {
                 entityId?: string;
                 actor?: string;
                 actorMemberId?: string;
-                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
                 from?: string;
                 to?: string;
             };
@@ -2567,7 +3094,7 @@ export interface operations {
                 entityId?: string;
                 actor?: string;
                 actorMemberId?: string;
-                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset";
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
                 from?: string;
                 to?: string;
             };
@@ -2609,6 +3136,85 @@ export interface operations {
             };
             /** @description Forbidden */
             403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    RevertAuditEvent: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
+                "X-PandaCount-Member"?: string;
+            };
+            path: {
+                eventId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -2778,6 +3384,15 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -3020,6 +3635,475 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminBackupGroup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["GroupBackupDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminRestoreGroup: {
+        parameters: {
+            query?: {
+                newIds?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    format: string;
+                    /** Format: int32 */
+                    formatVersion: number;
+                    /** Format: date-time */
+                    exportedAt: string;
+                    group: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                        currency: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        archivedAt: null | string;
+                    };
+                    members: {
+                        /** Format: uuid */
+                        id: string;
+                        name: string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        archivedAt: null | string;
+                    }[];
+                    memberKeys: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: uuid */
+                        memberId: string;
+                        keyHash: string;
+                        label: null | string;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        lastUsedAt: null | string;
+                    }[];
+                    entries: {
+                        /** Format: uuid */
+                        id: string;
+                        /** Format: date */
+                        date: string;
+                        /** @enum {unknown} */
+                        type: "expense" | "transfer" | "income";
+                        description: string;
+                        category: null | string;
+                        /** Format: uuid */
+                        paidById: string;
+                        /** Format: int64 */
+                        totalCents: number;
+                        originalCurrency: null | string;
+                        /** Format: int64 */
+                        originalTotalCents: null | number;
+                        /** Format: double */
+                        exchangeRate: null | number;
+                        /** Format: int32 */
+                        version: number;
+                        /** Format: date-time */
+                        createdAt: string;
+                        /** Format: date-time */
+                        updatedAt: string;
+                        /** Format: date-time */
+                        deletedAt: null | string;
+                        shares: {
+                            /** Format: uuid */
+                            memberId: string;
+                            /** Format: int64 */
+                            amountCents: number;
+                            /** Format: int64 */
+                            originalAmountCents: null | number;
+                        }[];
+                    }[];
+                    auditEvents: {
+                        /** Format: int64 */
+                        id: number;
+                        /** Format: date-time */
+                        createdAt: string;
+                        actor: string;
+                        /** Format: uuid */
+                        actorMemberId: null | string;
+                        actorVerified: boolean;
+                        /** @enum {unknown} */
+                        action: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
+                        /** @enum {unknown} */
+                        entityType: "entry" | "member" | "import" | "group";
+                        entityId: null | string;
+                        before: unknown;
+                        after: unknown;
+                        /** Format: int64 */
+                        revertsEventId: null | number;
+                        /** Format: uuid */
+                        batchId: null | string;
+                    }[];
+                };
+                "multipart/form-data": {
+                    /** Format: binary */
+                    file: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoreGroupResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Payload Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminListGroupAuditEvents: {
+        parameters: {
+            query?: {
+                entityType?: "entry" | "member" | "import" | "group";
+                entityId?: string;
+                actor?: string;
+                actorMemberId?: string;
+                action?: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
+                from?: string;
+                to?: string;
+                page?: number;
+                pageSize?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PagedResultOfAuditEventDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminRevertAuditEvent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                eventId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResultDto"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Service Unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+        };
+    };
+    AdminRevertGroupTo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevertToRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RevertResultDto"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["HttpValidationProblemDetails"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Conflict */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

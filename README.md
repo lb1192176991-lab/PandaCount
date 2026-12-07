@@ -7,6 +7,8 @@ stesso processo. Un solo container, porta 8080.
 - Più gruppi, ognuno con il suo link `https://<host>/g#<token>`; i gruppi si creano dall'amministrazione.
 - Movimenti (spese, trasferimenti, entrate) con divisione in parti uguali, importi esatti o quote.
 - Saldi, rimborsi suggeriti, storico di tutte le modifiche, import da Tricount, export JSON/CSV.
+- [Movimenti in valuta estera](#valute-e-modifiche-contemporanee) convertiti nella valuta del gruppo con il
+  cambio indicato; le modifiche contemporanee allo stesso movimento non si sovrascrivono in silenzio.
 - Facoltativo, per chi vuole: [nome protetto](#proteggere-il-proprio-nome) da una chiave salvata sul dispositivo.
 
 Documentazione dell'API: [`docs/api.md`](docs/api.md) e [`docs/openapi.json`](docs/openapi.json).
@@ -84,6 +86,34 @@ passkey.
   l'azzeramento.
 
 Cosa protegge e cosa no: [`SECURITY.md`](SECURITY.md).
+
+## Annullare le modifiche
+
+Lo storico delle modifiche non si riscrive mai: annullare è una **modifica nuova** che riporta le cose a com'erano
+prima, e resta anch'essa nello storico (azione `reverted`, con il riferimento all'evento annullato). Per questo
+anche un annullamento si può annullare.
+
+- **Dal dettaglio di un movimento**: ogni voce dello «Storico delle modifiche» ha «Torna a com'era prima». Il
+  movimento torna alla versione precedente a *quella* modifica, anche se è stato cambiato ancora dopo; sulla voce
+  dell'aggiunta il movimento viene eliminato (resta ripristinabile).
+- **Dalla pagina Attività**: «Annulla» sugli eventi annullabili (movimenti, membri aggiunti, rinominati,
+  archiviati o eliminati, importazioni). La pagina ha anche i filtri per azione, autore e periodo.
+- **Importazioni**: annullare un'importazione elimina i suoi movimenti che nessuno ha toccato dopo (quelli
+  modificati restano, e vengono elencati) e toglie o archivia i membri che aveva creato e che restano senza
+  movimenti. Le importazioni fatte con una versione precedente non registrano che cosa hanno creato: non si
+  annullano in blocco (i singoli movimenti sì).
+- **Dall'amministrazione** (`/admin` → «Storico» nella scheda del gruppo): elenco di tutti gli eventi del
+  gruppo, «Annulla» per evento (anche rinomina, valuta e archiviazione del gruppo, e senza i vincoli dei nomi
+  protetti) e **«Riporta il gruppo a una data»**: movimenti e membri tornano com'erano in quel momento. Si può
+  scrivere data e ora oppure usare «Riporta il gruppo a qui» su un evento (lo stato subito dopo quell'evento).
+  Prima della conferma c'è sempre l'anteprima con quanti movimenti e membri cambierebbero e che cosa verrebbe
+  saltato. Nome del gruppo, link e nomi protetti non vengono toccati.
+
+Non si annullano: la creazione del gruppo, il link rigenerato, gli eventi dei nomi protetti. Un gruppo archiviato è
+in sola lettura (annulla solo l'amministrazione); senza rete i pulsanti sono disattivati come le altre modifiche;
+un membro con il nome protetto lo riporta a prima solo chi ne ha la chiave, o l'amministrazione.
+Dettagli e casi limite in [`docs/api.md`](docs/api.md#annullamento-delle-modifiche); test in
+`tests/PandaCount.Tests/RevertTests.cs` e `web/e2e/revert.e2e.ts`.
 
 ## Struttura
 
@@ -191,7 +221,15 @@ La CI fallisce (`npm run check:api`) se il client non corrisponde al contratto.
 importi (`src/app/core/money.ts`). La divisione nel form (`src/app/core/split.ts`) replica
 `PandaCount.Shared/SplitCalculator.cs` e il suo ordine (nome con confronto ordinale, poi id): i vettori di
 `docs/split-vectors.json` sono generati dai test C# (`UPDATE_VECTORS=1 dotnet test --filter SplitVectorsTests`)
-e verificati dai test del frontend.
+e verificati dai test del frontend. Lo stesso comando genera `docs/currency-vectors.json`, i vettori della
+conversione di valuta (`SplitCalculator.ConvertTotal` e `Proportional`).
+
+**Valuta estera nel client.** `src/app/core/currency.ts` replica `ConvertTotal` e `Proportional` per
+l'anteprima del form: il cambio è un intero scalato di 10^8 (`BigInt`), mai un numero in virgola mobile, e i
+test (`currency.spec.ts`) passano tutti i vettori di `docs/currency-vectors.json`. Nell'API il cambio è un
+numero JSON: ha al massimo 15 cifre significative, quindi il giro client → server → client non lo cambia.
+I movimenti salvati offline prima di queste funzioni non hanno `version` né i campi della valuta: si
+leggono come movimenti nella valuta del gruppo, senza migrazioni di IndexedDB.
 
 **CSP.** L'app funziona con la CSP del server senza `unsafe-inline`: nessuno stile nei componenti
 (tutti gli stili sono file globali in `src/styles/`), critical CSS inline disattivato, nessun `<base>`
@@ -222,6 +260,9 @@ nessuna risposta di `/api` in Cache Storage) e nomi protetti (`member-keys.e2e.t
 secondo dispositivo rifiutato, link personale aperto e incollato, link già usato, reset dall'amministrazione,
 gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra la chiave, link personale
 aperto su un dispositivo con una chiave che non vale più).
+`currency-concurrency.e2e.ts` copre le quote «Importi» precompilate, un movimento in valuta estera (creazione,
+dettaglio, elenco, modifica senza perdite), il conflitto di modifica con le due scelte e la valuta del
+gruppo corretta dall'amministrazione.
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -229,7 +270,7 @@ ambiente Production che serve la build (in CI nel job `e2e`):
 (cd web && npm run build)
 ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:8080 \
   ASPNETCORE_WEBROOT="$PWD/web/dist/pandacount/browser" Admin__Token=<almeno 32 caratteri> \
-  ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --project src/PandaCount.Api
+  ConnectionStrings__PandaCount="Host=...;Database=pandacount_e2e;..." dotnet run --no-launch-profile --project src/PandaCount.Api
 cd web && npx playwright install chromium   # una volta
 E2E_ADMIN_TOKEN=<lo stesso token> npm run e2e
 ```
@@ -308,6 +349,77 @@ sulla lettura di `ef_migrations` (che ancora non esiste) viene scartato: non è 
 - Funziona con root filesystem in sola lettura e `cap_drop: ALL`. Non scrive su disco; un `tmpfs`
   su `/tmp` è comunque consigliato come rete di sicurezza.
 
+## Valute e modifiche contemporanee
+
+**Valuta estera.** Saldi, quote e rimborsi sono sempre nella valuta del gruppo. Un movimento può però essere
+inserito in un'altra valuta (API: `originalCurrency` + `exchangeRate`, vedi [`docs/api.md`](docs/api.md#valuta-estera)):
+
+- il cambio lo indica chi inserisce il movimento (quante unità della valuta del gruppo vale 1 unità della
+  valuta originale, al massimo 8 decimali); PandaCount non scarica cambi da Internet;
+- il totale nella valuta del gruppo è `originale × cambio` arrotondato al centesimo (la metà si arrotonda
+  lontano da zero), calcolato con decimali esatti, mai in virgola mobile;
+- le quote si calcolano nella valuta originale e si convertono in proporzione: la loro somma è sempre
+  esattamente il totale convertito (i centesimi di resto vanno ai resti più grandi; a parità, in ordine di nome);
+- valuta, importi originali e cambio restano salvati con il movimento, nello storico e negli export;
+- **limite noto**: tutte le valute sono trattate con 2 decimali, anche quelle che non ne hanno (es. JPY:
+  1.500 yen si scrivono 1.500,00) o ne hanno 3.
+
+L'amministrazione può correggere la valuta di un gruppo (`PUT /api/admin/groups/{id}` con `currency`): cambia
+solo l'etichetta, **gli importi non vengono convertiti**. È rifiutata (`409`) se nel gruppo ci sono movimenti
+inseriti in quella valuta come valuta estera.
+
+**Modifiche contemporanee.** Ogni movimento ha una `version` che cresce a ogni modifica, eliminazione o
+ripristino. Chi modifica o elimina può dire quale versione aveva letto (`expectedVersion`): se nel frattempo
+il movimento è cambiato la risposta è `409` con `code` `entry_conflict` e nulla viene sovrascritto. Anche
+senza `expectedVersion`, di due richieste arrivate nello stesso istante ne passa una sola.
+
+### Nel form del movimento
+
+- **Quote «Importi».** Passando alla modalità «Importi» i campi delle quote non partono vuoti: contengono già la
+  divisione in parti uguali del totale tra le persone selezionate, con gli stessi centesimi (e lo stesso
+  resto) di «In parti uguali». Finché non scrivi una quota a mano, le cifre seguono il totale e le persone
+  selezionate; dalla prima quota scritta a mano non vengono più toccate. «Dividi in parti uguali» le
+  ricalcola da capo. Un movimento salvato con importi esatti si riapre con i valori salvati.
+- **Valuta.** Il campo «Valuta» parte dalla valuta del gruppo. Scrivendo un altro codice di tre lettere
+  (l'elenco propone quelli già usati nel gruppo) compare il campo «Cambio», precompilato con l'ultimo cambio
+  usato per quella valuta, e sotto l'importo l'anteprima del totale convertito («= 46,13 €»). Importo e quote
+  si scrivono nella valuta originale. In modifica il form ripropone importi originali, valuta e cambio
+  salvati: salvare senza cambiare nulla non altera gli importi.
+- **Elenco e dettaglio** mostrano l'importo originale insieme a quello convertito («50,00 USD · 46,13 €»);
+  lo storico elenca valuta originale, importo originale e cambio tra i campi modificati.
+- **Conflitti.** Se qualcun altro modifica il movimento mentre hai il form aperto, al salvataggio compare un
+  avviso con due scelte: «Ricarica (perdi le tue modifiche)» mette nel form il movimento com'è adesso;
+  «Sovrascrivi comunque» salva la tua versione sopra la sua. Nel frattempo quello che hai scritto resta nel
+  form. Dal dettaglio, «Elimina» non elimina un movimento cambiato dopo che l'hai aperto: lo mostra aggiornato.
+- **Amministrazione.** In `/admin`, accanto a «Rinomina», «Valuta» corregge la valuta del gruppo, con l'avviso
+  che gli importi non vengono convertiti.
+
+## Statistiche
+
+La pagina **Statistiche** (`/statistiche`, si apre dal pulsante «Statistiche» nella pagina Saldi) riassume le
+spese del gruppo in un periodo a scelta: tutto, quest'anno, questo mese o un intervallo di date.
+
+- **Riepilogo**: spese totali, numero di spese, media per spesa, spesa più grande (con il link al movimento),
+  entrate a parte e, se ci sono, le spese in valuta estera con il totale nella valuta originale.
+- **Per categoria** e **per membro** (quanto ha pagato e quanto è la sua parte): barre orizzontali.
+- **Andamento per mese**: una colonna per mese, più la tabella con spese ed entrate.
+
+Contano solo le spese non eliminate; i rimborsi (trasferimenti) non sono spese e non entrano nei totali. Gli
+importi sono sempre nella valuta del gruppo. I numeri arrivano da `GET /api/stats`
+([`docs/api.md`](docs/api.md#statistiche)), che li calcola in SQL.
+
+Ogni numero è scritto anche come testo: la pagina si legge tutta senza i grafici (lettori di schermo compresi).
+I grafici non usano librerie: sono elementi normali con le misure applicate via CSSOM (`[style.width.%]`), quindi
+senza attributi `style` nel markup e dentro la CSP; i colori sono le variabili di `theme.css` (tema chiaro e
+scuro), gli stili stanno in `web/src/styles/stats.css`.
+
+**Senza rete** la pagina mostra le stesse statistiche calcolate sul dispositivo dai movimenti dell'ultima
+sincronizzazione (`web/src/app/core/stats.ts`, stesse regole del server), con una nota che lo dice; se sul
+dispositivo non c'è ancora nulla di salvato, avvisa che serve la rete.
+
+Test: `tests/PandaCount.Tests/StatsTests.cs`, `web/src/app/core/stats.spec.ts`,
+`web/src/app/stats/stats.spec.ts` e l'end-to-end `web/e2e/stats.e2e.ts`.
+
 ## Import da Tricount
 
 Dall'interfaccia (pagina Import) oppure con l'API, nel gruppo del token usato:
@@ -332,6 +444,9 @@ curl -s -H "Authorization: Bearer $TOKEN" \
   movimenti `transfer`. Senza il file dei rimborsi i saldi non tornano con quelli di Tricount.
 - Le righe con `"deleted": true` (export di PandaCount con `includeDeleted=true`) vengono saltate e
   contate in `skippedDeleted`.
+- Gli export di PandaCount hanno in più, per i movimenti in valuta estera, `original_currency`,
+  `original_total`, `exchange_rate` e `original_shares`: reimportati, i movimenti li conservano. I file di
+  Tricount non li hanno e si importano come prima.
 - Descrizione, categoria e nomi vengono normalizzati come nell'API (spazi esterni tolti); descrizione
   vuota, caratteri di controllo, importi oltre 1.000.000.000,00, più di 200 quote in una riga o più di
   500 membri nuovi rendono l'import non valido.
@@ -341,3 +456,53 @@ curl -s -H "Authorization: Bearer $TOKEN" \
 - I membri mancanti vengono creati per nome. Emoji e caratteri non ASCII restano come sono.
 - **Non committare i file esportati da Tricount**: contengono dati personali (il `.gitignore`
   esclude `tricount*.json` e `*_expenses.json`).
+
+## Backup e ripristino
+
+Dalla pagina `/admin` (sezione «Backup e ripristino») oppure con l'API, con il token di amministrazione:
+
+```bash
+ADMIN=...   # Admin__Token
+# backup completo di un gruppo in un file JSON
+curl -s -H "Authorization: Bearer $ADMIN" -o backup.json \
+  "http://localhost:8080/api/admin/groups/<id del gruppo>/backup"
+# ripristino: crea un gruppo NUOVO e risponde con il suo link nuovo (si vede solo qui)
+curl -s -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
+  --data-binary @backup.json "http://localhost:8080/api/admin/groups/restore"
+# lo stesso gruppo esiste già in questa istanza? se ne fa una copia con id nuovi
+curl -s -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
+  --data-binary @backup.json "http://localhost:8080/api/admin/groups/restore?newIds=true"
+```
+
+**Cosa contiene il file** (`"format": "pandacount-backup"`, `"formatVersion": 1`): il gruppo (id, nome, valuta,
+data di creazione, archiviazione), i membri (anche archiviati), i movimenti (anche quelli eliminati, con quote,
+versione, valuta originale, importi originali e cambio), tutto lo storico (con `revertsEventId` e `batchId`) e,
+per i nomi protetti, l'hash SHA-256 delle chiavi dei dispositivi.
+
+**Cosa non contiene**: il link del gruppo (né il token né il suo hash), le chiavi in chiaro dei nomi protetti
+(esistono solo sui dispositivi) e i link personali non ancora usati. Contiene però tutti i dati del gruppo, nomi
+compresi: va custodito come un dump del database e non va committato.
+
+**Come funziona il ripristino**
+
+- Crea sempre un gruppo nuovo, con un **link nuovo** mostrato una volta sola come alla creazione: il link vecchio
+  non torna a funzionare. Nulla viene mai sovrascritto o unito a un gruppo esistente.
+- Se nell'istanza quel gruppo non c'è (istanza nuova, oppure gruppo eliminato) il ripristino mantiene tutti gli id:
+  i saldi, i movimenti e lo storico sono identici, e i **nomi protetti continuano a funzionare** con le chiavi che i
+  dispositivi hanno già (basta dare ai membri il link nuovo).
+- Se il gruppo esiste già la risposta è `409`. Con «Ripristina come copia» (`newIds=true`) tutti gli id vengono
+  rigenerati e i riferimenti rimappati (pagante, quote, storico e i suoi snapshot); il nome prende il suffisso
+  «(copia)» e le chiavi dei nomi protetti si scartano: nella copia i nomi tornano liberi.
+- Lo storico viene reinserito con le date e l'ordine originali (gli id degli eventi sono nuovi) e si chiude con
+  un evento dell'amministrazione «gruppo ripristinato da un backup». Resta append-only: il ripristino fa solo `INSERT`.
+- Tutto o niente, in una sola transazione. Il file viene controllato campo per campo con le stesse regole
+  dell'API (testi, importi, somma delle quote, valuta estera, riferimenti tra membri, movimenti e storico): con un
+  solo errore non si ripristina nulla e la risposta (`400`) elenca i problemi.
+- Limiti: file di 25 MB al massimo, 5.000 membri, 100.000 movimenti, 500.000 eventi dello storico. Un gruppo più
+  grande di così si salva e si ripristina con gli strumenti di Postgres (`pg_dump`).
+- Un backup scritto con una versione del formato diversa (`formatVersion`) viene rifiutato con un messaggio chiaro.
+
+Il backup di un gruppo non sostituisce il backup del database (`pg_dump`): serve a spostare un gruppo su un'altra
+istanza, a tenerne una copia prima di un'operazione rischiosa o a recuperarlo dopo averlo eliminato per errore.
+I test end-to-end della funzione sono in `web/e2e/backup.e2e.ts`. Dettagli dell'API in
+[`docs/api.md`](docs/api.md#backup-e-ripristino-amministrazione-admin__token), cosa protegge e cosa no in [`SECURITY.md`](SECURITY.md).

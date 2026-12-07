@@ -22,6 +22,23 @@ public sealed class TricountEntry
 
     [JsonPropertyName("shares")] public required Dictionary<string, decimal> Shares { get; set; }
 
+    /// <summary>
+    /// Solo negli export di PandaCount, per i movimenti in valuta estera: valuta originale (ISO 4217), totale e quote
+    /// nella valuta originale, cambio usato. <c>total</c> e <c>shares</c> restano nella valuta del gruppo.
+    /// I quattro campi ci sono tutti o nessuno; i file di Tricount non li hanno.
+    /// </summary>
+    [JsonPropertyName("original_currency"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? OriginalCurrency { get; set; }
+
+    [JsonPropertyName("original_total"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? OriginalTotal { get; set; }
+
+    [JsonPropertyName("exchange_rate"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public decimal? ExchangeRate { get; set; }
+
+    [JsonPropertyName("original_shares"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public Dictionary<string, decimal>? OriginalShares { get; set; }
+
     /// <summary>Solo negli export di PandaCount con includeDeleted=true: movimento cancellato. L'import lo salta.</summary>
     [JsonPropertyName("deleted"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
     public bool Deleted { get; set; }

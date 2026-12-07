@@ -1411,6 +1411,86 @@
         ]
       }
     },
+    "/api/entries/currencies": {
+      "get": {
+        "tags": [
+          "Movimenti"
+        ],
+        "summary": "Valute originali già usate nei movimenti del gruppo, con l'ultimo cambio usato (la più recente per prima).",
+        "operationId": "ListEntryCurrencies",
+        "parameters": [
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/EntryCurrencyDto"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/entries/{id}": {
       "get": {
         "tags": [
@@ -1509,6 +1589,7 @@
         "tags": [
           "Movimenti"
         ],
+        "summary": "Modifica un movimento. Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict.",
         "operationId": "UpdateEntry",
         "parameters": [
           {
@@ -1622,7 +1703,7 @@
         "tags": [
           "Movimenti"
         ],
-        "summary": "Cancellazione logica (ripristinabile).",
+        "summary": "Cancellazione logica (ripristinabile). Con expectedVersion diversa dalla versione attuale risponde 409 con code entry_conflict.",
         "operationId": "DeleteEntry",
         "parameters": [
           {
@@ -1632,6 +1713,14 @@
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "expectedVersion",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
@@ -1678,6 +1767,16 @@
               }
             }
           },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
           "400": {
             "description": "Bad Request",
             "content": {
@@ -1690,16 +1789,6 @@
           },
           "403": {
             "description": "Forbidden",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDetails"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -2077,6 +2166,99 @@
         ]
       }
     },
+    "/api/stats": {
+      "get": {
+        "tags": [
+          "Statistiche"
+        ],
+        "summary": "Statistiche del periodo (from/to come nell'elenco dei movimenti): spese totali, per categoria, per mese e per membro, media e spesa più grande, entrate a parte, trasferimenti esclusi. Importi nella valuta del gruppo.",
+        "operationId": "GetStats",
+        "parameters": [
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          },
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatsDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
     "/api/audit": {
       "get": {
         "tags": [
@@ -2133,7 +2315,8 @@
                 "tokenRotated",
                 "memberKeyAdded",
                 "memberKeyRemoved",
-                "memberKeysReset"
+                "memberKeysReset",
+                "reverted"
               ],
               "type": "string"
             }
@@ -2315,6 +2498,36 @@
                         "format": "double"
                       }
                     },
+                    "original_currency": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "original_total": {
+                      "type": [
+                        "null",
+                        "number"
+                      ],
+                      "format": "double"
+                    },
+                    "exchange_rate": {
+                      "type": [
+                        "null",
+                        "number"
+                      ],
+                      "format": "double"
+                    },
+                    "original_shares": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "additionalProperties": {
+                        "type": "number",
+                        "format": "double"
+                      }
+                    },
                     "deleted": {
                       "type": "boolean"
                     }
@@ -2446,7 +2659,7 @@
         "tags": [
           "Import ed export"
         ],
-        "summary": "Movimenti nello stesso formato dell'import Tricount (importi decimali).",
+        "summary": "Movimenti nello stesso formato dell'import Tricount (importi decimali); i movimenti in valuta estera hanno in più valuta, importi originali e cambio.",
         "operationId": "ExportEntriesJson",
         "parameters": [
           {
@@ -2768,7 +2981,8 @@
                 "tokenRotated",
                 "memberKeyAdded",
                 "memberKeyRemoved",
-                "memberKeysReset"
+                "memberKeysReset",
+                "reverted"
               ],
               "type": "string"
             }
@@ -2916,7 +3130,8 @@
                 "tokenRotated",
                 "memberKeyAdded",
                 "memberKeyRemoved",
-                "memberKeysReset"
+                "memberKeysReset",
+                "reverted"
               ],
               "type": "string"
             }
@@ -2975,6 +3190,113 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "LinkToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/audit/{eventId}/revert": {
+      "post": {
+        "tags": [
+          "Storico"
+        ],
+        "summary": "Annulla una modifica: riporta il movimento, il membro o l'import a com'era prima di quell'evento.",
+        "description": "Lo storico resta append-only: l'annullamento è una modifica nuova, registrata con azione reverted e revertsEventId. Movimento: torna allo snapshot before dell'evento (creato o importato: eliminazione logica), anche se ci sono modifiche successive. Membro: nome e archiviazione di prima; creato: eliminato se senza movimenti; eliminato: ricreato con lo stesso id. Import (solo con batchId): elimina i movimenti del batch non modificati dopo e i membri che aveva creato rimasti senza movimenti. 409 se non c'è nulla da annullare, se l'evento non è annullabile (gruppo, link, chiavi, import senza batchId) o se lo stato di prima non è più applicabile (membri che non esistono più, nome occupato). 403 per i membri con il nome protetto.",
+        "operationId": "RevertAuditEvent",
+        "parameters": [
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "X-PandaCount-Member",
+            "in": "header",
+            "description": "Id del membro scelto in \"Chi sei?\": finisce come attore nello storico. Se manca l'attore è \"anonimo\".",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
                 }
               }
             }
@@ -3145,7 +3467,7 @@
         "tags": [
           "Amministrazione"
         ],
-        "summary": "Rinomina e/o archivia un gruppo (archiviato = sola lettura).",
+        "summary": "Rinomina e/o archivia un gruppo (archiviato = sola lettura), o ne corregge la valuta (gli importi non vengono convertiti).",
         "operationId": "AdminUpdateGroup",
         "parameters": [
           {
@@ -3211,6 +3533,16 @@
           },
           "404": {
             "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -3560,6 +3892,937 @@
           }
         ]
       }
+    },
+    "/api/admin/groups/{id}/backup": {
+      "get": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Scarica il backup completo di un gruppo: membri, movimenti (anche eliminati), storico e hash delle chiavi dei nomi protetti.",
+        "description": "Il file non contiene il token del gruppo né il suo hash, e nemmeno le chiavi dei link personali. Contiene però tutti i dati del gruppo: va custodito come il database.",
+        "operationId": "AdminBackupGroup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupBackupDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/restore": {
+      "post": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Ripristina un backup come gruppo NUOVO, con un link nuovo (il token in chiaro compare solo in questa risposta).",
+        "description": "Corpo: il file di backup come application/json, oppure multipart/form-data con un solo file nel campo 'file' (massimo 25 MB). Mantiene gli id del backup se nell'istanza non esistono già; se il gruppo esiste risponde 409 (code backup_group_exists; backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).",
+        "operationId": "AdminRestoreGroup",
+        "parameters": [
+          {
+            "name": "newIds",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "required": [
+                  "format",
+                  "formatVersion",
+                  "exportedAt",
+                  "group",
+                  "members",
+                  "memberKeys",
+                  "entries",
+                  "auditEvents"
+                ],
+                "type": "object",
+                "properties": {
+                  "format": {
+                    "type": "string"
+                  },
+                  "formatVersion": {
+                    "type": "integer",
+                    "format": "int32"
+                  },
+                  "exportedAt": {
+                    "type": "string",
+                    "format": "date-time"
+                  },
+                  "group": {
+                    "required": [
+                      "id",
+                      "name",
+                      "currency",
+                      "createdAt",
+                      "archivedAt"
+                    ],
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "currency": {
+                        "type": "string"
+                      },
+                      "createdAt": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "archivedAt": {
+                        "type": [
+                          "null",
+                          "string"
+                        ],
+                        "format": "date-time"
+                      }
+                    }
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "id",
+                        "name",
+                        "createdAt",
+                        "archivedAt"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "name": {
+                          "type": "string"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "archivedAt": {
+                          "type": [
+                            "null",
+                            "string"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "memberKeys": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "id",
+                        "memberId",
+                        "keyHash",
+                        "label",
+                        "createdAt",
+                        "lastUsedAt"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "memberId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "keyHash": {
+                          "type": "string"
+                        },
+                        "label": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "lastUsedAt": {
+                          "type": [
+                            "null",
+                            "string"
+                          ],
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  },
+                  "entries": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "id",
+                        "date",
+                        "type",
+                        "description",
+                        "category",
+                        "paidById",
+                        "totalCents",
+                        "originalCurrency",
+                        "originalTotalCents",
+                        "exchangeRate",
+                        "version",
+                        "createdAt",
+                        "updatedAt",
+                        "deletedAt",
+                        "shares"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "date": {
+                          "type": "string",
+                          "format": "date"
+                        },
+                        "type": {
+                          "enum": [
+                            "expense",
+                            "transfer",
+                            "income"
+                          ]
+                        },
+                        "description": {
+                          "type": "string"
+                        },
+                        "category": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "paidById": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "totalCents": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "originalCurrency": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "originalTotalCents": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ],
+                          "format": "int64"
+                        },
+                        "exchangeRate": {
+                          "type": [
+                            "null",
+                            "number"
+                          ],
+                          "format": "double"
+                        },
+                        "version": {
+                          "type": "integer",
+                          "format": "int32"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "updatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "deletedAt": {
+                          "type": [
+                            "null",
+                            "string"
+                          ],
+                          "format": "date-time"
+                        },
+                        "shares": {
+                          "type": "array",
+                          "items": {
+                            "required": [
+                              "memberId",
+                              "amountCents",
+                              "originalAmountCents"
+                            ],
+                            "type": "object",
+                            "properties": {
+                              "memberId": {
+                                "type": "string",
+                                "format": "uuid"
+                              },
+                              "amountCents": {
+                                "type": "integer",
+                                "format": "int64"
+                              },
+                              "originalAmountCents": {
+                                "type": [
+                                  "null",
+                                  "integer"
+                                ],
+                                "format": "int64"
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "auditEvents": {
+                    "type": "array",
+                    "items": {
+                      "required": [
+                        "id",
+                        "createdAt",
+                        "actor",
+                        "actorMemberId",
+                        "actorVerified",
+                        "action",
+                        "entityType",
+                        "entityId",
+                        "before",
+                        "after",
+                        "revertsEventId",
+                        "batchId"
+                      ],
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer",
+                          "format": "int64"
+                        },
+                        "createdAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        },
+                        "actor": {
+                          "type": "string"
+                        },
+                        "actorMemberId": {
+                          "type": [
+                            "null",
+                            "string"
+                          ],
+                          "format": "uuid"
+                        },
+                        "actorVerified": {
+                          "type": "boolean"
+                        },
+                        "action": {
+                          "enum": [
+                            "created",
+                            "updated",
+                            "deleted",
+                            "restored",
+                            "imported",
+                            "tokenRotated",
+                            "memberKeyAdded",
+                            "memberKeyRemoved",
+                            "memberKeysReset",
+                            "reverted"
+                          ]
+                        },
+                        "entityType": {
+                          "enum": [
+                            "entry",
+                            "member",
+                            "import",
+                            "group"
+                          ]
+                        },
+                        "entityId": {
+                          "type": [
+                            "null",
+                            "string"
+                          ]
+                        },
+                        "before": { },
+                        "after": { },
+                        "revertsEventId": {
+                          "type": [
+                            "null",
+                            "integer"
+                          ],
+                          "format": "int64"
+                        },
+                        "batchId": {
+                          "type": [
+                            "null",
+                            "string"
+                          ],
+                          "format": "uuid"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "required": [
+                  "file"
+                ],
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoreGroupResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Payload Too Large",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "415": {
+            "description": "Unsupported Media Type",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/audit": {
+      "get": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Storico di un gruppo, dal più recente, con gli stessi filtri di GET /api/audit.",
+        "operationId": "AdminListGroupAuditEvents",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "entityType",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "entry",
+                "member",
+                "import",
+                "group"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "entityId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actor",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "actorMemberId",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "action",
+            "in": "query",
+            "schema": {
+              "enum": [
+                "created",
+                "updated",
+                "deleted",
+                "restored",
+                "imported",
+                "tokenRotated",
+                "memberKeyAdded",
+                "memberKeyRemoved",
+                "memberKeysReset",
+                "reverted"
+              ],
+              "type": "string"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "format": "date-time"
+            }
+          },
+          {
+            "name": "page",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 1
+            }
+          },
+          {
+            "name": "pageSize",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "default": 50
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PagedResultOfAuditEventDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/audit/{eventId}/revert": {
+      "post": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Annulla una modifica come POST /api/audit/{eventId}/revert, con attore admin: senza i vincoli dei nomi protetti, anche in un gruppo archiviato, e in più per rinomina, valuta e archiviazione del gruppo.",
+        "operationId": "AdminRevertAuditEvent",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "eventId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        ],
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertResultDto"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
+    },
+    "/api/admin/groups/{id}/revert-to": {
+      "post": {
+        "tags": [
+          "Amministrazione"
+        ],
+        "summary": "Riporta movimenti e membri del gruppo allo stato che avevano in un istante. Con dryRun=true non salva nulla e restituisce l'anteprima.",
+        "description": "Per ogni movimento o membro con eventi successivi all'istante: torna allo snapshot before del primo evento successivo; se è stato creato dopo, viene eliminato (i membri con movimenti si archiviano). Una sola transazione; la risposta è il riepilogo, con quello che è stato saltato e perché. Nome, valuta e archiviazione del gruppo, link e nomi protetti non cambiano.",
+        "operationId": "AdminRevertGroupTo",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevertToRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too Many Requests",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevertResultDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad Request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HttpValidationProblemDetails"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not Found",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service Unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "AdminToken": [ ]
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -3651,7 +4914,8 @@
           "tokenRotated",
           "memberKeyAdded",
           "memberKeyRemoved",
-          "memberKeysReset"
+          "memberKeysReset",
+          "reverted"
         ]
       },
       "AuditEntityType": {
@@ -3729,6 +4993,329 @@
           "actorVerified": {
             "type": "boolean",
             "default": false
+          },
+          "revertsEventId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BackupAuditEventDto": {
+        "required": [
+          "id",
+          "createdAt",
+          "actor",
+          "actorMemberId",
+          "actorVerified",
+          "action",
+          "entityType",
+          "entityId",
+          "before",
+          "after",
+          "revertsEventId",
+          "batchId"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actor": {
+            "type": "string"
+          },
+          "actorMemberId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "actorVerified": {
+            "type": "boolean"
+          },
+          "action": {
+            "$ref": "#/components/schemas/AuditAction"
+          },
+          "entityType": {
+            "$ref": "#/components/schemas/AuditEntityType"
+          },
+          "entityId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "before": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "after": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/JsonElement"
+              }
+            ]
+          },
+          "revertsEventId": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "batchId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "BackupEntryDto": {
+        "required": [
+          "id",
+          "date",
+          "type",
+          "description",
+          "category",
+          "paidById",
+          "totalCents",
+          "originalCurrency",
+          "originalTotalCents",
+          "exchangeRate",
+          "version",
+          "createdAt",
+          "updatedAt",
+          "deletedAt",
+          "shares"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "type": {
+            "$ref": "#/components/schemas/EntryType"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paidById": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "totalCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "originalCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "originalTotalCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "exchangeRate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "deletedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupShareDto"
+            }
+          }
+        }
+      },
+      "BackupGroupDto": {
+        "required": [
+          "id",
+          "name",
+          "currency",
+          "createdAt",
+          "archivedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "archivedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "BackupMemberDto": {
+        "required": [
+          "id",
+          "name",
+          "createdAt",
+          "archivedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "archivedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "BackupMemberKeyDto": {
+        "required": [
+          "id",
+          "memberId",
+          "keyHash",
+          "label",
+          "createdAt",
+          "lastUsedAt"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "keyHash": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastUsedAt": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date-time"
+          }
+        }
+      },
+      "BackupShareDto": {
+        "required": [
+          "memberId",
+          "amountCents",
+          "originalAmountCents"
+        ],
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "amountCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "originalAmountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -3785,6 +5372,30 @@
           }
         }
       },
+      "CategoryStatDto": {
+        "required": [
+          "category",
+          "expensesCents",
+          "expenseCount"
+        ],
+        "type": "object",
+        "properties": {
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "CreatedGroupDto": {
         "required": [
           "group",
@@ -3828,6 +5439,32 @@
           }
         }
       },
+      "CurrencyStatDto": {
+        "required": [
+          "currency",
+          "originalTotalCents",
+          "expensesCents",
+          "expenseCount"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "originalTotalCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
       "DeleteGroupRequest": {
         "required": [
           "confirmName"
@@ -3836,6 +5473,22 @@
         "properties": {
           "confirmName": {
             "type": "string"
+          }
+        }
+      },
+      "EntryCurrencyDto": {
+        "required": [
+          "currency",
+          "exchangeRate"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "exchangeRate": {
+            "type": "number",
+            "format": "double"
           }
         }
       },
@@ -3907,6 +5560,31 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32",
+            "default": 1
+          },
+          "originalCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "originalTotalCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
+          },
+          "exchangeRate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
           }
         }
       },
@@ -3956,6 +5634,26 @@
               "null",
               "string"
             ]
+          },
+          "originalCurrency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "exchangeRate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "expectedVersion": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
           }
         }
       },
@@ -3977,6 +5675,13 @@
           "amountCents": {
             "type": "integer",
             "format": "int64"
+          },
+          "originalAmountCents": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int64"
           }
         }
       },
@@ -3986,6 +5691,59 @@
           "transfer",
           "income"
         ]
+      },
+      "GroupBackupDto": {
+        "required": [
+          "format",
+          "formatVersion",
+          "exportedAt",
+          "group",
+          "members",
+          "memberKeys",
+          "entries",
+          "auditEvents"
+        ],
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "formatVersion": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "exportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "group": {
+            "$ref": "#/components/schemas/BackupGroupDto"
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupMemberDto"
+            }
+          },
+          "memberKeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupMemberKeyDto"
+            }
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupEntryDto"
+            }
+          },
+          "auditEvents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BackupAuditEventDto"
+            }
+          }
+        }
       },
       "GroupDto": {
         "required": [
@@ -4143,6 +5901,43 @@
         }
       },
       "JsonElement": { },
+      "LargestExpenseDto": {
+        "required": [
+          "id",
+          "date",
+          "description",
+          "category",
+          "paidByName",
+          "totalCents"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          },
+          "description": {
+            "type": "string"
+          },
+          "category": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paidByName": {
+            "type": "string"
+          },
+          "totalCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MeDto": {
         "required": [
           "group",
@@ -4248,6 +6043,36 @@
           "link"
         ]
       },
+      "MemberStatDto": {
+        "required": [
+          "memberId",
+          "memberName",
+          "isArchived",
+          "paidCents",
+          "shareCents"
+        ],
+        "type": "object",
+        "properties": {
+          "memberId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "memberName": {
+            "type": "string"
+          },
+          "isArchived": {
+            "type": "boolean"
+          },
+          "paidCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "shareCents": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
       "MonthlyTotalDto": {
         "required": [
           "month",
@@ -4264,6 +6089,37 @@
             "format": "int64"
           },
           "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "MonthStatDto": {
+        "required": [
+          "month",
+          "expensesCents",
+          "expenseCount",
+          "incomeCents",
+          "incomeCount"
+        ],
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string"
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomeCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "incomeCount": {
             "type": "integer",
             "format": "int32"
           }
@@ -4377,6 +6233,139 @@
           }
         }
       },
+      "RestoreGroupResultDto": {
+        "required": [
+          "group",
+          "link",
+          "newIds",
+          "members",
+          "entries",
+          "auditEvents",
+          "memberKeys"
+        ],
+        "type": "object",
+        "properties": {
+          "group": {
+            "$ref": "#/components/schemas/AdminGroupDto"
+          },
+          "link": {
+            "$ref": "#/components/schemas/GroupLinkDto"
+          },
+          "newIds": {
+            "type": "boolean"
+          },
+          "members": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "entries": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "auditEvents": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "memberKeys": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "RevertResultDto": {
+        "required": [
+          "dryRun",
+          "entriesRestored",
+          "entriesDeleted",
+          "membersRestored",
+          "membersDeleted",
+          "membersArchived",
+          "groupRestored",
+          "skipped",
+          "eventIds"
+        ],
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "entriesRestored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "entriesDeleted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membersRestored": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membersDeleted": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "membersArchived": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "groupRestored": {
+            "type": "boolean"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RevertSkippedDto"
+            }
+          },
+          "eventIds": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            }
+          }
+        }
+      },
+      "RevertSkippedDto": {
+        "required": [
+          "entityType",
+          "entityId",
+          "label",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "$ref": "#/components/schemas/AuditEntityType"
+          },
+          "entityId": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RevertToRequest": {
+        "required": [
+          "timestamp"
+        ],
+        "type": "object",
+        "properties": {
+          "timestamp": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "dryRun": {
+            "type": "boolean",
+            "default": false
+          }
+        }
+      },
       "SettlementDto": {
         "required": [
           "fromMemberId",
@@ -4444,6 +6433,107 @@
           "weights"
         ]
       },
+      "StatsDto": {
+        "required": [
+          "currency",
+          "from",
+          "to",
+          "expensesCents",
+          "expenseCount",
+          "incomeCents",
+          "incomeCount",
+          "transferCount",
+          "entryCount",
+          "averageExpenseCents",
+          "largestExpense",
+          "categories",
+          "months",
+          "members",
+          "originalCurrencies"
+        ],
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": "string"
+          },
+          "from": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "to": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "date"
+          },
+          "expensesCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "expenseCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "incomeCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "incomeCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "transferCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "entryCount": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "averageExpenseCents": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "largestExpense": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LargestExpenseDto"
+              }
+            ]
+          },
+          "categories": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CategoryStatDto"
+            }
+          },
+          "months": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MonthStatDto"
+            }
+          },
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberStatDto"
+            }
+          },
+          "originalCurrencies": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CurrencyStatDto"
+            }
+          }
+        }
+      },
       "TricountEntry": {
         "required": [
           "date",
@@ -4486,6 +6576,36 @@
               "format": "double"
             }
           },
+          "original_currency": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "original_total": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "exchange_rate": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "original_shares": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "additionalProperties": {
+              "type": "number",
+              "format": "double"
+            }
+          },
           "deleted": {
             "type": "boolean"
           }
@@ -4504,6 +6624,12 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "currency": {
+            "type": [
+              "null",
+              "string"
             ]
           }
         }
@@ -4557,6 +6683,9 @@
     },
     {
       "name": "Saldi"
+    },
+    {
+      "name": "Statistiche"
     },
     {
       "name": "Storico"

@@ -57,11 +57,14 @@ builder.Services.AddScoped<EntryService>();
 builder.Services.AddScoped<MemberService>();
 builder.Services.AddScoped<MemberKeyService>();
 builder.Services.AddScoped<BalanceService>();
+builder.Services.AddScoped<StatsService>();
 builder.Services.AddScoped<AuditService>();
 builder.Services.AddScoped<ImportService>();
 builder.Services.AddScoped<ExportService>();
 builder.Services.AddScoped<GroupService>();
 builder.Services.AddScoped<AdminService>();
+builder.Services.AddScoped<BackupService>();
+builder.Services.AddScoped<RevertService>();
 
 var app = builder.Build();
 

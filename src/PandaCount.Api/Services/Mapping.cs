@@ -29,10 +29,14 @@ public static class Mapping
             e.PaidById,
             NameOf(e.PaidById, e.PaidBy),
             e.TotalCents,
-            e.Shares.Select(s => new EntryShareDto(s.MemberId, NameOf(s.MemberId, s.Member), s.AmountCents)).ToList(),
+            e.Shares.Select(s => new EntryShareDto(s.MemberId, NameOf(s.MemberId, s.Member), s.AmountCents, s.OriginalAmountCents)).ToList(),
             e.CreatedAt,
             e.UpdatedAt,
-            e.DeletedAt);
+            e.DeletedAt,
+            e.Version,
+            e.OriginalCurrency,
+            e.OriginalTotalCents,
+            Money.NormalizeRate(e.ExchangeRate));
     }
 }
 
@@ -64,6 +68,21 @@ public static class Money
     }
 
     public static decimal ToDecimal(long cents) => cents / 100m;
+
+    /// <summary>
+    /// Cambio senza zeri finali (0.92000000 → 0.92): il database restituisce sempre 8 decimali, e così risposta,
+    /// snapshot dello storico ed export non dipendono da dove arriva il valore.
+    /// </summary>
+    public static decimal NormalizeRate(decimal rate) => rate / 1.000000000000000000000000000000000m;
+
+    public static decimal? NormalizeRate(decimal? rate) => rate is { } r ? NormalizeRate(r) : null;
+
+    /// <summary>Cambio per CSV italiano, es. "0,92".</summary>
+    public static string FormatRateCsv(decimal rate) => NormalizeRate(rate).ToString("0.########", Italian);
+
+    /// <summary>Importo con il codice della valuta, es. "12,50 USD" (per i messaggi d'errore dei movimenti in valuta estera).</summary>
+    public static string Format(long cents, string? currency) =>
+        currency is null ? Format(cents) : FormatPlain(cents) + " " + currency;
 
     /// <summary>Formato italiano senza simbolo, es. "1.234,50".</summary>
     public static string FormatPlain(long cents) => ToDecimal(cents).ToString("#,##0.00", Italian);

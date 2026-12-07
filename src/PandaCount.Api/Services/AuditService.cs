@@ -19,7 +19,7 @@ public sealed class AuditFilter
 
     [Microsoft.AspNetCore.Mvc.FromQuery(Name = "actorMemberId")]
     public Guid? ActorMemberId { get; set; }
-    /// <summary>created, updated, deleted, restored, imported, tokenRotated, memberKeyAdded, memberKeyRemoved o memberKeysReset.</summary>
+    /// <summary>created, updated, deleted, restored, imported, tokenRotated, memberKeyAdded, memberKeyRemoved, memberKeysReset o reverted.</summary>
     [Microsoft.AspNetCore.Mvc.FromQuery(Name = "action")]
     public string? Action { get; set; }
 
@@ -35,14 +35,23 @@ public sealed class AuditFilter
 /// <summary>Lettura dello storico modifiche. Non esistono operazioni di modifica o cancellazione.</summary>
 public sealed class AuditService(PandaCountDbContext db, GroupContext group)
 {
-    public IQueryable<AuditEvent> Query(AuditFilter f)
+    public IQueryable<AuditEvent> Query(AuditFilter f) => Query(f, db.AuditEvents, group.GroupId);
+
+    /// <summary>Storico di un gruppo indicato esplicitamente (amministrazione), con gli stessi filtri.</summary>
+    public async Task<PagedResult<AuditEventDto>> ListForGroupAsync(Guid groupId, AuditFilter f, int page, int pageSize, CancellationToken ct)
+    {
+        if (!await db.Groups.AnyAsync(g => g.Id == groupId, ct)) throw ApiProblemException.NotFound("Gruppo");
+        return await PageAsync(Query(f, db.AuditEvents.IgnoreQueryFilters(), groupId), page, pageSize, ct);
+    }
+
+    private static IQueryable<AuditEvent> Query(AuditFilter f, IQueryable<AuditEvent> source, Guid groupId)
     {
         var filterErrors = new ValidationErrors();
         if (!Limits.IsCleanText(f.EntityId)) filterErrors.Add("entityId", "Il valore contiene caratteri non ammessi.");
         if (!Limits.IsCleanText(f.Actor)) filterErrors.Add("actor", "Il valore contiene caratteri non ammessi.");
         filterErrors.ThrowIfAny();
 
-        var q = db.AuditEvents.AsNoTracking().Where(a => a.GroupId == group.GroupId);
+        var q = source.AsNoTracking().Where(a => a.GroupId == groupId);
         if (QueryEnums.Parse<AuditEntityType>(f.EntityType, "entityType") is { } t) q = q.Where(a => a.EntityType == t);
         if (!string.IsNullOrWhiteSpace(f.EntityId)) q = q.Where(a => a.EntityId == f.EntityId);
         if (!string.IsNullOrWhiteSpace(f.Actor)) q = q.Where(a => a.Actor == f.Actor);
@@ -53,10 +62,12 @@ public sealed class AuditService(PandaCountDbContext db, GroupContext group)
         return q.OrderByDescending(a => a.Id);
     }
 
-    public async Task<PagedResult<AuditEventDto>> ListAsync(AuditFilter f, int page, int pageSize, CancellationToken ct)
+    public Task<PagedResult<AuditEventDto>> ListAsync(AuditFilter f, int page, int pageSize, CancellationToken ct) =>
+        PageAsync(Query(f), page, pageSize, ct);
+
+    private static async Task<PagedResult<AuditEventDto>> PageAsync(IQueryable<AuditEvent> q, int page, int pageSize, CancellationToken ct)
     {
         (page, pageSize) = Paging.Clamp(page, pageSize, EntryService.MaxPageSize);
-        var q = Query(f);
         var total = await q.CountAsync(ct);
         var items = await q.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(ct);
         return new PagedResult<AuditEventDto>(items.Select(AuditWriter.ToDto).ToList(), page, pageSize, total);

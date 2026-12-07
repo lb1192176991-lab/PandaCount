@@ -1,19 +1,32 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, untracked } from '@angular/core';
 import { type AuditEvent, GroupApi, isNetworkError, unwrap } from '../core/api';
 import { Connectivity } from '../core/connectivity';
-import { type EventView, describeEvent } from '../core/audit';
+import type { EventView } from '../core/audit';
 import { Exports } from '../core/exports';
 import { OfflineStore } from '../core/offline-store';
+import {
+  ACTION_FILTERS,
+  type AuditFilters,
+  auditQuery,
+  describeHistoryEvent,
+  filterAudit,
+  isRevertable,
+  revertPrompt,
+  revertSummary,
+} from '../core/revert';
 import { GroupSession } from '../core/session';
+import { Confirm, OFFLINE_HINT, Toasts, inputValue } from '../core/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 
 const PAGE_SIZE = 50;
-type Filter = '' | 'entry' | 'member' | 'import';
+type Filter = AuditFilters['entityType'];
 
 interface Row {
   key: string;
   event: EventView;
+  /** Evento da annullare con «Annulla» (null: non annullabile). */
+  revert: AuditEvent | null;
   /** Movimenti importati consecutivi raccolti in una riga sola. */
   collapsed?: EventView[];
 }
@@ -34,6 +47,53 @@ interface Row {
       }
     </div>
 
+    <div class="toolbar">
+      <button
+        type="button"
+        class="btn btn--ghost btn--icon-text"
+        [attr.aria-expanded]="filtersOpen()"
+        aria-controls="filtri-attivita"
+        (click)="filtersOpen.set(!filtersOpen())"
+      >
+        <app-icon name="filter" />
+        <span>Filtri</span>
+        @if (activeFilters()) {
+          <span class="badge badge--primary">{{ activeFilters() }}</span>
+        }
+      </button>
+    </div>
+
+    @if (filtersOpen()) {
+      <section id="filtri-attivita" class="card filters" aria-label="Filtri">
+        <label class="field">
+          <span class="field__label">Azione</span>
+          <select class="input" [value]="action()" (change)="setAction(value($event))">
+            @for (a of actions; track a.value) {
+              <option [value]="a.value">{{ a.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Fatta da</span>
+          <select class="input" [value]="actorMemberId()" (change)="actorMemberId.set(value($event))">
+            <option value="">Chiunque</option>
+            @for (m of session.members(); track m.id) {
+              <option [value]="m.id">{{ m.name }}</option>
+            }
+          </select>
+        </label>
+        <label class="field">
+          <span class="field__label">Dal</span>
+          <input class="input" type="date" [value]="from()" (change)="from.set(value($event))" />
+        </label>
+        <label class="field">
+          <span class="field__label">Al</span>
+          <input class="input" type="date" [value]="to()" (change)="to.set(value($event))" />
+        </label>
+        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()">Azzera filtri</button>
+      </section>
+    }
+
     @if (error()) {
       <div class="card stack" role="alert">
         <p>{{ error() }}</p>
@@ -49,6 +109,19 @@ interface Row {
       @for (r of rows(); track r.key) {
         <li>
           <app-event-item [event]="r.event" />
+          @if (r.revert && !session.readOnly()) {
+            <div class="event-actions">
+              <button
+                type="button"
+                class="btn btn--small btn--ghost"
+                [attr.aria-label]="'Annulla: ' + r.event.actor + ' ' + r.event.summary + ' ' + r.event.subject"
+                [disabled]="busy() || offline() || saved()"
+                (click)="revert(r.revert)"
+              >
+                <app-icon name="restore" /> Annulla
+              </button>
+            </div>
+          }
           @if (r.collapsed; as list) {
             <details class="collapsed">
               <summary>{{ list.length === 1 ? 'Mostra il movimento' : 'Mostra i ' + list.length + ' movimenti' }}</summary>
@@ -67,6 +140,10 @@ interface Row {
       }
     </ol>
 
+    @if (offline() && !session.readOnly() && rows().length) {
+      <p class="muted small" role="note">{{ offlineHint }}</p>
+    }
+
     @if (hasMore()) {
       <button type="button" class="btn btn--ghost btn--block" [disabled]="loading()" (click)="load(false)">
         {{ loading() ? 'Caricamento…' : 'Carica altre' }}
@@ -83,7 +160,12 @@ interface Row {
   `,
 })
 export class ActivityPage {
-  private readonly session = inject(GroupSession);
+  protected readonly session = inject(GroupSession);
+  private readonly confirm = inject(Confirm);
+  private readonly toasts = inject(Toasts);
+  protected readonly value = inputValue;
+  protected readonly offlineHint = OFFLINE_HINT;
+  protected readonly actions = ACTION_FILTERS;
   private readonly store = inject(OfflineStore);
   protected readonly offline = inject(Connectivity).offline;
   private readonly api = inject(GroupApi);
@@ -95,6 +177,20 @@ export class ActivityPage {
     { value: 'import', label: 'Importazioni' },
   ];
   protected readonly filter = signal<Filter>('');
+  protected readonly filtersOpen = signal(false);
+  protected readonly action = signal<AuditFilters['action']>('');
+  protected readonly actorMemberId = signal('');
+  protected readonly from = signal('');
+  protected readonly to = signal('');
+  protected readonly activeFilters = computed(() => [this.action(), this.actorMemberId(), this.from(), this.to()].filter(Boolean).length);
+  private readonly query = computed<AuditFilters>(() => ({
+    entityType: this.filter(),
+    action: this.action(),
+    actorMemberId: this.actorMemberId(),
+    from: this.from(),
+    to: this.to(),
+  }));
+  protected readonly busy = signal(false);
   private readonly events = signal<AuditEvent[]>([]);
   private readonly total = signal(0);
   protected readonly loading = signal(false);
@@ -112,16 +208,22 @@ export class ActivityPage {
     const currency = this.session.currency();
     const rows: Row[] = [];
     for (const ev of this.events()) {
-      const view = describeEvent(ev, currency);
+      const view = describeHistoryEvent(ev, currency);
+      const revert = isRevertable(ev) ? ev : null;
       const last = rows[rows.length - 1];
       const isImportedEntry = ev.action === 'imported' && ev.entityType === 'entry';
       if (isImportedEntry && last?.collapsed) {
         last.collapsed.push(view);
         last.event = { ...last.event, summary: `ha importato ${last.collapsed.length} movimenti`, details: [] };
       } else if (isImportedEntry) {
-        rows.push({ key: `i${ev.id}`, event: { ...view, summary: 'ha importato 1 movimento', subject: '', entryId: null, details: [] }, collapsed: [view] });
+        rows.push({
+          key: `i${ev.id}`,
+          event: { ...view, summary: 'ha importato 1 movimento', subject: '', entryId: null, details: [] },
+          revert: null,
+          collapsed: [view],
+        });
       } else {
-        rows.push({ key: `e${ev.id}`, event: view });
+        rows.push({ key: `e${ev.id}`, event: view, revert });
       }
     }
     return rows;
@@ -129,7 +231,7 @@ export class ActivityPage {
 
   constructor() {
     effect(() => {
-      this.filter();
+      this.query();
       this.session.version();
       this.session.group();
       untracked(() => void this.load(true));
@@ -142,13 +244,13 @@ export class ActivityPage {
     this.loading.set(true);
     this.error.set('');
     const groupId = this.session.group()?.groupId ?? '';
-    const filter = this.filter();
+    const filter = this.query();
     // Prima le attività salvate sul dispositivo (all'apertura e al cambio di gruppo), poi la rete le aggiorna.
     if (reset && this.shownFor !== groupId) void this.showSaved(id, groupId, filter, false);
     try {
       const result = await unwrap(
         this.api.client.GET('/api/audit', {
-          params: { query: { entityType: this.filter() || undefined, page: this.page, pageSize: PAGE_SIZE } },
+          params: { query: { ...auditQuery(filter), page: this.page, pageSize: PAGE_SIZE } },
         }),
       );
       if (id !== this.request) return;
@@ -174,16 +276,44 @@ export class ActivityPage {
   }
 
   /** Attività dell'ultima sincronizzazione, con il filtro applicato sul dispositivo. */
-  private async showSaved(id: number, groupId: string, filter: Filter, fallback: boolean): Promise<boolean> {
+  private async showSaved(id: number, groupId: string, filter: AuditFilters, fallback: boolean): Promise<boolean> {
     const saved = await this.store.group(groupId);
     if (!saved || id !== this.request) return false;
     if (!fallback && this.shownFor === groupId) return false;
-    const events = filter ? saved.audit.filter((ev) => ev.entityType === filter) : saved.audit;
+    const events = filterAudit(saved.audit, filter);
     this.events.set(events);
     this.total.set(events.length);
     this.loaded.set(true);
     this.saved.set(fallback);
     this.shownFor = groupId;
     return true;
+  }
+
+  protected setAction(value: string): void {
+    this.action.set(ACTION_FILTERS.find((a) => a.value === value)?.value ?? '');
+  }
+
+  protected resetFilters(): void {
+    this.action.set('');
+    this.actorMemberId.set('');
+    this.from.set('');
+    this.to.set('');
+  }
+
+  /** «Annulla»: riporta movimento, membro o import a com'era prima di quell'evento (con conferma). */
+  protected async revert(ev: AuditEvent): Promise<void> {
+    if (!(await this.confirm.ask(revertPrompt(ev)))) return;
+    this.busy.set(true);
+    try {
+      const result = await unwrap(this.api.client.POST('/api/audit/{eventId}/revert', { params: { path: { eventId: ev.id } } }));
+      this.toasts.show(revertSummary(result), 'success');
+      // Annullando un import o una modifica a un membro cambiano anche i membri del gruppo.
+      if (ev.entityType !== 'entry') await this.session.refresh().catch(() => undefined);
+      this.session.changed();
+    } catch (err) {
+      this.toasts.error(err);
+    } finally {
+      this.busy.set(false);
+    }
   }
 }
