@@ -6,6 +6,7 @@ using Npgsql;
 using PandaCount.Api.Infrastructure;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
@@ -15,14 +16,8 @@ namespace PandaCount.Tests;
 /// </summary>
 public class RevertTests
 {
-    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
-
-    /// <summary>Eventi del gruppo, dal più recente.</summary>
-    private static async Task<List<AuditEventDto>> EventsAsync(TestGroup g, string query = "") =>
-        (await g.Client().GetFromJsonAsync<PagedResult<AuditEventDto>>("/api/audit?pageSize=500" + query))!.Items.ToList();
-
     private static async Task<AuditEventDto> LastEventAsync(TestGroup g, AuditEntityType type, AuditAction action, string? entityId = null) =>
-        (await EventsAsync(g)).First(e => e.EntityType == type && e.Action == action && (entityId is null || e.EntityId == entityId));
+        (await AuditAsync(g)).First(e => e.EntityType == type && e.Action == action && (entityId is null || e.EntityId == entityId));
 
     private static Task<HttpResponseMessage> RevertAsync(HttpClient c, long eventId) =>
         c.PostAsync($"/api/audit/{eventId}/revert", null);
@@ -52,9 +47,6 @@ public class RevertTests
         Assert.True(res.IsSuccessStatusCode, await res.Content.ReadAsStringAsync());
         return (await res.Content.ReadFromJsonAsync<EntryDto>())!;
     }
-
-    private static async Task<List<MemberDto>> MembersAsync(TestGroup g) =>
-        (await g.Client().GetFromJsonAsync<List<MemberDto>>("/api/members"))!;
 
     private static async Task<MemberDto> UpdateMemberAsync(TestGroup g, Guid id, UpdateMemberRequest req)
     {
@@ -94,7 +86,7 @@ public class RevertTests
         Assert.Equal(entry.Id.ToString(), reverted.EntityId);
         Assert.Equal(JsonValueKind.Null, reverted.Before!.Value.GetProperty("deletedAt").ValueKind);
         Assert.NotEqual(JsonValueKind.Null, reverted.After!.Value.GetProperty("deletedAt").ValueKind);
-        Assert.Contains(await EventsAsync(g), e => e.Id == created.Id);
+        Assert.Contains(await AuditAsync(g), e => e.Id == created.Id);
 
         // Già eliminato: non c'è nulla da annullare.
         await AssertConflictAsync(await RevertAsync(g.Client(), created.Id), "Non c'è nulla da annullare");
@@ -289,8 +281,8 @@ public class RevertTests
         var g = await app.CreateGroupAsync();
         var a = await g.AddMemberAsync("Anna");
         var b = await g.AddMemberAsync("Bruno");
-        var createdA = (await EventsAsync(g)).Single(e => e.EntityType == AuditEntityType.Member && e.EntityId == a.Id.ToString());
-        var createdB = (await EventsAsync(g)).Single(e => e.EntityType == AuditEntityType.Member && e.EntityId == b.Id.ToString());
+        var createdA = (await AuditAsync(g)).Single(e => e.EntityType == AuditEntityType.Member && e.EntityId == a.Id.ToString());
+        var createdB = (await AuditAsync(g)).Single(e => e.EntityType == AuditEntityType.Member && e.EntityId == b.Id.ToString());
         var entry = await g.AddEntryAsync(Requests.Expense(a.Id, 100, a.Id));
 
         // Con movimenti (anche eliminati) non si elimina.
@@ -381,7 +373,7 @@ public class RevertTests
 
         // Tutti gli eventi dell'import (3 membri, 3 movimenti, riepilogo) hanno lo stesso batchId; gli altri nessuno.
         Assert.NotNull(import.BatchId);
-        var all = await EventsAsync(g);
+        var all = await AuditAsync(g);
         var batch = all.Where(e => e.BatchId == import.BatchId).ToList();
         Assert.Equal(7, batch.Count);
         Assert.Equal(3, batch.Count(e => e.EntityType == AuditEntityType.Member && e.Action == AuditAction.Created));
@@ -413,7 +405,7 @@ public class RevertTests
         Assert.Equal(0, (await g.BalancesAsync()).Balances.Sum(b => b.BalanceCents));
 
         // Eventi dell'annullamento: uno per elemento più il riepilogo, con un batchId tutto loro.
-        var after = await EventsAsync(g);
+        var after = await AuditAsync(g);
         var summary = after.Single(e => e.EntityType == AuditEntityType.Import && e.Action == AuditAction.Reverted);
         Assert.Equal(import.Id, summary.RevertsEventId);
         Assert.Equal(import.EntityId, summary.EntityId);
@@ -471,10 +463,10 @@ public class RevertTests
         insert.Parameters.AddWithValue("g", g.Id);
         insert.Parameters.AddWithValue("e", Guid.NewGuid().ToString());
         var oldId = (long)(await insert.ExecuteScalarAsync())!;
-        var count = (await EventsAsync(g)).Count;
+        var count = (await AuditAsync(g)).Count;
         var res = await RevertAsync(g.Client(), oldId);
         await AssertConflictAsync(res, "non è annullabile");
-        Assert.Equal(count, (await EventsAsync(g)).Count);
+        Assert.Equal(count, (await AuditAsync(g)).Count);
     }
 
     // --- Non annullabili, gruppo archiviato, isolamento -----------------------------------------
@@ -493,14 +485,14 @@ public class RevertTests
         var rotated = await (await app.Admin().PostAsync($"/api/admin/groups/{g.Id}/rotate-token", null)).Content.ReadFromJsonAsync<GroupLinkDto>();
         g = g with { Token = rotated!.AccessToken };
 
-        var events = await EventsAsync(g);
+        var events = await AuditAsync(g);
         var notRevertable = events.Where(e =>
             e.EntityType == AuditEntityType.Group
             || e.Action is AuditAction.MemberKeyAdded or AuditAction.MemberKeysReset or AuditAction.TokenRotated).ToList();
         Assert.Equal(5, notRevertable.Count); // gruppo creato, rinominato, chiave aggiunta, chiavi azzerate, link rigenerato
         foreach (var e in notRevertable)
             await AssertConflictAsync(await RevertAsync(g.Client(), e.Id), "non è annullabile");
-        Assert.Equal(events.Count, (await EventsAsync(g)).Count);
+        Assert.Equal(events.Count, (await AuditAsync(g)).Count);
 
         // Anche per l'amministrazione creazione del gruppo, link e chiavi non si annullano.
         foreach (var e in notRevertable.Where(e => !(e.EntityType == AuditEntityType.Group && e.Action == AuditAction.Updated)))
@@ -572,12 +564,12 @@ public class RevertTests
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/admin/groups/{g2.Id}/audit/{created.Id}/revert", null)).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await admin.PostAsync($"/api/admin/groups/{Guid.NewGuid()}/audit/{created.Id}/revert", null)).StatusCode);
         Assert.Null((await GetEntryAsync(g1, entry.Id)).DeletedAt);
-        Assert.DoesNotContain(await EventsAsync(g1), e => e.Action == AuditAction.Reverted);
-        Assert.DoesNotContain(await EventsAsync(g2), e => e.Action == AuditAction.Reverted);
+        Assert.DoesNotContain(await AuditAsync(g1), e => e.Action == AuditAction.Reverted);
+        Assert.DoesNotContain(await AuditAsync(g2), e => e.Action == AuditAction.Reverted);
 
         // Storico dall'amministrazione: solo quel gruppo, stessi filtri e paginazione dello storico.
         var list1 = (await admin.GetFromJsonAsync<PagedResult<AuditEventDto>>($"/api/admin/groups/{g1.Id}/audit"))!;
-        Assert.Equal((await EventsAsync(g1)).Select(e => e.Id), list1.Items.Select(e => e.Id));
+        Assert.Equal((await AuditAsync(g1)).Select(e => e.Id), list1.Items.Select(e => e.Id));
         var list2 = (await admin.GetFromJsonAsync<PagedResult<AuditEventDto>>($"/api/admin/groups/{g2.Id}/audit"))!;
         Assert.Equal(2, list2.TotalCount); // gruppo creato, Zoe
         Assert.DoesNotContain(list2.Items, e => list1.Items.Any(o => o.Id == e.Id));
@@ -612,7 +604,7 @@ public class RevertTests
     }
 
     /// <summary>Istante dell'ultimo evento: tutto quello che viene dopo è "successivo".</summary>
-    private static async Task<DateTimeOffset> NowMarkAsync(TestGroup g) => (await EventsAsync(g))[0].CreatedAt;
+    private static async Task<DateTimeOffset> NowMarkAsync(TestGroup g) => (await AuditAsync(g))[0].CreatedAt;
 
     [Fact]
     public async Task Revert_to_previews_with_dry_run_then_brings_entries_and_members_back()
@@ -638,7 +630,7 @@ public class RevertTests
         var dino = await g.AddMemberAsync("Dino");
         await UpdateMemberAsync(g, bruno.Id, new UpdateMemberRequest(Name: "Bruno Rossi", IsArchived: true));
         (await g.Client().DeleteAsync($"/api/members/{zoe.Id}")).EnsureSuccessStatusCode();
-        var eventsBefore = (await EventsAsync(g)).Count;
+        var eventsBefore = (await AuditAsync(g)).Count;
 
         // Anteprima: stessi numeri, niente cambia e lo storico non cresce.
         var preview = await RevertToOkAsync(app, g.Id, at, dryRun: true);
@@ -650,7 +642,7 @@ public class RevertTests
         Assert.Equal(1, preview.MembersDeleted);  // Dino, mai usato
         Assert.Equal(1, preview.MembersArchived); // Carla: citata da e3 eliminata
         Assert.Empty(preview.Skipped);
-        Assert.Equal(eventsBefore, (await EventsAsync(g)).Count);
+        Assert.Equal(eventsBefore, (await AuditAsync(g)).Count);
         Assert.Equal(3000, (await GetEntryAsync(g, e1.Id)).TotalCents);
         Assert.Contains(await MembersAsync(g), m => m.Name == "Dino");
         Assert.DoesNotContain(await MembersAsync(g), m => m.Name == "Zoe");
@@ -683,7 +675,7 @@ public class RevertTests
 
         // Storico: un evento reverted per elemento più il riepilogo sul gruppo, tutti di "admin" e con lo stesso batchId;
         // ognuno indica il primo evento successivo all'istante.
-        var events = await EventsAsync(g);
+        var events = await AuditAsync(g);
         var written = events.Where(e => result.EventIds.Contains(e.Id)).ToList();
         Assert.Equal(9, written.Count);
         Assert.Equal(eventsBefore + 9, events.Count);
@@ -705,7 +697,7 @@ public class RevertTests
         var again = await RevertToOkAsync(app, g.Id, at);
         Assert.Equal(new RevertResultDto(false, 0, 0, 0, 0, 0, false, [], []), again with { Skipped = [], EventIds = [] });
         Assert.Empty(again.EventIds);
-        Assert.Equal(events.Count, (await EventsAsync(g)).Count);
+        Assert.Equal(events.Count, (await AuditAsync(g)).Count);
         await AssertConflictAsync(
             await app.Admin().PostAsync($"/api/admin/groups/{g.Id}/audit/{summary.Id}/revert", null), "non è annullabile");
 

@@ -21,7 +21,9 @@ interface AdminGroup {
 
 async function addExpense(token: string, description: string, totalCents: number): Promise<void> {
   const headers = { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' };
-  const members = (await (await fetch(`${BASE_URL}/api/members`, { headers })).json()) as { id: string }[];
+  const members = (await (await fetch(`${BASE_URL}/api/members`, { headers })).json()) as {
+    id: string;
+  }[];
   const res = await fetch(`${BASE_URL}/api/entries`, {
     method: 'POST',
     headers,
@@ -52,7 +54,9 @@ test('backup da /admin, ripristino rifiutato se il gruppo esiste, copia con id n
   const name = `Backup e2e ${Date.now()}`;
   const group = await newGroup(name, ['Anna', 'Bruno']);
   await addExpense(group.token, 'Pizza del backup', 3001);
-  const original = (await adminApi<AdminGroup[]>('/api/admin/groups')).find((g) => g.name === name)!;
+  const original = (await adminApi<AdminGroup[]>('/api/admin/groups')).find(
+    (g) => g.name === name,
+  )!;
 
   await login(page);
   const backup = page.locator('app-admin-backup');
@@ -92,7 +96,9 @@ test('backup da /admin, ripristino rifiutato se il gruppo esiste, copia con id n
 
   await backup.getByLabel('Ripristina come copia (id nuovi)').check();
   await backup.getByRole('button', { name: 'Ripristina', exact: true }).click();
-  await expect(backup.getByRole('heading', { name: `Ripristinato «${name} (copia)»` })).toBeVisible();
+  await expect(
+    backup.getByRole('heading', { name: `Ripristinato «${name} (copia)»` }),
+  ).toBeVisible();
   await expect(backup.getByRole('status')).toContainText('2 membri, 1 movimento');
   await expect(backup.getByRole('status')).toContainText('i nomi protetti sono tornati liberi');
   const copyLink = await backup.getByTestId('restored-link').inputValue();
@@ -103,7 +109,9 @@ test('backup da /admin, ripristino rifiutato se il gruppo esiste, copia con id n
 
   // La copia ha gli stessi movimenti ma è un altro gruppo: l'originale non cambia.
   const copyToken = copyLink.split('#')[1];
-  expect((await listEntries(copyToken)).items.map((e) => e.description)).toEqual(['Pizza del backup']);
+  expect((await listEntries(copyToken)).items.map((e) => e.description)).toEqual([
+    'Pizza del backup',
+  ]);
   await addExpense(copyToken, 'Solo nella copia', 500);
   expect((await listEntries(group.token)).totalCount).toBe(1);
 
@@ -132,7 +140,9 @@ test('backup da /admin, ripristino rifiutato se il gruppo esiste, copia con id n
   await backup.getByRole('button', { name: 'Ripristina', exact: true }).click();
   await expect(backup.getByRole('heading', { name: `Ripristinato «${name}»` })).toBeVisible();
   const restoredLink = await backup.getByTestId('restored-link').inputValue();
-  const restored = (await adminApi<AdminGroup[]>('/api/admin/groups')).find((g) => g.name === name)!;
+  const restored = (await adminApi<AdminGroup[]>('/api/admin/groups')).find(
+    (g) => g.name === name,
+  )!;
   expect(restored.id).toBe(original.id);
   expect(restoredLink).not.toContain(group.token);
 
@@ -140,6 +150,8 @@ test('backup da /admin, ripristino rifiutato se il gruppo esiste, copia con id n
   await enter(page, new URL(restoredLink).pathname + new URL(restoredLink).hash, 'Anna');
   await expect(page.getByText('Pizza del backup')).toBeVisible();
   await expect(page.getByText('Solo nella copia')).toHaveCount(0);
-  const oldLink = await fetch(`${BASE_URL}/api/me`, { headers: { Authorization: `Bearer ${group.token}` } });
+  const oldLink = await fetch(`${BASE_URL}/api/me`, {
+    headers: { Authorization: `Bearer ${group.token}` },
+  });
   expect(oldLink.status).toBe(401);
 });

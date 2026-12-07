@@ -5,7 +5,7 @@ import { enter, expect, listEntries, newGroup, test } from './helpers';
 
 const GROUPS_KEY = 'pandacount.groups';
 
-test('1. più schede: un link aperto in un\'altra scheda non si perde', async ({ context }) => {
+test("1. più schede: un link aperto in un'altra scheda non si perde", async ({ context }) => {
   const x = await newGroup('Gruppo X', ['Anna']);
   const y = await newGroup('Gruppo Y', ['Bruno']);
   const a = await context.newPage();
@@ -17,12 +17,17 @@ test('1. più schede: un link aperto in un\'altra scheda non si perde', async ({
   // In A si risponde a "Chi sei?": lo storage deve tenere anche il gruppo Y aperto in B.
   await a.getByRole('button', { name: 'Anna' }).click();
   await a.waitForURL('**/movimenti');
-  const saved = await a.evaluate((k) => JSON.parse(localStorage.getItem(k) ?? '[]') as { name: string; token: string }[], GROUPS_KEY);
+  const saved = await a.evaluate(
+    (k) => JSON.parse(localStorage.getItem(k) ?? '[]') as { name: string; token: string }[],
+    GROUPS_KEY,
+  );
   expect(saved.map((g) => g.name).sort()).toEqual(['Gruppo X', 'Gruppo Y']);
   expect(saved.find((g) => g.name === 'Gruppo Y')?.token).toBe(y.token);
 });
 
-test("2. import: cambiando file durante l'analisi si importano solo i file dell'anteprima mostrata", async ({ page }) => {
+test("2. import: cambiando file durante l'analisi si importano solo i file dell'anteprima mostrata", async ({
+  page,
+}) => {
   const g = await newGroup('Import e2e');
   const dir = mkdtempSync(join(tmpdir(), 'pandacount-e2e-'));
   const row = (date: string, description: string) => ({
@@ -35,7 +40,10 @@ test("2. import: cambiando file durante l'analisi si importano solo i file dell'
     shares: { Zeta: 5, Ypsilon: 5 },
   });
   writeFileSync(join(dir, 'uno.json'), JSON.stringify([row('2026-01-01', 'uno')]));
-  writeFileSync(join(dir, 'tre.json'), JSON.stringify([row('2026-01-02', 'a'), row('2026-01-03', 'b'), row('2026-01-04', 'c')]));
+  writeFileSync(
+    join(dir, 'tre.json'),
+    JSON.stringify([row('2026-01-02', 'a'), row('2026-01-03', 'b'), row('2026-01-04', 'c')]),
+  );
   await enter(page, g.linkPath, null);
   await page.goto('/importa');
   let first = true;
@@ -59,12 +67,18 @@ test("2. import: cambiando file durante l'analisi si importano solo i file dell'
   expect(entries.items.map((e) => e.description).sort()).toEqual(['a', 'b', 'c']);
 });
 
-test('3. nuovo movimento: gruppo senza membri ed errore di caricamento', async ({ page, guard }) => {
+test('3. nuovo movimento: gruppo senza membri ed errore di caricamento', async ({
+  page,
+  guard,
+}) => {
   const g = await newGroup('Vuoto e2e');
   await enter(page, g.linkPath, null);
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
   await expect(page.getByText('Aggiungi prima un membro')).toBeVisible();
-  await expect(page.getByRole('link', { name: 'Aggiungi un membro' })).toHaveAttribute('href', '/membri');
+  await expect(page.getByRole('link', { name: 'Aggiungi un membro' })).toHaveAttribute(
+    'href',
+    '/membri',
+  );
 
   // /api/members non risponde: errore con "Riprova", che funziona quando la rete torna.
   guard.allow(/Failed to load resource/);
@@ -77,7 +91,10 @@ test('3. nuovo movimento: gruppo senza membri ed errore di caricamento', async (
   await expect(page.getByText('Aggiungi prima un membro')).toBeVisible();
 });
 
-test('4. link: incollato nella stessa scheda su /g, mancante, rifiutato, errore di rete', async ({ page, guard }) => {
+test('4. link: incollato nella stessa scheda su /g, mancante, rifiutato, errore di rete', async ({
+  page,
+  guard,
+}) => {
   const g = await newGroup('Hash e2e', ['Anna']);
   guard.allow(/status of 401|Failed to load resource/);
 
@@ -118,7 +135,9 @@ test('15. benvenuto: link incollato a mano (PWA), mai in un URL', async ({ page 
   await page.getByLabel('Incolla il link del gruppo').fill('non è un link');
   await page.getByRole('button', { name: 'Apri il gruppo' }).click();
   await expect(page.getByText('Questo non sembra un link di PandaCount')).toBeVisible();
-  await page.getByLabel('Incolla il link del gruppo').fill(`https://conti.example.org${g.linkPath}`);
+  await page
+    .getByLabel('Incolla il link del gruppo')
+    .fill(`https://conti.example.org${g.linkPath}`);
   await page.getByRole('button', { name: 'Apri il gruppo' }).click();
   await page.waitForURL('**/chi-sei');
   expect(page.url()).not.toContain(g.token);

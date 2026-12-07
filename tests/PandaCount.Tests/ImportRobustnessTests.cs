@@ -7,6 +7,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
@@ -14,8 +15,6 @@ namespace PandaCount.Tests;
 public class ImportRobustnessTests
 {
     private static string Fixture(string name) => Path.Combine(AppContext.BaseDirectory, "Fixtures", name);
-
-    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
     private static MultipartFormDataContent Files(params (string Name, byte[] Content)[] files)
     {

@@ -8,7 +8,7 @@
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "test:ci": "ng test --watch=false",
-    "lint": "ng lint && node scripts/check-security.mjs",
+    "lint": "ng lint && prettier --check \"e2e/**/*.ts\" playwright.config.ts && node scripts/check-security.mjs",
     "generate:api": "openapi-typescript ../docs/openapi.json -o src/app/api/schema.d.ts",
     "check:api": "node scripts/check-api.mjs",
     "e2e": "playwright test"

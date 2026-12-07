@@ -5,11 +5,14 @@ on:
     branches: [main]
     tags: ["v*"]
   pull_request:
+    # Tutto ciò che il Dockerfile copia nell'immagine (più il workflow stesso).
     paths:
       - Dockerfile
       - .dockerignore
+      - Directory.Build.props
       - "src/**"
       - "web/**"
+      - .github/workflows/docker.yml
   workflow_dispatch:
 
 permissions:

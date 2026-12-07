@@ -38,7 +38,9 @@ async function members(token: string): Promise<Record<string, string>> {
 }
 
 async function entries(token: string): Promise<Entry[]> {
-  return (await call<{ items: Entry[] }>(token, 'GET', '/api/entries?pageSize=500&includeDeleted=true')).items;
+  return (
+    await call<{ items: Entry[] }>(token, 'GET', '/api/entries?pageSize=500&includeDeleted=true')
+  ).items;
 }
 
 /** Spesa da 10,00 € pagata da Anna e divisa in parti uguali tra tutti, creata dall'API. */
@@ -60,11 +62,14 @@ function expenseBody(ids: Record<string, string>, description: string, totalCent
 }
 
 /** Quote per nome, come le restituisce l'API. */
-const byName = (e: Entry, pick: (s: Share) => number | null) => Object.fromEntries(e.shares.map((s) => [s.memberName, pick(s)]));
+const byName = (e: Entry, pick: (s: Share) => number | null) =>
+  Object.fromEntries(e.shares.map((s) => [s.memberName, pick(s)]));
 
 const quota = (page: Page, name: string) => page.getByLabel(`Quota di ${name}`);
 
-test('«Importi»: le quote partono dalla divisione in parti uguali e seguono totale e membri finché non le tocchi', async ({ page }) => {
+test('«Importi»: le quote partono dalla divisione in parti uguali e seguono totale e membri finché non le tocchi', async ({
+  page,
+}) => {
   const g = await newGroup(`Quote ${Date.now()}`, ['Anna', 'Bruno', 'Carla']);
   await enter(page, g.linkPath, 'Anna');
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
@@ -109,7 +114,10 @@ test('«Importi»: le quote partono dalla divisione in parti uguali e seguono to
 
   // In modifica un movimento già a importi esatti riapre con i valori salvati, anche cambiando il totale.
   await page.getByRole('link', { name: 'Modifica' }).click();
-  await expect(page.getByRole('radio', { name: 'Importi' })).toHaveAttribute('aria-checked', 'true');
+  await expect(page.getByRole('radio', { name: 'Importi' })).toHaveAttribute(
+    'aria-checked',
+    'true',
+  );
   await expect(quota(page, 'Anna')).toHaveValue('12,00');
   await expect(quota(page, 'Bruno')).toHaveValue('10,00');
   await page.getByLabel(/Importo/).fill('30');
@@ -121,7 +129,9 @@ test('«Importi»: le quote partono dalla divisione in parti uguali e seguono to
   await expect(quota(page, 'Bruno')).toHaveValue('15,00');
 });
 
-test('valuta estera: anteprima del convertito, importo originale in elenco e dettaglio, modifica senza perdite', async ({ page }) => {
+test('valuta estera: anteprima del convertito, importo originale in elenco e dettaglio, modifica senza perdite', async ({
+  page,
+}) => {
   const g = await newGroup(`Valuta ${Date.now()}`, ['Anna', 'Bruno', 'Carla']);
   await enter(page, g.linkPath, 'Anna');
   await page.getByRole('link', { name: 'Nuovo movimento' }).click();
@@ -145,12 +155,23 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
 
   // Il server ha convertito: 92,25 € in tre quote da 30,75 €; gli importi originali restano salvati.
   const [saved] = await entries(g.token);
-  expect(saved).toMatchObject({ totalCents: 9225, originalCurrency: 'USD', originalTotalCents: 10000, exchangeRate: 0.9225 });
+  expect(saved).toMatchObject({
+    totalCents: 9225,
+    originalCurrency: 'USD',
+    originalTotalCents: 10000,
+    exchangeRate: 0.9225,
+  });
   expect(byName(saved, (s) => s.amountCents)).toEqual({ Anna: 3075, Bruno: 3075, Carla: 3075 });
-  expect(byName(saved, (s) => s.originalAmountCents)).toEqual({ Anna: 3333, Bruno: 3333, Carla: 3334 });
+  expect(byName(saved, (s) => s.originalAmountCents)).toEqual({
+    Anna: 3333,
+    Bruno: 3333,
+    Carla: 3334,
+  });
 
   // Dettaglio: originale accanto al convertito.
-  await expect(page.getByTestId('original-amount')).toHaveText('100,00 USD · 92,25 € (cambio 0,9225)');
+  await expect(page.getByTestId('original-amount')).toHaveText(
+    '100,00 USD · 92,25 € (cambio 0,9225)',
+  );
   await expect(page.locator('.shares__row', { hasText: 'Carla' })).toContainText('33,34 USD');
   await expect(page.locator('.shares__row', { hasText: 'Carla' })).toContainText('30,75 €');
 
@@ -180,7 +201,10 @@ test('valuta estera: anteprima del convertito, importo originale in elenco e det
   await expect(page.getByText('Ultimo cambio usato per USD')).toBeVisible();
 });
 
-test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, eliminazione protetta nel dettaglio', async ({ page, guard }) => {
+test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, eliminazione protetta nel dettaglio', async ({
+  page,
+  guard,
+}) => {
   guard.allow(/409/);
   const g = await newGroup(`Conflitto ${Date.now()}`, ['Anna', 'Bruno']);
   const ids = await members(g.token);
@@ -190,7 +214,12 @@ test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, e
   await expect(page.getByLabel('Descrizione')).toHaveValue('Cena');
 
   // Bruno modifica lo stesso movimento da un altro dispositivo mentre il form è aperto.
-  await call(g.token, 'PUT', `/api/entries/${e.id}`, expenseBody(ids, 'Cena (corretta da Bruno)', 3000));
+  await call(
+    g.token,
+    'PUT',
+    `/api/entries/${e.id}`,
+    expenseBody(ids, 'Cena (corretta da Bruno)', 3000),
+  );
   await page.getByLabel('Descrizione').fill('Cena di Anna');
   await page.getByRole('button', { name: 'Salva modifiche' }).click();
   const alert = page.locator('.conflict');
@@ -213,7 +242,11 @@ test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, e
   await page.waitForURL(new RegExp(`/movimenti/${e.id}$`));
   await expect(page.getByRole('heading', { name: 'Cena, versione di Anna' })).toBeVisible();
   const [saved] = await entries(g.token);
-  expect(saved).toMatchObject({ description: 'Cena, versione di Anna', totalCents: 3000, version: 4 });
+  expect(saved).toMatchObject({
+    description: 'Cena, versione di Anna',
+    totalCents: 3000,
+    version: 4,
+  });
 
   // Dettaglio: Bruno modifica, Anna prova a eliminare la versione vecchia → non si elimina, si vede quella nuova.
   await call(g.token, 'PUT', `/api/entries/${e.id}`, expenseBody(ids, 'Cena (Bruno, dopo)', 5000));
@@ -229,13 +262,20 @@ test('conflitto di modifica: «Ricarica» e «Sovrascrivi comunque» nel form, e
   expect((await entries(g.token))[0].deletedAt).not.toBeNull();
 });
 
-test('amministrazione: la valuta del gruppo si corregge accanto a «Rinomina», con l\'avviso che non converte', async ({ page, guard }) => {
+test("amministrazione: la valuta del gruppo si corregge accanto a «Rinomina», con l'avviso che non converte", async ({
+  page,
+  guard,
+}) => {
   guard.allow(/409/);
   const name = `Etichetta ${Date.now()}`;
   const g = await newGroup(name, ['Anna', 'Bruno']);
   const ids = await members(g.token);
   // Un movimento in USD: il gruppo non potrà diventare USD.
-  await call(g.token, 'POST', '/api/entries', { ...expenseBody(ids, 'Taxi', 2000), originalCurrency: 'USD', exchangeRate: 0.5 });
+  await call(g.token, 'POST', '/api/entries', {
+    ...expenseBody(ids, 'Taxi', 2000),
+    originalCurrency: 'USD',
+    exchangeRate: 0.5,
+  });
 
   await page.goto('/admin');
   await page.getByLabel('Token di amministrazione').fill(ADMIN_TOKEN);

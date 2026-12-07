@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using PandaCount.Api.Data;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
@@ -15,9 +16,7 @@ public class EntryConcurrencyTests
     private static async Task<(string? Code, int? CurrentVersion)> ConflictAsync(HttpResponseMessage res)
     {
         Assert.Equal(HttpStatusCode.Conflict, res.StatusCode);
-        Assert.Equal("application/problem+json", res.Content.Headers.ContentType?.MediaType);
-        using var doc = JsonDocument.Parse(await res.Content.ReadAsStringAsync());
-        var root = doc.RootElement;
+        var root = await ProblemAsync(res);
         return (root.TryGetProperty("code", out var code) ? code.GetString() : null,
             root.TryGetProperty("currentVersion", out var v) ? v.GetInt32() : null);
     }

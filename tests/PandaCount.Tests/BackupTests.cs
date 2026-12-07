@@ -10,6 +10,7 @@ using PandaCount.Api.Infrastructure;
 using PandaCount.Api.Services;
 using PandaCount.Shared;
 using PandaCount.Tests.Infrastructure;
+using static PandaCount.Tests.Infrastructure.Http;
 
 namespace PandaCount.Tests;
 
@@ -17,8 +18,6 @@ namespace PandaCount.Tests;
 public class BackupTests
 {
     private const string RestoreUrl = "/api/admin/groups/restore";
-
-    private static StringContent Json(string json) => new(json, Encoding.UTF8, "application/json");
 
     private static async Task<string> BackupTextAsync(TestApp app, Guid groupId)
     {
@@ -40,23 +39,6 @@ public class BackupTests
             throw new Xunit.Sdk.XunitException($"Ripristino fallito: {(int)res.StatusCode} {await res.Content.ReadAsStringAsync()}");
         var result = (await res.Content.ReadFromJsonAsync<RestoreGroupResultDto>())!;
         return (result, new TestGroup(app, result.Group.Id, result.Link.AccessToken));
-    }
-
-    private static async Task<(string? Code, string Text)> ProblemAsync(HttpResponseMessage res)
-    {
-        Assert.Equal("application/problem+json", res.Content.Headers.ContentType?.MediaType);
-        var text = await res.Content.ReadAsStringAsync();
-        using var doc = JsonDocument.Parse(text);
-        return (doc.RootElement.TryGetProperty("code", out var code) ? code.GetString() : null, text);
-    }
-
-    /// <summary>Messaggi di validazione del 400, tutti insieme.</summary>
-    private static async Task<string> ErrorsAsync(HttpResponseMessage res)
-    {
-        var text = await res.Content.ReadAsStringAsync();
-        Assert.True(res.StatusCode == HttpStatusCode.BadRequest, $"Atteso 400, ricevuto {(int)res.StatusCode}: {text}");
-        using var doc = JsonDocument.Parse(text);
-        return string.Join("\n", doc.RootElement.GetProperty("errors").EnumerateObject().SelectMany(p => p.Value.EnumerateArray().Select(m => m.GetString())));
     }
 
     private static async Task<T> ScalarAsync<T>(TestApp app, string sql)
@@ -296,7 +278,7 @@ public class BackupTests
 
         var conflict = await RestoreAsync(app, backup);
         Assert.Equal(HttpStatusCode.Conflict, conflict.StatusCode);
-        Assert.Equal(BackupProblemCodes.GroupExists, (await ProblemAsync(conflict)).Code);
+        Assert.Equal(BackupProblemCodes.GroupExists, await ProblemCodeAsync(conflict));
         Assert.Equal(1L, await ScalarAsync<long>(app, "SELECT count(*) FROM groups"));
 
         var (result, copy) = await RestoredAsync(app, backup, newIds: true);
@@ -427,42 +409,42 @@ public class BackupTests
         sameGroup["group"]!["id"] = victim.Id.ToString();
         foreach (var e in sameGroup["auditEvents"]!.AsArray().Where(e => (string?)e!["entityType"] == "group")) e!["entityId"] = victim.Id.ToString();
         var res = await RestoreAsync(app, sameGroup.ToJsonString());
-        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.GroupExists), (res.StatusCode, (await ProblemAsync(res)).Code));
+        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.GroupExists), (res.StatusCode, await ProblemCodeAsync(res)));
 
         // 2. Un membro con l'id di un membro di un altro gruppo.
         var sameMember = template.ToJsonString().Replace((string)template["members"]![0]!["id"]!, vera.Id.ToString());
         res = await RestoreAsync(app, sameMember);
-        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, (await ProblemAsync(res)).Code));
+        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, await ProblemCodeAsync(res)));
 
         // 3. Un pagante o una quota che citano il membro di un altro gruppo: non sono membri del backup.
         var foreignPayer = Fresh();
         foreignPayer["entries"]![0]!["paidById"] = vera.Id.ToString();
-        Assert.Contains("non è tra i membri del backup", await ErrorsAsync(await RestoreAsync(app, foreignPayer.ToJsonString())));
+        Assert.Contains("non è tra i membri del backup", await ValidationMessagesAsync(await RestoreAsync(app, foreignPayer.ToJsonString())));
         var foreignShare = Fresh();
         foreignShare["entries"]![0]!["shares"]![0]!["memberId"] = vera.Id.ToString();
-        Assert.Contains("non è nel backup", await ErrorsAsync(await RestoreAsync(app, foreignShare.ToJsonString())));
+        Assert.Contains("non è nel backup", await ValidationMessagesAsync(await RestoreAsync(app, foreignShare.ToJsonString())));
         var foreignKey = Fresh();
         foreignKey["memberKeys"]![0]!["memberId"] = vera.Id.ToString();
-        Assert.Contains("non è tra i membri del backup", await ErrorsAsync(await RestoreAsync(app, foreignKey.ToJsonString())));
+        Assert.Contains("non è tra i membri del backup", await ValidationMessagesAsync(await RestoreAsync(app, foreignKey.ToJsonString())));
 
         // 4. Un movimento con l'id di un movimento di un altro gruppo.
         var sameEntry = Fresh();
         sameEntry["entries"]![0]!["id"] = victimEntry.Id.ToString();
         res = await RestoreAsync(app, sameEntry.ToJsonString());
-        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, (await ProblemAsync(res)).Code));
+        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, await ProblemCodeAsync(res)));
 
         // 5. Lo storico che cita il movimento, il membro o il gruppo di un altro gruppo.
         var citesEntry = Fresh();
         citesEntry["auditEvents"]!.AsArray().First(e => (string?)e!["entityType"] == "entry")!["entityId"] = victimEntry.Id.ToString();
         res = await RestoreAsync(app, citesEntry.ToJsonString());
-        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, (await ProblemAsync(res)).Code));
+        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, await ProblemCodeAsync(res)));
         var citesActor = Fresh();
         citesActor["auditEvents"]![0]!["actorMemberId"] = vera.Id.ToString();
         res = await RestoreAsync(app, citesActor.ToJsonString());
-        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, (await ProblemAsync(res)).Code));
+        Assert.Equal((HttpStatusCode.Conflict, BackupProblemCodes.IdsInUse), (res.StatusCode, await ProblemCodeAsync(res)));
         var citesGroup = Fresh();
         citesGroup["auditEvents"]!.AsArray().First(e => (string?)e!["entityType"] == "group")!["entityId"] = victim.Id.ToString();
-        Assert.Contains("l'id del gruppo del backup", await ErrorsAsync(await RestoreAsync(app, citesGroup.ToJsonString())));
+        Assert.Contains("l'id del gruppo del backup", await ValidationMessagesAsync(await RestoreAsync(app, citesGroup.ToJsonString())));
 
         // 6. Un campo groupId infilato nelle righe non conta nulla: vale solo il gruppo creato dal ripristino.
         var injected = Fresh();
@@ -503,7 +485,7 @@ public class BackupTests
     public async Task Files_that_are_not_a_backup_are_rejected(string body, string expected)
     {
         await using var app = new TestApp();
-        Assert.Contains(expected, await ErrorsAsync(await RestoreAsync(app, body)));
+        Assert.Contains(expected, await ValidationMessagesAsync(await RestoreAsync(app, body)));
         Assert.Equal(0L, await ScalarAsync<long>(app, "SELECT count(*) FROM groups"));
     }
 
@@ -612,7 +594,7 @@ public class BackupTests
         foreach (var newIds in new[] { false, true })
         {
             var res = await RestoreAsync(app, mutated, newIds);
-            Assert.Contains(expected, await ErrorsAsync(res));
+            Assert.Contains(expected, await ValidationMessagesAsync(res));
         }
         Assert.Equal(0L, await ScalarAsync<long>(app, "SELECT (SELECT count(*) FROM groups) + (SELECT count(*) FROM members) + (SELECT count(*) FROM audit_events)"));
     }
@@ -664,7 +646,7 @@ public class BackupTests
         entries[0]!["description"] = "";
         entries[1]!["type"] = "boh";
         await using var app = new TestApp();
-        var errors = await ErrorsAsync(await RestoreAsync(app, node.ToJsonString()));
+        var errors = await ValidationMessagesAsync(await RestoreAsync(app, node.ToJsonString()));
         Assert.Contains("Movimento 1: «description» è vuoto", errors);
         Assert.Contains("Movimento 1: «totalCents»", errors);
         Assert.Contains("Movimento 2: «type»", errors);
@@ -674,7 +656,7 @@ public class BackupTests
         for (var i = 0; i < 2000; i++) entries.Add(JsonNode.Parse(template));
         var res = await RestoreAsync(app, node.ToJsonString());
         var text = await res.Content.ReadAsStringAsync();
-        Assert.Contains("Troppi errori", await ErrorsAsync(res));
+        Assert.Contains("Troppi errori", await ValidationMessagesAsync(res));
         Assert.True(text.Length < 20_000, $"Risposta di {text.Length} caratteri");
     }
 
@@ -699,19 +681,19 @@ public class BackupTests
         // Sotto il limite di dimensione ma con troppi elementi: rifiutato subito, senza validare riga per riga.
         string WithArray(string name, int count) =>
             JsonPath.Replace(template, name, "[" + string.Join(",", Enumerable.Repeat("{}", count)) + "]");
-        Assert.Contains("troppi elementi in «members»", await ErrorsAsync(await RestoreAsync(app, WithArray("members", BackupService.MaxMembers + 1))));
-        Assert.Contains("troppi elementi in «entries»", await ErrorsAsync(await RestoreAsync(app, WithArray("entries", BackupService.MaxEntries + 1))));
-        Assert.Contains("troppi elementi in «memberKeys»", await ErrorsAsync(await RestoreAsync(app, WithArray("memberKeys", BackupService.MaxMemberKeys + 1))));
-        Assert.Contains("troppi elementi in «auditEvents»", await ErrorsAsync(await RestoreAsync(app, WithArray("auditEvents", BackupService.MaxAuditEvents + 1))));
+        Assert.Contains("troppi elementi in «members»", await ValidationMessagesAsync(await RestoreAsync(app, WithArray("members", BackupService.MaxMembers + 1))));
+        Assert.Contains("troppi elementi in «entries»", await ValidationMessagesAsync(await RestoreAsync(app, WithArray("entries", BackupService.MaxEntries + 1))));
+        Assert.Contains("troppi elementi in «memberKeys»", await ValidationMessagesAsync(await RestoreAsync(app, WithArray("memberKeys", BackupService.MaxMemberKeys + 1))));
+        Assert.Contains("troppi elementi in «auditEvents»", await ValidationMessagesAsync(await RestoreAsync(app, WithArray("auditEvents", BackupService.MaxAuditEvents + 1))));
 
         // Troppe quote in un movimento.
         var share = JsonPath.Raw(template, "entries[0].shares[0]");
         var manyShares = JsonPath.Replace(template, "entries[0].shares", "[" + string.Join(",", Enumerable.Repeat(share, Limits.MaxSharesPerEntry + 1)) + "]");
-        Assert.Contains("troppe quote", await ErrorsAsync(await RestoreAsync(app, manyShares)));
+        Assert.Contains("troppe quote", await ValidationMessagesAsync(await RestoreAsync(app, manyShares)));
 
         // JSON annidato all'infinito dentro uno snapshot: non è JSON accettabile.
         var deep = JsonPath.Replace(template, "auditEvents[0].after", string.Concat(Enumerable.Repeat("{\"a\":", 200)) + "1" + new string('}', 200));
-        Assert.Contains("non è un JSON valido", await ErrorsAsync(await RestoreAsync(app, deep)));
+        Assert.Contains("non è un JSON valido", await ValidationMessagesAsync(await RestoreAsync(app, deep)));
 
         Assert.Equal(0L, await ScalarAsync<long>(app, "SELECT count(*) FROM groups"));
     }

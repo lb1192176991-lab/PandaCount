@@ -11,7 +11,9 @@ async function balances(page: import('@playwright/test').Page): Promise<Record<s
   const out: Record<string, string> = {};
   for (const row of await rows.all()) {
     const name = (await row.locator('.balance__name').innerText()).replace(/\s*tu\s*$/, '').trim();
-    out[name] = (await row.getByTestId('balance-amount').innerText()).replace(/[  ]/g, ' ').trim();
+    out[name] = (await row.getByTestId('balance-amount').innerText())
+      .replace(/[\u00A0\u202F]/g, ' ')
+      .trim();
   }
   return out;
 }
@@ -46,7 +48,9 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
 
   // 3. Import di spese e rimborsi insieme: anteprima, poi conferma.
   await p.goto('/importa');
-  await p.locator('input[type=file]').setInputFiles([join(fixtures, 'spese.json'), join(fixtures, 'rimborsi.json')]);
+  await p
+    .locator('input[type=file]')
+    .setInputFiles([join(fixtures, 'spese.json'), join(fixtures, 'rimborsi.json')]);
   const confirm = p.getByRole('button', { name: 'Importa 3 movimenti' });
   await expect(confirm).toBeVisible();
   await expect(p.getByText('Membri nuovi (3)')).toBeVisible();
@@ -98,8 +102,16 @@ test('percorso principale: admin → link → import → saldi → nuovo movimen
   const downloading = p.waitForEvent('download');
   await row.getByRole('button', { name: 'JSON' }).first().click();
   const download = await downloading;
-  const exported = JSON.parse(readFileSync((await download.path())!, 'utf8')) as { description: string; type: string }[];
-  expect(exported.map((e) => e.description).sort()).toEqual(['Benzina', 'Cena di prova', 'Rimborso', 'Spesa al mercato']);
+  const exported = JSON.parse(readFileSync((await download.path())!, 'utf8')) as {
+    description: string;
+    type: string;
+  }[];
+  expect(exported.map((e) => e.description).sort()).toEqual([
+    'Benzina',
+    'Cena di prova',
+    'Rimborso',
+    'Spesa al mercato',
+  ]);
   // I rimborsi escono come "reimbursement", compatibili con il formato di Tricount.
   expect(exported.find((e) => e.description === 'Rimborso')?.type).toBe('reimbursement');
 

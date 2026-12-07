@@ -19,6 +19,8 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
+        # Stessa immagine di compose.yml (fonte, aggiornata da Dependabot docker-compose): allineare a mano.
+        # In services.*.image non c'è il contesto env (solo github, needs, strategy, matrix, vars, inputs).
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
         env:
           POSTGRES_USER: postgres
@@ -81,15 +83,26 @@ jobs:
       - run: npm run test:ci
       # Build di produzione con i budget di dimensione di angular.json.
       - run: npm run build
+      # La stessa build serve al job e2e: niente seconda compilazione.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: frontend-dist
+          path: web/dist/
+          if-no-files-found: error
+          retention-days: 1
 
   e2e:
     name: End-to-end (Playwright) contro l'API in Production
     runs-on: ubuntu-latest
     timeout-minutes: 25
+    # Usa la build del frontend del job frontend (artifact frontend-dist).
+    needs: frontend
     permissions:
       contents: read
     services:
       postgres:
+        # Stessa immagine di compose.yml (fonte, aggiornata da Dependabot docker-compose): allineare a mano.
+        # In services.*.image non c'è il contesto env (solo github, needs, strategy, matrix, vars, inputs).
         image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
         env:
           POSTGRES_USER: postgres
@@ -118,11 +131,14 @@ jobs:
           node-version: "24"
           cache: npm
           cache-dependency-path: web/package-lock.json
-      - name: Build del frontend
+      # Dipendenze per Playwright; la build del frontend arriva dal job frontend.
+      - name: Dipendenze del frontend
         working-directory: web
-        run: |
-          npm ci --no-fund
-          npm run build
+        run: npm ci --no-fund
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: frontend-dist
+          path: web/dist/
       - name: Build dell'API
         run: |
           dotnet restore --locked-mode

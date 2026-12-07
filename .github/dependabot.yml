@@ -13,7 +13,15 @@ updates:
     schedule:
       interval: weekly
 
+  # Immagini FROM letterali del Dockerfile. NB: le immagini base del Dockerfile sono nei default degli ARG
+  # (FROM ${SDK_IMAGE} ...), che Dependabot docker non legge: vanno aggiornate a mano.
   - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+
+  # compose.yml: immagine di Postgres, la stessa dei service container di ci.yml (da allineare a mano).
+  - package-ecosystem: docker-compose
     directory: /
     schedule:
       interval: weekly

@@ -3,6 +3,8 @@
 # L'app è su http://localhost:8080. Il token di amministrazione qui sotto vale SOLO in locale.
 services:
   db:
+    # Fonte dell'immagine di Postgres (aggiornata da Dependabot docker-compose): la stessa immagine è usata
+    # dai service container di .github/workflows/ci.yml (jobs backend ed e2e), da allineare a mano.
     image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
     environment:
       POSTGRES_DB: pandacount
