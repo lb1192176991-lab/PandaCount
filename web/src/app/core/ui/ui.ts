@@ -1,7 +1,9 @@
 import { Injectable, signal } from '@angular/core';
 
 /** Spiegazione accanto ai pulsanti di modifica disattivati quando manca la rete. */
-export const OFFLINE_HINT = 'Sei offline: le modifiche si possono fare quando torna la rete.';
+export function offlineHintText(): string {
+  return $localize`:@@common.offlineHint:Sei offline: le modifiche si possono fare quando torna la rete.`;
+}
 
 export interface Toast {
   id: number;
@@ -11,7 +13,7 @@ export interface Toast {
 }
 
 /** Testo da mostrare per un errore: il messaggio dell'Error (es. ApiError dal server), altrimenti `fallback`. */
-export function messageOf(e: unknown, fallback = 'Errore.'): string {
+export function messageOf(e: unknown, fallback = $localize`:@@core.ui.error:Errore.`): string {
   return e instanceof Error ? e.message : fallback;
 }
 
@@ -28,7 +30,7 @@ export class Toasts {
   }
 
   error(e: unknown): void {
-    this.show(messageOf(e, 'Qualcosa è andato storto.'), 'error');
+    this.show(messageOf(e, $localize`:@@core.ui.somethingWentWrong:Qualcosa è andato storto.`), 'error');
   }
 
   dismiss(id: number): void {

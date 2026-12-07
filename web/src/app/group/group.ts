@@ -18,25 +18,25 @@ import { ThemePicker } from '../shared/theme-picker';
     <div class="page__head">
       <h1 class="page__title">{{ session.groupName() }}</h1>
       <p class="muted">
-        Valuta {{ session.currency() }}
+        <ng-container i18n="@@group.currency">Valuta {{ session.currency() }}</ng-container>
         @if (session.readOnly()) {
-          · <span class="badge">archiviato</span>
+          · <span class="badge" i18n="@@group.badge.archived">archiviato</span>
         }
       </p>
     </div>
 
     <section class="card stack">
-      <h2 class="card__title">Invita gli altri</h2>
-      <p class="muted">Chi ha il link entra nel gruppo senza account. Mandalo solo alle persone del gruppo.</p>
+      <h2 class="card__title" i18n="@@group.invite.title">Invita gli altri</h2>
+      <p class="muted" i18n="@@group.invite.intro">Chi ha il link entra nel gruppo senza account. Mandalo solo alle persone del gruppo.</p>
       <div class="row">
-        <button type="button" class="btn btn--primary" (click)="share()"><app-icon name="share" /> Condividi link</button>
+        <button type="button" class="btn btn--primary" (click)="share()" i18n="@@group.invite.share"><app-icon name="share" /> Condividi link</button>
         @if (linkShown()) {
-          <button type="button" class="btn btn--ghost" (click)="copy()"><app-icon name="copy" /> Copia</button>
+          <button type="button" class="btn btn--ghost" (click)="copy()" i18n="@@group.invite.copy"><app-icon name="copy" /> Copia</button>
         }
       </div>
       @if (linkShown()) {
         <label class="field">
-          <span class="field__label">Link del gruppo</span>
+          <span class="field__label" i18n="@@group.invite.linkLabel">Link del gruppo</span>
           <input class="input input--mono" readonly [value]="link()" (focus)="select($event)" />
         </label>
       }
@@ -48,18 +48,18 @@ import { ThemePicker } from '../shared/theme-picker';
           <a class="list__item list__button" routerLink="/chi-sei">
             @if (session.self(); as me) {
               <app-avatar [name]="me.name" [id]="me.id" size="sm" />
-              <span class="list__main">Sei <strong>{{ me.name }}</strong></span>
+              <span class="list__main" i18n="@@group.who.self">Sei <strong>{{ me.name }}</strong></span>
             } @else {
               <app-icon name="eye" />
-              <span class="list__main">Stai solo guardando</span>
+              <span class="list__main" i18n="@@group.who.viewer">Stai solo guardando</span>
             }
-            <span class="list__aside">Cambia</span>
+            <span class="list__aside" i18n="@@group.who.change">Cambia</span>
           </a>
         </li>
         <li>
           <a class="list__item list__button" routerLink="/membri">
             <app-icon name="group" />
-            <span class="list__main">Membri</span>
+            <span class="list__main" i18n="@@group.members">Membri</span>
             <span class="list__aside">{{ session.activeMembers().length }}</span>
             <app-icon name="chevronRight" />
           </a>
@@ -69,13 +69,13 @@ import { ThemePicker } from '../shared/theme-picker';
             @if (offline()) {
               <button type="button" class="list__item list__button" disabled>
                 <app-icon name="upload" />
-                <span class="list__main">Importa da Tricount</span>
-                <span class="list__aside">serve la rete</span>
+                <span class="list__main" i18n="@@group.import.title">Importa da Tricount</span>
+                <span class="list__aside" i18n="@@group.import.needsNetwork">serve la rete</span>
               </button>
             } @else {
               <a class="list__item list__button" routerLink="/importa">
                 <app-icon name="upload" />
-                <span class="list__main">Importa da Tricount</span>
+                <span class="list__main" i18n="@@group.import.title">Importa da Tricount</span>
                 <app-icon name="chevronRight" />
               </a>
             }
@@ -85,8 +85,8 @@ import { ThemePicker } from '../shared/theme-picker';
     </section>
 
     <section class="card stack">
-      <h2 class="card__title">Esporta</h2>
-      <p class="muted">Il JSON dei movimenti è nel formato di Tricount e si può reimportare.</p>
+      <h2 class="card__title" i18n="@@group.export.title">Esporta</h2>
+      <p class="muted" i18n="@@group.export.intro">Il JSON dei movimenti è nel formato di Tricount e si può reimportare.</p>
       <div class="export-grid">
         @for (row of exportRows; track row.label) {
           <span class="export-grid__label">{{ row.label }}</span>
@@ -104,40 +104,40 @@ import { ThemePicker } from '../shared/theme-picker';
         }
       </div>
       @if (offline()) {
-        <p class="muted small" role="note">Sei offline: per esportare serve la rete.</p>
+        <p class="muted small" role="note" i18n="@@group.export.offline">Sei offline: per esportare serve la rete.</p>
       }
     </section>
 
     <section class="card stack">
-      <h2 class="card__title">Aspetto</h2>
+      <h2 class="card__title" i18n="@@group.appearance.title">Aspetto</h2>
       <app-theme-picker />
     </section>
 
     <section class="card stack">
-      <h2 class="card__title">Gruppi su questo dispositivo</h2>
+      <h2 class="card__title" i18n="@@group.devices.title">Gruppi su questo dispositivo</h2>
       <ul class="list">
         @for (g of devices.groups(); track g.groupId) {
           <li class="list__item">
             <span class="list__main">
               {{ g.name }}
               @if (g.groupId === session.group()?.groupId) {
-                <span class="badge badge--primary">aperto</span>
+                <span class="badge badge--primary" i18n="@@group.devices.badge.open">aperto</span>
               }
               @if (g.invalid) {
-                <span class="badge badge--danger">link non valido</span>
+                <span class="badge badge--danger" i18n="@@group.devices.badge.invalid">link non valido</span>
               }
             </span>
             @if (g.groupId !== session.group()?.groupId) {
-              <button type="button" class="btn btn--small btn--ghost" (click)="open(g.groupId)">Apri</button>
+              <button type="button" class="btn btn--small btn--ghost" (click)="open(g.groupId)" i18n="@@group.devices.open">Apri</button>
             }
           </li>
         }
       </ul>
-      <p class="muted small">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
-      <p class="muted small">
+      <p class="muted small" i18n="@@group.devices.addHint">Per aggiungere un gruppo apri il suo link su questo dispositivo.</p>
+      <p class="muted small" i18n="@@group.devices.offlineData">
         I dati dell'ultimo aggiornamento restano su questo dispositivo, per vederli anche senza rete, finché non rimuovi il gruppo.
       </p>
-      <button type="button" class="btn btn--danger-ghost" (click)="removeCurrent()">
+      <button type="button" class="btn btn--danger-ghost" (click)="removeCurrent()" i18n="@@group.devices.remove">
         <app-icon name="trash" /> Rimuovi questo gruppo dal dispositivo
       </button>
     </section>
@@ -153,8 +153,8 @@ export class GroupPage {
   protected readonly offline = inject(Connectivity).offline;
 
   protected readonly exportRows: { label: string; kinds: { kind: ExportKind; format: string }[] }[] = [
-    { label: 'Movimenti', kinds: [{ kind: 'entries.json', format: 'JSON' }, { kind: 'entries.csv', format: 'CSV' }] },
-    { label: 'Storico', kinds: [{ kind: 'audit.json', format: 'JSON' }, { kind: 'audit.csv', format: 'CSV' }] },
+    { label: $localize`:@@group.export.entries:Movimenti`, kinds: [{ kind: 'entries.json', format: 'JSON' }, { kind: 'entries.csv', format: 'CSV' }] },
+    { label: $localize`:@@group.export.audit:Storico`, kinds: [{ kind: 'audit.json', format: 'JSON' }, { kind: 'audit.csv', format: 'CSV' }] },
   ];
   protected readonly linkShown = signal(false);
   /** Il link si ricompone dal token salvato: solo su richiesta, mai nell'URL della pagina. */
@@ -176,7 +176,7 @@ export class GroupPage {
   }
 
   protected copy(): Promise<void> {
-    return copyLink(this.toasts, this.link(), 'Link copiato negli appunti.');
+    return copyLink(this.toasts, this.link(), $localize`:@@group.invite.copied:Link copiato negli appunti.`);
   }
 
   protected select(e: Event): void {
@@ -193,9 +193,9 @@ export class GroupPage {
     const g = this.session.group();
     if (!g) return;
     const ok = await this.confirm.ask({
-      title: `Rimuovere «${g.name}» da questo dispositivo?`,
-      message: 'I dati salvati su questo dispositivo vengono eliminati. Il gruppo e i suoi dati restano sul server: per rientrare servirà di nuovo il link.',
-      confirmLabel: 'Rimuovi',
+      title: $localize`:@@group.remove.confirmTitle:Rimuovere «${g.name}:name:» da questo dispositivo?`,
+      message: $localize`:@@group.remove.confirmMessage:I dati salvati su questo dispositivo vengono eliminati. Il gruppo e i suoi dati restano sul server: per rientrare servirà di nuovo il link.`,
+      confirmLabel: $localize`:@@group.remove.confirmLabel:Rimuovi`,
       danger: true,
     });
     if (!ok) return;

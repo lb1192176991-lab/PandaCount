@@ -2,13 +2,13 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, signal, u
 import { type AuditEvent, GroupApi, unwrap } from '../core/http/api';
 import { Connectivity } from '../core/http/connectivity';
 import type { EventView } from '../core/audit/audit';
-import { ACTION_FILTERS, type AuditFilters, ENTITY_FILTERS, auditQuery, filterAudit } from '../core/audit/audit-filters';
+import { type AuditFilters, actionFilters, auditQuery, entityFilters, filterAudit } from '../core/audit/audit-filters';
 import { Exports } from '../core/http/exports';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
 import { describeHistoryEvent, isRevertable, revertPrompt, revertSummary } from '../core/audit/revert';
 import { GroupSession } from '../core/group/session';
-import { Confirm, OFFLINE_HINT, Toasts, inputValue } from '../core/ui/ui';
+import { Confirm, offlineHintText, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
 
@@ -30,11 +30,11 @@ interface Row {
   imports: [EventItem, Icon],
   template: `
     <div class="page__head">
-      <h1 class="page__title">Attività</h1>
-      <p class="muted">Tutte le modifiche del gruppo, dalla più recente.</p>
+      <h1 class="page__title" i18n="@@activity.title">Attività</h1>
+      <p class="muted" i18n="@@activity.intro">Tutte le modifiche del gruppo, dalla più recente.</p>
     </div>
 
-    <div class="chips" role="radiogroup" aria-label="Mostra">
+    <div class="chips" role="radiogroup" aria-label="Mostra" i18n-aria-label="@@activity.filter.entity.ariaLabel">
       @for (f of filters; track f.value) {
         <button type="button" role="radio" class="chip" [attr.aria-checked]="filter() === f.value" (click)="filter.set(f.value)">{{ f.label }}</button>
       }
@@ -49,7 +49,7 @@ interface Row {
         (click)="filtersOpen.set(!filtersOpen())"
       >
         <app-icon name="filter" />
-        <span>Filtri</span>
+        <span i18n="@@activity.filters.toggle">Filtri</span>
         @if (activeFilters()) {
           <span class="badge badge--primary">{{ activeFilters() }}</span>
         }
@@ -57,9 +57,9 @@ interface Row {
     </div>
 
     @if (filtersOpen()) {
-      <section id="filtri-attivita" class="card filters" aria-label="Filtri">
+      <section id="filtri-attivita" class="card filters" aria-label="Filtri" i18n-aria-label="@@activity.filters.ariaLabel">
         <label class="field">
-          <span class="field__label">Azione</span>
+          <span class="field__label" i18n="@@activity.filters.action">Azione</span>
           <select class="input" [value]="action()" (change)="setAction(value($event))">
             @for (a of actions; track a.value) {
               <option [value]="a.value">{{ a.label }}</option>
@@ -67,35 +67,35 @@ interface Row {
           </select>
         </label>
         <label class="field">
-          <span class="field__label">Fatta da</span>
+          <span class="field__label" i18n="@@activity.filters.actor">Fatta da</span>
           <select class="input" [value]="actorMemberId()" (change)="actorMemberId.set(value($event))">
-            <option value="">Chiunque</option>
+            <option value="" i18n="@@activity.filters.anyone">Chiunque</option>
             @for (m of session.members(); track m.id) {
               <option [value]="m.id">{{ m.name }}</option>
             }
           </select>
         </label>
         <label class="field">
-          <span class="field__label">Dal</span>
+          <span class="field__label" i18n="@@activity.filters.from">Dal</span>
           <input class="input" type="date" [value]="from()" (change)="from.set(value($event))" />
         </label>
         <label class="field">
-          <span class="field__label">Al</span>
+          <span class="field__label" i18n="@@activity.filters.to">Al</span>
           <input class="input" type="date" [value]="to()" (change)="to.set(value($event))" />
         </label>
-        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()">Azzera filtri</button>
+        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()" i18n="@@activity.filters.reset">Azzera filtri</button>
       </section>
     }
 
     @if (error()) {
       <div class="card stack" role="alert">
         <p>{{ error() }}</p>
-        <button type="button" class="btn btn--ghost" (click)="load(true)">Riprova</button>
+        <button type="button" class="btn btn--ghost" (click)="load(true)" i18n="@@activity.retry">Riprova</button>
       </div>
     }
 
     @if (saved()) {
-      <p class="muted small" role="note">Senza rete si vedono le attività salvate su questo dispositivo (le più recenti).</p>
+      <p class="muted small" role="note" i18n="@@activity.savedNote">Senza rete si vedono le attività salvate su questo dispositivo (le più recenti).</p>
     }
 
     <ol class="card events">
@@ -107,9 +107,10 @@ interface Row {
               <button
                 type="button"
                 class="btn btn--small btn--ghost"
-                [attr.aria-label]="'Annulla: ' + r.event.actor + ' ' + r.event.summary + ' ' + r.event.subject"
+                [attr.aria-label]="revertLabel(r.event.actor, r.event.summary, r.event.subject)"
                 [disabled]="busy() || offline() || saved()"
                 (click)="revert(r.revert)"
+                i18n="@@activity.revert"
               >
                 <app-icon name="restore" /> Annulla
               </button>
@@ -117,7 +118,7 @@ interface Row {
           }
           @if (r.collapsed; as list) {
             <details class="collapsed">
-              <summary>{{ list.length === 1 ? 'Mostra il movimento' : 'Mostra i ' + list.length + ' movimenti' }}</summary>
+              <summary i18n="@@activity.collapsed.show">{list.length, plural, =1 {Mostra il movimento} other {Mostra i {{ list.length }} movimenti}}</summary>
               <ol class="events events--nested">
                 @for (c of list; track c.id) {
                   <li><app-event-item [event]="c" /></li>
@@ -128,7 +129,7 @@ interface Row {
         </li>
       } @empty {
         @if (loaded()) {
-          <li class="muted">Nessuna attività.</li>
+          <li class="muted" i18n="@@activity.empty">Nessuna attività.</li>
         }
       }
     </ol>
@@ -138,13 +139,13 @@ interface Row {
     }
 
     @if (hasMore()) {
-      <button type="button" class="btn btn--ghost btn--block" [disabled]="loading()" (click)="load(false)">
-        {{ loading() ? 'Caricamento…' : 'Carica altre' }}
+      <button type="button" class="btn btn--ghost btn--block" [disabled]="loading()" (click)="load(false)" i18n="@@activity.loadMore">
+        {loading(), select, true {Caricamento…} other {Carica altre}}
       </button>
     }
 
     <section class="card stack">
-      <h2 class="card__title">Esporta lo storico</h2>
+      <h2 class="card__title" i18n="@@activity.export.title">Esporta lo storico</h2>
       <div class="row">
         <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy() || offline()" (click)="exports.download('audit.json')"><app-icon name="download" /> JSON</button>
         <button type="button" class="btn btn--ghost" [disabled]="!!exports.busy() || offline()" (click)="exports.download('audit.csv')"><app-icon name="download" /> CSV</button>
@@ -157,13 +158,19 @@ export class ActivityPage {
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
   protected readonly value = inputValue;
-  protected readonly offlineHint = OFFLINE_HINT;
-  protected readonly actions = ACTION_FILTERS;
+
+  // Etichette con nomi dentro: i18n-aria-label con interpolazione non viene applicato (Angular 22), quindi $localize.
+  protected revertLabel(actor: string, summary: string, subject: string): string {
+    return $localize`:Azione da annullare (chi, che cosa, oggetto)@@activity.revert.ariaLabel:Annulla: ${actor}:actor: ${summary}:summary: ${subject}:subject:`;
+  }
+
+  protected readonly offlineHint = offlineHintText();
+  protected readonly actions = actionFilters();
   private readonly store = inject(OfflineStore);
   protected readonly offline = inject(Connectivity).offline;
   private readonly api = inject(GroupApi);
   protected readonly exports = inject(Exports);
-  protected readonly filters = ENTITY_FILTERS;
+  protected readonly filters = entityFilters();
   protected readonly filter = signal<Filter>('');
   protected readonly filtersOpen = signal(false);
   protected readonly action = signal<AuditFilters['action']>('');
@@ -200,11 +207,13 @@ export class ActivityPage {
       const isImportedEntry = ev.action === 'imported' && ev.entityType === 'entry';
       if (isImportedEntry && last?.collapsed) {
         last.collapsed.push(view);
-        last.event = { ...last.event, summary: `ha importato ${last.collapsed.length} movimenti`, details: [] };
+        // Qui i movimenti raccolti sono sempre almeno due.
+        const count = last.collapsed.length;
+        last.event = { ...last.event, summary: $localize`:@@activity.importedMany:ha importato ${count}:count: movimenti`, details: [] };
       } else if (isImportedEntry) {
         rows.push({
           key: `i${ev.id}`,
-          event: { ...view, summary: 'ha importato 1 movimento', subject: '', entryId: null, details: [] },
+          event: { ...view, summary: $localize`:@@activity.importedOne:ha importato 1 movimento`, subject: '', entryId: null, details: [] },
           revert: null,
           collapsed: [view],
         });
@@ -258,7 +267,7 @@ export class ActivityPage {
   }
 
   protected setAction(value: string): void {
-    this.action.set(ACTION_FILTERS.find((a) => a.value === value)?.value ?? '');
+    this.action.set(this.actions.find((a) => a.value === value)?.value ?? '');
   }
 
   protected resetFilters(): void {

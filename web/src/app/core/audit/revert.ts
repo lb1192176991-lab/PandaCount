@@ -1,5 +1,5 @@
 import type { AuditEvent, Schemas } from '../http/api';
-import { type EventView, describeEvent } from './audit';
+import { type EventView, describeEvent, entryNoun } from './audit';
 import { formatDateTime, plural } from '../domain/format';
 import type { ConfirmRequest } from '../ui/ui';
 
@@ -51,75 +51,121 @@ export function revertPrompt(ev: AuditEvent): ConfirmRequest {
       const name = String((after ?? before ?? {})['description'] ?? '');
       if (!before)
         return {
-          title: `Annullare l'aggiunta di «${name}»?`,
-          message: 'Il movimento verrà eliminato e non conterà più nei saldi. Potrai ripristinarlo.',
-          confirmLabel: 'Elimina il movimento',
+          title: $localize`:@@audit.revert.entryAdded.title:Annullare l'aggiunta di «${name}:name:»?`,
+          message: $localize`:@@audit.revert.entryAdded.message:Il movimento verrà eliminato e non conterà più nei saldi. Potrai ripristinarlo.`,
+          confirmLabel: $localize`:@@audit.revert.entryAdded.confirm:Elimina il movimento`,
           danger: true,
         };
       return {
-        title: `Riportare «${name}» a com'era prima?`,
-        message: `Il movimento tornerà com'era prima della modifica del ${when}, anche se è stato cambiato ancora dopo. Lo storico resta: l'annullamento è una modifica nuova, che si può annullare a sua volta.`,
-        confirmLabel: "Torna a com'era prima",
+        title: $localize`:@@audit.revert.entry.title:Riportare «${name}:name:» a com'era prima?`,
+        message: $localize`:@@audit.revert.entry.message:Il movimento tornerà com'era prima della modifica del ${when}:when:, anche se è stato cambiato ancora dopo. Lo storico resta: l'annullamento è una modifica nuova, che si può annullare a sua volta.`,
+        confirmLabel: $localize`:@@audit.revert.backToBefore:Torna a com'era prima`,
       };
     }
     case 'member': {
       const name = String((before ?? after ?? {})['name'] ?? '');
       if (!before)
         return {
-          title: `Annullare l'aggiunta di «${name}»?`,
-          message: 'Il membro verrà eliminato. Si può fare solo se non ha movimenti.',
-          confirmLabel: 'Elimina il membro',
+          title: $localize`:@@audit.revert.memberAdded.title:Annullare l'aggiunta di «${name}:name:»?`,
+          message: $localize`:@@audit.revert.memberAdded.message:Il membro verrà eliminato. Si può fare solo se non ha movimenti.`,
+          confirmLabel: $localize`:@@audit.revert.memberAdded.confirm:Elimina il membro`,
           danger: true,
         };
       if (!after)
         return {
-          title: `Riportare «${name}» nel gruppo?`,
-          message: "Il membro eliminato verrà ricreato com'era.",
-          confirmLabel: 'Ricrea il membro',
+          title: $localize`:@@audit.revert.memberDeleted.title:Riportare «${name}:name:» nel gruppo?`,
+          message: $localize`:@@audit.revert.memberDeleted.message:Il membro eliminato verrà ricreato com'era.`,
+          confirmLabel: $localize`:@@audit.revert.memberDeleted.confirm:Ricrea il membro`,
         };
       return {
-        title: `Riportare «${name}» a com'era prima?`,
-        message: `Nome e archiviazione torneranno com'erano prima della modifica del ${when}.`,
-        confirmLabel: "Torna a com'era prima",
+        title: $localize`:@@audit.revert.member.title:Riportare «${name}:name:» a com'era prima?`,
+        message: $localize`:@@audit.revert.member.message:Nome e archiviazione torneranno com'erano prima della modifica del ${when}:when:.`,
+        confirmLabel: $localize`:@@audit.revert.backToBefore:Torna a com'era prima`,
       };
     }
     case 'import':
       return {
-        title: `Annullare l'importazione del ${when}?`,
-        message:
-          'Verranno eliminati i movimenti di questa importazione che nessuno ha modificato dopo (potrai ripristinarli uno per uno). I membri creati dall\'importazione che restano senza movimenti verranno eliminati o archiviati.',
-        confirmLabel: "Annulla l'importazione",
+        title: $localize`:@@audit.revert.import.title:Annullare l'importazione del ${when}:when:?`,
+        message: $localize`:@@audit.revert.import.message:Verranno eliminati i movimenti di questa importazione che nessuno ha modificato dopo (potrai ripristinarli uno per uno). I membri creati dall'importazione che restano senza movimenti verranno eliminati o archiviati.`,
+        confirmLabel: $localize`:@@audit.revert.import.confirm:Annulla l'importazione`,
         danger: true,
       };
     default:
       return {
-        title: 'Annullare questa modifica del gruppo?',
-        message: `Nome, valuta e archiviazione del gruppo torneranno com'erano prima della modifica del ${when}.`,
-        confirmLabel: 'Annulla la modifica',
+        title: $localize`:@@audit.revert.group.title:Annullare questa modifica del gruppo?`,
+        message: $localize`:@@audit.revert.group.message:Nome, valuta e archiviazione del gruppo torneranno com'erano prima della modifica del ${when}:when:.`,
+        confirmLabel: $localize`:@@audit.revert.group.confirm:Annulla la modifica`,
       };
   }
+}
+
+function entriesDeletedText(n: number): string {
+  return plural(
+    n,
+    $localize`:@@audit.revert.entriesDeleted.one:${n}:count: movimento eliminato`,
+    $localize`:@@audit.revert.entriesDeleted.other:${n}:count: movimenti eliminati`,
+  );
+}
+
+function membersDeletedText(n: number): string {
+  return plural(
+    n,
+    $localize`:@@audit.revert.membersDeleted.one:${n}:count: membro eliminato`,
+    $localize`:@@audit.revert.membersDeleted.other:${n}:count: membri eliminati`,
+  );
+}
+
+function membersArchivedText(n: number): string {
+  return plural(
+    n,
+    $localize`:@@audit.revert.membersArchived.one:${n}:count: membro archiviato`,
+    $localize`:@@audit.revert.membersArchived.other:${n}:count: membri archiviati`,
+  );
 }
 
 /** Parti del riepilogo di un annullamento (vuoto se non è cambiato nulla). */
 export function revertCounts(r: RevertResult): string[] {
   const parts: string[] = [];
-  if (r.entriesRestored) parts.push(plural(r.entriesRestored, 'movimento riportato a prima', 'movimenti riportati a prima'));
-  if (r.entriesDeleted) parts.push(plural(r.entriesDeleted, 'movimento eliminato', 'movimenti eliminati'));
-  if (r.membersRestored) parts.push(plural(r.membersRestored, 'membro riportato a prima', 'membri riportati a prima'));
-  if (r.membersDeleted) parts.push(plural(r.membersDeleted, 'membro eliminato', 'membri eliminati'));
-  if (r.membersArchived) parts.push(plural(r.membersArchived, 'membro archiviato', 'membri archiviati'));
-  if (r.groupRestored) parts.push('gruppo riportato a prima');
+  const n = r.entriesRestored;
+  if (n)
+    parts.push(
+      plural(
+        n,
+        $localize`:@@audit.revert.entriesRestored.one:${n}:count: movimento riportato a prima`,
+        $localize`:@@audit.revert.entriesRestored.other:${n}:count: movimenti riportati a prima`,
+      ),
+    );
+  if (r.entriesDeleted) parts.push(entriesDeletedText(r.entriesDeleted));
+  const m = r.membersRestored;
+  if (m)
+    parts.push(
+      plural(
+        m,
+        $localize`:@@audit.revert.membersRestored.one:${m}:count: membro riportato a prima`,
+        $localize`:@@audit.revert.membersRestored.other:${m}:count: membri riportati a prima`,
+      ),
+    );
+  if (r.membersDeleted) parts.push(membersDeletedText(r.membersDeleted));
+  if (r.membersArchived) parts.push(membersArchivedText(r.membersArchived));
+  if (r.groupRestored) parts.push($localize`:@@audit.revert.groupRestored:gruppo riportato a prima`);
   return parts;
 }
 
 /** Riepilogo in una riga, per il messaggio dopo l'annullamento. */
 export function revertSummary(r: RevertResult): string {
   const parts = revertCounts(r);
-  const done = parts.length ? `Annullato: ${parts.join(', ')}.` : 'Non è cambiato nulla.';
-  return r.skipped.length ? `${done} ${plural(r.skipped.length, 'elemento saltato', 'elementi saltati')}.` : done;
+  const done = parts.length
+    ? $localize`:@@audit.revert.summary.done:Annullato: ${parts.join(', ')}:parts:.`
+    : $localize`:@@audit.revert.summary.nothing:Non è cambiato nulla.`;
+  const s = r.skipped.length;
+  if (!s) return done;
+  const skipped = plural(
+    s,
+    $localize`:@@audit.revert.summary.skipped.one:${s}:count: elemento saltato`,
+    $localize`:@@audit.revert.summary.skipped.other:${s}:count: elementi saltati`,
+  );
+  return $localize`:@@audit.revert.summary.withSkipped:${done}:summary: ${skipped}:skipped:.`;
 }
-
-const ENTRY_NOUN: Record<string, string> = { expense: 'la spesa', transfer: 'il rimborso', income: "l'entrata" };
 
 /**
  * Come describeEvent, ma con una descrizione propria per gli eventi "reverted" (che altrimenti sembrerebbero
@@ -132,28 +178,38 @@ export function describeHistoryEvent(ev: AuditEvent, currency: string): EventVie
   const after = obj(ev.after);
   switch (ev.entityType) {
     case 'entry': {
-      const noun = ENTRY_NOUN[String((after ?? before ?? {})['type'] ?? '')] ?? 'il movimento';
+      const noun = entryNoun(String((after ?? before ?? {})['type'] ?? ''));
       const wasDeleted = before?.['deletedAt'] != null;
       const isDeleted = after?.['deletedAt'] != null;
-      if (isDeleted && !wasDeleted) return { ...view, icon: 'trash', summary: `ha annullato una modifica: eliminato ${noun}` };
-      if (wasDeleted && !isDeleted) return { ...view, icon: 'restore', summary: `ha annullato una modifica: ripristinato ${noun}` };
-      return { ...view, icon: 'restore', summary: `ha riportato a com'era prima ${noun}` };
+      if (isDeleted && !wasDeleted)
+        return { ...view, icon: 'trash', summary: $localize`:@@audit.reverted.entryDeleted:ha annullato una modifica: eliminato ${noun}:entry:` };
+      if (wasDeleted && !isDeleted)
+        return { ...view, icon: 'restore', summary: $localize`:@@audit.reverted.entryRestored:ha annullato una modifica: ripristinato ${noun}:entry:` };
+      return { ...view, icon: 'restore', summary: $localize`:@@audit.reverted.entry:ha riportato a com'era prima ${noun}:entry:` };
     }
     case 'member':
-      if (!after) return { ...view, icon: 'trash', summary: "ha annullato l'aggiunta del membro" };
-      if (!before) return { ...view, icon: 'restore', summary: 'ha riportato nel gruppo il membro' };
-      return { ...view, icon: 'restore', summary: "ha riportato a com'era prima il membro" };
+      if (!after) return { ...view, icon: 'trash', summary: $localize`:@@audit.reverted.memberAdded:ha annullato l'aggiunta del membro` };
+      if (!before) return { ...view, icon: 'restore', summary: $localize`:@@audit.reverted.memberDeleted:ha riportato nel gruppo il membro` };
+      return { ...view, icon: 'restore', summary: $localize`:@@audit.reverted.member:ha riportato a com'era prima il membro` };
     case 'import': {
       const s = after ?? {};
-      const details = [plural(num(s['entriesDeleted']), 'movimento eliminato', 'movimenti eliminati')];
-      if (num(s['entriesSkipped'])) details.push(plural(num(s['entriesSkipped']), 'movimento saltato', 'movimenti saltati'));
-      if (num(s['membersDeleted'])) details.push(plural(num(s['membersDeleted']), 'membro eliminato', 'membri eliminati'));
-      if (num(s['membersArchived'])) details.push(plural(num(s['membersArchived']), 'membro archiviato', 'membri archiviati'));
-      return { ...view, icon: 'restore', summary: "ha annullato un'importazione", subject: '', details };
+      const details = [entriesDeletedText(num(s['entriesDeleted']))];
+      const skipped = num(s['entriesSkipped']);
+      if (skipped)
+        details.push(
+          plural(
+            skipped,
+            $localize`:@@audit.reverted.entriesSkipped.one:${skipped}:count: movimento saltato`,
+            $localize`:@@audit.reverted.entriesSkipped.other:${skipped}:count: movimenti saltati`,
+          ),
+        );
+      if (num(s['membersDeleted'])) details.push(membersDeletedText(num(s['membersDeleted'])));
+      if (num(s['membersArchived'])) details.push(membersArchivedText(num(s['membersArchived'])));
+      return { ...view, icon: 'restore', summary: $localize`:@@audit.reverted.import:ha annullato un'importazione`, subject: '', details };
     }
     case 'group': {
       const at = after?.['revertTo'];
-      if (typeof at !== 'string') return { ...view, icon: 'restore', summary: 'ha annullato una modifica del gruppo' };
+      if (typeof at !== 'string') return { ...view, icon: 'restore', summary: $localize`:@@audit.reverted.group:ha annullato una modifica del gruppo` };
       const s = after ?? {};
       const details = revertCounts({
         dryRun: false,
@@ -166,7 +222,14 @@ export function describeHistoryEvent(ev: AuditEvent, currency: string): EventVie
         skipped: [],
         eventIds: [],
       });
-      return { ...view, icon: 'restore', summary: `ha riportato il gruppo al ${formatDateTime(at)}`, subject: '', changes: [], details };
+      return {
+        ...view,
+        icon: 'restore',
+        summary: $localize`:@@audit.reverted.groupTo:ha riportato il gruppo al ${formatDateTime(at)}:when:`,
+        subject: '',
+        changes: [],
+        details,
+      };
     }
     default:
       return view;

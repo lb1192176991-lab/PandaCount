@@ -143,7 +143,7 @@ export class GroupSession {
       },
       (e: unknown) => {
         if (this.group()?.groupId === id) {
-          this.loadError.set(e instanceof Error ? e.message : 'Errore sconosciuto.');
+          this.loadError.set(e instanceof Error ? e.message : $localize`:@@core.group.unknownError:Errore sconosciuto.`);
           this.loadState.set('error');
         }
         throw e;

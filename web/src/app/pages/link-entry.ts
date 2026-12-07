@@ -28,27 +28,27 @@ import { Logo } from '../shared/logo';
       </div>
       @switch (state()) {
         @case ('loading') {
-          <p class="card center" role="status">Apertura del gruppo…</p>
+          <p class="card center" role="status" i18n="@@linkEntry.loading">Apertura del gruppo…</p>
         }
         @case ('missing') {
           <section class="card stack" role="alert">
-            <h1 class="card__title"><app-icon name="alert" /> Manca il link del gruppo</h1>
-            <p>Questa pagina si apre dal link completo del gruppo (quello che finisce con # e una lunga sequenza di caratteri).</p>
-            <a class="btn btn--primary" routerLink="/">Torna all'inizio</a>
+            <h1 class="card__title" i18n="@@linkEntry.missing.title"><app-icon name="alert" /> Manca il link del gruppo</h1>
+            <p i18n="@@linkEntry.missing.text">Questa pagina si apre dal link completo del gruppo (quello che finisce con # e una lunga sequenza di caratteri).</p>
+            <a class="btn btn--primary" routerLink="/" i18n="@@linkEntry.backHome">Torna all'inizio</a>
           </section>
         }
         @case ('rejected') {
           <section class="card stack" role="alert">
-            <h1 class="card__title"><app-icon name="alert" /> Link non valido o revocato</h1>
-            <p>Questo link non apre nessun gruppo. Forse è stato rigenerato: chiedi il link nuovo a chi gestisce il gruppo.</p>
-            <a class="btn btn--primary" routerLink="/">Torna all'inizio</a>
+            <h1 class="card__title" i18n="@@linkEntry.rejected.title"><app-icon name="alert" /> Link non valido o revocato</h1>
+            <p i18n="@@linkEntry.rejected.text">Questo link non apre nessun gruppo. Forse è stato rigenerato: chiedi il link nuovo a chi gestisce il gruppo.</p>
+            <a class="btn btn--primary" routerLink="/" i18n="@@linkEntry.backHome">Torna all'inizio</a>
           </section>
         }
         @case ('error') {
           <section class="card stack" role="alert">
-            <h1 class="card__title"><app-icon name="alert" /> Impossibile aprire il gruppo</h1>
+            <h1 class="card__title" i18n="@@linkEntry.error.title"><app-icon name="alert" /> Impossibile aprire il gruppo</h1>
             <p>{{ message() }}</p>
-            <button type="button" class="btn btn--primary" (click)="open()">Riprova</button>
+            <button type="button" class="btn btn--primary" (click)="open()" i18n="@@linkEntry.error.retry">Riprova</button>
           </section>
         }
       }
@@ -115,7 +115,7 @@ export class LinkEntryPage {
       // Solo un 401 vuol dire link rifiutato; rete assente o server giù: errore con "Riprova".
       if (e instanceof ApiError && e.status === 401) this.state.set('rejected');
       else {
-        this.message.set(messageOf(e, 'Errore sconosciuto.'));
+        this.message.set(messageOf(e, $localize`:@@linkEntry.error.unknown:Errore sconosciuto.`));
         this.state.set('error');
       }
     }
@@ -144,8 +144,8 @@ export class LinkEntryPage {
         if (!(e instanceof ApiError) || e.status === 0 || e.status === 429 || e.status >= 500) throw e;
         notice =
           e.status === 404
-            ? 'Il link personale non vale più: quel nome non esiste più nel gruppo. Scegli chi sei.'
-            : `${e.message} Intanto il gruppo è aperto: scegli chi sei.`;
+            ? $localize`:@@linkEntry.personal.memberGone:Il link personale non vale più: quel nome non esiste più nel gruppo. Scegli chi sei.`
+            : $localize`:@@linkEntry.personal.failed:${e.message}:message: Intanto il gruppo è aperto: scegli chi sei.`;
       }
     }
     if (!notice) this.devices.update(groupId, { memberId: personal.memberId, whoChosen: true });
@@ -161,6 +161,11 @@ export class LinkEntryPage {
     await this.router.navigateByUrl(entered ? '/movimenti' : '/chi-sei', { replaceUrl: true });
     if (!entered) return;
     const name = this.session.self()?.name;
-    this.toasts.show(name ? `Su questo dispositivo adesso sei «${name}».` : 'Link personale aperto.', 'success');
+    this.toasts.show(
+      name
+        ? $localize`:@@linkEntry.personal.entered:Su questo dispositivo adesso sei «${name}:name:».`
+        : $localize`:@@linkEntry.personal.opened:Link personale aperto.`,
+      'success',
+    );
   }
 }

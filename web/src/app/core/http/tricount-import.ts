@@ -1,5 +1,5 @@
 import { Injectable, inject } from '@angular/core';
-import { ApiError, GroupApi, type ImportResult, NETWORK_ERROR_MESSAGE, errorMessage } from './api';
+import { ApiError, GroupApi, type ImportResult, networkErrorMessage, errorMessage } from './api';
 
 /** Import dei JSON esportati da Tricount (POST /api/import/tricount). */
 @Injectable({ providedIn: 'root' })
@@ -25,7 +25,7 @@ export class TricountImport {
         },
       });
     } catch {
-      throw new ApiError(0, NETWORK_ERROR_MESSAGE);
+      throw new ApiError(0, networkErrorMessage());
     }
     const { data, error, response } = res;
     if (response.ok && data) return data as ImportResult;

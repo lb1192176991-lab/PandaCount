@@ -1,17 +1,17 @@
 <main class="admin">
   <header class="admin__head">
     <app-logo />
-    <h1 class="page__title">Amministrazione</h1>
+    <h1 class="page__title" i18n="@@admin.title">Amministrazione</h1>
     @if (token()) {
-      <button type="button" class="btn btn--ghost btn--small" (click)="logout()"><app-icon name="lock" /> Esci</button>
+      <button type="button" class="btn btn--ghost btn--small" (click)="logout()" i18n="@@admin.logout"><app-icon name="lock" /> Esci</button>
     }
   </header>
 
   @if (!token()) {
     <form class="card stack" (submit)="login($event)">
-      <p class="muted">Inserisci il token di amministrazione dell'istanza (<code>Admin__Token</code>). Resta solo in questa scheda.</p>
+      <p class="muted" i18n="@@admin.login.intro">Inserisci il token di amministrazione dell'istanza (<code>Admin__Token</code>). Resta solo in questa scheda.</p>
       <label class="field">
-        <span class="field__label">Token di amministrazione</span>
+        <span class="field__label" i18n="@@admin.login.tokenLabel">Token di amministrazione</span>
         <!-- type="text" mascherato via CSS: con type="password" Chromium propone di salvare il token. -->
         <input
           class="input input--mono input--secret"
@@ -29,31 +29,38 @@
       @if (error()) {
         <p class="banner banner--danger" role="alert">{{ error() }}</p>
       }
-      <button type="submit" class="btn btn--primary" [disabled]="!tokenInput().trim() || busy()">Entra</button>
+      <button type="submit" class="btn btn--primary" [disabled]="!tokenInput().trim() || busy()" i18n="@@admin.login.submit">Entra</button>
     </form>
   } @else {
     @if (link(); as l) {
       <section class="card stack card--highlight" role="status">
-        <h2 class="card__title"><app-icon name="link" /> Link di «{{ l.name }}»</h2>
-        <p>Copialo adesso: <strong>non verrà più mostrato</strong>. Se lo perdi, rigeneralo (il vecchio smette di funzionare).</p>
+        <h2 class="card__title" i18n="@@admin.link.title"><app-icon name="link" /> Link di «{{ l.name }}»</h2>
+        <p i18n="@@admin.link.warning">Copialo adesso: <strong>non verrà più mostrato</strong>. Se lo perdi, rigeneralo (il vecchio smette di funzionare).</p>
         <app-copy-link [url]="l.url" testId="group-link">
-          <span class="visually-hidden">Link del gruppo</span>
-          <a class="btn btn--ghost" [href]="l.url">Apri su questo dispositivo</a>
-          <button type="button" class="btn btn--ghost" (click)="link.set(null)">Chiudi</button>
+          <span class="visually-hidden" i18n="@@admin.link.label">Link del gruppo</span>
+          <a class="btn btn--ghost" [href]="l.url" i18n="@@admin.link.open">Apri su questo dispositivo</a>
+          <button type="button" class="btn btn--ghost" (click)="link.set(null)" i18n="@@common.close">Chiudi</button>
         </app-copy-link>
       </section>
     }
 
     <form class="card inline-form" (submit)="create($event)">
       <label class="field field--grow">
-        <span class="field__label">Nuovo gruppo</span>
-        <input class="input" maxlength="100" placeholder="Es. Vacanze 2027" [value]="newName()" (input)="newName.set(value($event))" />
+        <span class="field__label" i18n="@@admin.create.nameLabel">Nuovo gruppo</span>
+        <input
+          class="input"
+          maxlength="100"
+          placeholder="Es. Vacanze 2027"
+          i18n-placeholder="@@admin.create.name.placeholder"
+          [value]="newName()"
+          (input)="newName.set(value($event))"
+        />
       </label>
       <label class="field field--currency">
-        <span class="field__label">Valuta</span>
+        <span class="field__label" i18n="@@admin.create.currencyLabel">Valuta</span>
         <input class="input" maxlength="3" [value]="newCurrency()" (input)="newCurrency.set(value($event).toUpperCase())" />
       </label>
-      <button type="submit" class="btn btn--primary" [disabled]="!newName().trim() || busy()"><app-icon name="plus" /> Crea</button>
+      <button type="submit" class="btn btn--primary" [disabled]="!newName().trim() || busy()" i18n="@@admin.create.submit"><app-icon name="plus" /> Crea</button>
     </form>
 
     @if (error()) {
@@ -66,48 +73,44 @@
           @if (renaming() === g.id) {
             <form class="inline-form inline-form--tight" (submit)="rename($event, g)">
               <label class="field field--grow">
-                <span class="visually-hidden">Nuovo nome</span>
+                <span class="visually-hidden" i18n="@@admin.rename.label">Nuovo nome</span>
                 <input class="input" maxlength="100" [value]="renameText()" (input)="renameText.set(value($event))" />
               </label>
-              <button type="submit" class="btn btn--small btn--primary" [disabled]="!renameText().trim()">Salva</button>
-              <button type="button" class="btn btn--small btn--ghost" (click)="renaming.set(null)">Annulla</button>
+              <button type="submit" class="btn btn--small btn--primary" [disabled]="!renameText().trim()" i18n="@@common.save">Salva</button>
+              <button type="button" class="btn btn--small btn--ghost" (click)="renaming.set(null)" i18n="@@common.cancel">Annulla</button>
             </form>
           } @else {
             <h2 class="admin-group__name">
               {{ g.name }}
               @if (g.isArchived) {
-                <span class="badge">archiviato</span>
+                <span class="badge" i18n="@@admin.group.archived">archiviato</span>
               }
             </h2>
           }
-          <p class="muted small">
-            {{ counts(g) }} · {{ g.currency }} · creato il {{ g.createdAt | dateTime }}
-            @if (g.lastActivityAt) {
-              · ultima attività il {{ g.lastActivityAt | dateTime }}
-            }
-          </p>
+          <p class="muted small">{{ groupMeta(g) }}</p>
           <div class="admin-group__actions">
-            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="startRename(g)"><app-icon name="edit" /> Rinomina</button>
+            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="startRename(g)" i18n="@@admin.group.rename"><app-icon name="edit" /> Rinomina</button>
             <app-group-currency [group]="g" [client]="client" [disabled]="busy()" (changed)="reload()" />
-            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="toggleArchive(g)">
-              <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {{ g.isArchived ? 'Riattiva' : 'Archivia' }}
+            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="toggleArchive(g)" i18n="@@admin.group.toggleArchive">
+              <app-icon [name]="g.isArchived ? 'restore' : 'archive'" /> {g.isArchived, select, true {Riattiva} other {Archivia}}
             </button>
-            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="rotate(g)"><app-icon name="refresh" /> Nuovo link</button>
+            <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="rotate(g)" i18n="@@admin.group.rotate"><app-icon name="refresh" /> Nuovo link</button>
             <button
               type="button"
               class="btn btn--small btn--ghost"
               [attr.aria-expanded]="members()?.groupId === g.id"
               [disabled]="busy()"
               (click)="toggleMembers(g)"
+              i18n="@@admin.group.protectedNames"
             >
               <app-icon name="lock" /> Nomi protetti
             </button>
-            <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="remove(g)"><app-icon name="trash" /> Elimina</button>
+            <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="remove(g)" i18n="@@admin.group.delete"><app-icon name="trash" /> Elimina</button>
           </div>
           @if (members(); as open) {
             @if (open.groupId === g.id) {
               <div class="admin-members stack">
-                <h3 class="card__title">Nomi protetti di «{{ g.name }}»</h3>
+                <h3 class="card__title" i18n="@@admin.members.title">Nomi protetti di «{{ g.name }}»</h3>
                 <ul class="list">
                   @for (m of open.list; track m.id) {
                     <li class="list__item">
@@ -116,20 +119,20 @@
                         @if (m.keyCount) {
                           <span class="badge badge--protected"><app-icon name="lock" /> {{ deviceCount(m) }}</span>
                         } @else {
-                          <span class="badge">non protetto</span>
+                          <span class="badge" i18n="@@admin.members.notProtected">non protetto</span>
                         }
                       </span>
                       @if (m.keyCount) {
-                        <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="resetKeys(g, m)">
+                        <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="busy()" (click)="resetKeys(g, m)" i18n="@@admin.members.reset">
                           Azzera la protezione<span class="visually-hidden"> di {{ m.name }}</span>
                         </button>
                       }
                     </li>
                   } @empty {
-                    <li class="list__item muted">Nessun membro.</li>
+                    <li class="list__item muted" i18n="@@admin.members.empty">Nessun membro.</li>
                   }
                 </ul>
-                <p class="muted small">
+                <p class="muted small" i18n="@@admin.members.help">
                   Azzerare serve quando un dispositivo è perso o un nome è stato protetto dalla persona sbagliata: il nome torna
                   libero e si può proteggere di nuovo. Il nuovo link del gruppo, invece, non tocca le protezioni.
                 </p>
@@ -139,13 +142,13 @@
           <app-admin-history [group]="g" [client]="client" (changed)="reload()" />
         </li>
       } @empty {
-        <li class="card muted">Nessun gruppo. Creane uno qui sopra.</li>
+        <li class="card muted" i18n="@@admin.groups.empty">Nessun gruppo. Creane uno qui sopra.</li>
       }
     </ul>
     <app-admin-backup [client]="client" [groups]="groups()" (restored)="reload()" />
   }
   <div class="center-page__footer">
     <app-theme-picker />
-    <a class="link-muted" routerLink="/">Torna all'app</a>
+    <a class="link-muted" routerLink="/" i18n="@@admin.backToApp">Torna all'app</a>
   </div>
 </main>

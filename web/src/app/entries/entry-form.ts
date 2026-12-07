@@ -2,12 +2,12 @@ import { ChangeDetectionStrategy, Component, computed, effect, inject, input, si
 import { Router, RouterLink } from '@angular/router';
 import { ApiError, type Entry, type EntryType, GroupApi, type Member, unwrap } from '../core/http/api';
 import { convertTotal } from '../core/domain/currency';
-import { today } from '../core/domain/format';
+import { entryTypeLabel, today } from '../core/domain/format';
 import { formatCents, parseAmount, parseCents } from '../core/domain/money';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
 import { serverOrder } from '../core/domain/split';
-import { OFFLINE_HINT, Toasts, inputValue, messageOf } from '../core/ui/ui';
+import { offlineHintText, Toasts, inputValue, messageOf } from '../core/ui/ui';
 import { Icon } from '../shared/icon';
 import { CurrencyDraft, CurrencyFields } from './currency-fields';
 import { EntryConflict } from './entry-conflict';
@@ -33,10 +33,14 @@ export class EntryFormPage {
   protected readonly value = inputValue;
 
   protected readonly types: { value: EntryType; label: string; icon: 'receipt' | 'transfer' | 'income' }[] = [
-    { value: 'expense', label: 'Spesa', icon: 'receipt' },
-    { value: 'transfer', label: 'Rimborso', icon: 'transfer' },
-    { value: 'income', label: 'Entrata', icon: 'income' },
+    { value: 'expense', label: entryTypeLabel('expense'), icon: 'receipt' },
+    { value: 'transfer', label: entryTypeLabel('transfer'), icon: 'transfer' },
+    { value: 'income', label: entryTypeLabel('income'), icon: 'income' },
   ];
+  /** Dopo il nome del membro che usa il dispositivo, nelle scelte di chi paga e chi riceve. */
+  protected readonly youSuffix = $localize`:Dopo il nome di chi usa il dispositivo, con lo spazio iniziale@@entries.form.youSuffix: (tu)`;
+  /** Descrizione proposta per un rimborso (e tolta se si cambia tipo senza averla modificata). */
+  private readonly transferDescription = $localize`:@@entries.form.transferDescription:Rimborso`;
 
   protected readonly type = signal<EntryType>('expense');
   protected readonly description = signal('');
@@ -56,7 +60,7 @@ export class EntryFormPage {
   protected readonly ready = signal(false);
   protected readonly loadError = signal('');
   protected readonly offline = inject(Connectivity).offline;
-  protected readonly offlineHint = OFFLINE_HINT;
+  protected readonly offlineHint = offlineHintText();
   protected readonly serverError = signal('');
   protected readonly saving = signal(false);
   protected readonly touched = signal(false);
@@ -129,7 +133,7 @@ export class EntryFormPage {
       this.currency.text.set(this.session.currency());
       if (id) {
         const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
-        if (e.deletedAt) throw new Error('Il movimento è stato eliminato: ripristinalo prima di modificarlo.');
+        if (e.deletedAt) throw new Error(deletedMessage());
         this.original.set(e);
         this.fill(e);
       } else {
@@ -166,17 +170,42 @@ export class EntryFormPage {
   }
 
   protected payerLabel(): string {
-    return this.type() === 'transfer' ? 'Da' : this.type() === 'income' ? 'Ricevuta da' : 'Pagato da';
+    return this.type() === 'transfer'
+      ? $localize`:@@entries.form.payer.transfer:Da`
+      : this.type() === 'income'
+        ? $localize`:@@entries.form.payer.income:Ricevuta da`
+        : $localize`:@@entries.form.payer.expense:Pagato da`;
   }
 
   protected sharesLabel(): string {
-    return this.type() === 'income' ? 'Spetta a' : this.type() === 'transfer' ? 'A' : 'Diviso tra';
+    return this.type() === 'income'
+      ? $localize`:@@entries.form.shares.income:Spetta a`
+      : this.type() === 'transfer'
+        ? $localize`:@@entries.form.to:A`
+        : $localize`:@@entries.form.shares.expense:Diviso tra`;
+  }
+
+  protected pageTitle(): string {
+    return this.id() ? $localize`:@@entries.form.title.edit:Modifica movimento` : $localize`:@@entries.form.title.new:Nuovo movimento`;
+  }
+
+  protected descriptionPlaceholder(): string {
+    return this.type() === 'transfer'
+      ? $localize`:@@entries.form.description.placeholder.transfer:Rimborso`
+      : this.type() === 'income'
+        ? $localize`:@@entries.form.description.placeholder.income:Es. caparra restituita`
+        : $localize`:@@entries.form.description.placeholder.expense:Es. cena, spesa, benzina`;
+  }
+
+  protected submitLabel(): string {
+    if (this.saving()) return $localize`:@@entries.form.submit.saving:Salvataggio…`;
+    return this.id() ? $localize`:@@entries.form.submit.edit:Salva modifiche` : $localize`:@@entries.form.submit.add:Aggiungi`;
   }
 
   protected setType(t: EntryType): void {
     this.type.set(t);
-    if (t === 'transfer' && !this.description().trim()) this.description.set('Rimborso');
-    if (t !== 'transfer' && this.description() === 'Rimborso') this.description.set('');
+    if (t === 'transfer' && !this.description().trim()) this.description.set(this.transferDescription);
+    if (t !== 'transfer' && this.description() === this.transferDescription) this.description.set('');
   }
 
   protected async save(e: Event): Promise<void> {
@@ -199,7 +228,7 @@ export class EntryFormPage {
       const e = await unwrap(this.api.client.GET('/api/entries/{id}', { params: { path: { id } } }));
       this.conflict.set(false);
       if (e.deletedAt) {
-        this.loadError.set('Il movimento è stato eliminato: ripristinalo prima di modificarlo.');
+        this.loadError.set(deletedMessage());
         return;
       }
       this.original.set(e);
@@ -232,7 +261,7 @@ export class EntryFormPage {
         ? await unwrap(this.api.client.PUT('/api/entries/{id}', { params: { path: { id } }, body: req }))
         : await unwrap(this.api.client.POST('/api/entries', { body: req }));
       this.session.changed();
-      this.toasts.show(id ? 'Modifiche salvate.' : 'Movimento aggiunto.', 'success');
+      this.toasts.show(id ? $localize`:@@entries.form.saved:Modifiche salvate.` : $localize`:@@entries.form.added:Movimento aggiunto.`, 'success');
       await this.router.navigate(['/movimenti', saved.id], { replaceUrl: true });
     } catch (err) {
       // Il form resta com'è: l'utente sceglie se ricaricare o sovrascrivere.
@@ -242,4 +271,8 @@ export class EntryFormPage {
       this.saving.set(false);
     }
   }
+}
+
+function deletedMessage(): string {
+  return $localize`:@@entries.form.deleted:Il movimento è stato eliminato: ripristinalo prima di modificarlo.`;
 }

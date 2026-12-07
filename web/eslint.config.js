@@ -23,6 +23,13 @@ module.exports = defineConfig([
         { selector: "MemberExpression[property.name=/^(innerHTML|outerHTML)$/]", message: 'Vietato: niente HTML da stringhe (CSP e Trusted Types).' },
         { selector: "CallExpression[callee.property.name=/^bypassSecurityTrust/]", message: 'Vietato aggirare la sanitizzazione di Angular.' },
         { selector: "CallExpression[callee.property.name='insertAdjacentHTML']", message: 'Vietato: niente HTML da stringhe.' },
+        {
+          // $localize traduce un testo quando lo valuta: a livello di modulo girerebbe prima di loadTranslations()
+          // in main.ts (vedi core/i18n/language.ts). Va messo in funzioni, getter o campi delle classi.
+          selector:
+            "TaggedTemplateExpression[tag.name='$localize']:not(:function TaggedTemplateExpression):not(PropertyDefinition TaggedTemplateExpression)",
+          message: '$localize a livello di modulo: spostarlo in una funzione o in un getter.',
+        },
       ],
       '@angular-eslint/directive-selector': [
         'error',

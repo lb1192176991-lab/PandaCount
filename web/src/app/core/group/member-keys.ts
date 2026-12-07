@@ -99,7 +99,7 @@ export class MemberKeys {
   /** Protegge il nome scelto in "Chi sei?" su questo dispositivo: genera la chiave, la registra e la salva. */
   async protect(label: string): Promise<void> {
     const group = this.devices.active();
-    if (!group?.memberId) throw new Error('Prima scegli chi sei.');
+    if (!group?.memberId) throw new Error($localize`:@@core.group.chooseFirst:Prima scegli chi sei.`);
     await this.register(group, group.memberId, label);
   }
 
@@ -125,7 +125,7 @@ export class MemberKeys {
    */
   async createPersonalLink(origin: string): Promise<string> {
     const group = this.devices.active();
-    if (!group?.memberId) throw new Error('Prima scegli chi sei.');
+    if (!group?.memberId) throw new Error($localize`:@@core.group.chooseFirst:Prima scegli chi sei.`);
     const linkKey = generateMemberKey();
     await unwrap(
       this.api.client.POST('/api/members/{id}/keys', {

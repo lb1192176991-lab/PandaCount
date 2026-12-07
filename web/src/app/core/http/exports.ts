@@ -25,7 +25,7 @@ export class Exports {
     try {
       const { data: blob, response } = await unwrapWithResponse(this.call(kind));
       saveBlob(blob, fileNameFrom(response.headers.get('Content-Disposition'), FALLBACK[kind]));
-      this.toasts.show(`File scaricato: ${FALLBACK[kind]}.`, 'success');
+      this.toasts.show($localize`:@@core.http.export.done:File scaricato: ${FALLBACK[kind]}:fileName:.`, 'success');
     } catch (e) {
       this.toasts.error(e);
     } finally {

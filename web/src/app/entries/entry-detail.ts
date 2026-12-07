@@ -4,12 +4,12 @@ import { serverOrder } from '../core/domain/split';
 import { ApiError, type AuditEvent, type Entry, GroupApi, unwrap } from '../core/http/api';
 import { hasOriginal, rateFromApi, rateToInput } from '../core/domain/currency';
 import { Connectivity } from '../core/http/connectivity';
-import { ENTRY_TYPE_LABEL, formatDayLong } from '../core/domain/format';
+import { entryTypeLabel, formatDayLong } from '../core/domain/format';
 import { DeviceGroups } from '../core/group/device-groups';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
 import { GroupSession } from '../core/group/session';
-import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui/ui';
+import { Confirm, offlineHintText, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
@@ -20,7 +20,7 @@ import { EntryHistory } from './entry-history';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [RouterLink, Icon, Avatar, MoneyPipe, EntryHistory],
   template: `
-    <a class="back" routerLink="/movimenti"><app-icon name="chevronLeft" /> Movimenti</a>
+    <a class="back" routerLink="/movimenti" i18n="@@entries.detail.back"><app-icon name="chevronLeft" /> Movimenti</a>
 
     @if (error()) {
       <div class="card" role="alert">{{ error() }}</div>
@@ -36,7 +36,7 @@ import { EntryHistory } from './entry-history';
             <p class="muted small" data-testid="original-amount">
               {{ o.totalCents | money: o.currency }} · {{ e.totalCents | money: session.currency() }}
               @if (o.rate) {
-                (cambio {{ o.rate }})
+                <ng-container i18n="@@entries.detail.rate">(cambio {{ o.rate }})</ng-container>
               }
             </p>
           }
@@ -47,7 +47,7 @@ import { EntryHistory } from './entry-history';
             }
           </p>
           @if (e.deletedAt) {
-            <p class="banner banner--danger" role="status"><app-icon name="trash" /> Movimento eliminato: non conta nei saldi.</p>
+            <p class="banner banner--danger" role="status" i18n="@@entries.detail.deletedBanner"><app-icon name="trash" /> Movimento eliminato: non conta nei saldi.</p>
           }
         </header>
 
@@ -69,7 +69,7 @@ import { EntryHistory } from './entry-history';
                 <span class="shares__name">
                   {{ s.memberName }}
                   @if (s.memberId === session.memberId()) {
-                    <span class="badge badge--primary">tu</span>
+                    <span class="badge badge--primary" i18n="@@entries.detail.you">tu</span>
                   }
                 </span>
                 @if (original(e); as o) {
@@ -86,16 +86,16 @@ import { EntryHistory } from './entry-history';
         @if (!session.readOnly()) {
           <div class="actions">
             @if (e.deletedAt) {
-              <button type="button" class="btn btn--primary" [disabled]="busy() || offline()" (click)="restore(e)">
+              <button type="button" class="btn btn--primary" [disabled]="busy() || offline()" (click)="restore(e)" i18n="@@entries.detail.restore">
                 <app-icon name="restore" /> Ripristina
               </button>
             } @else {
               @if (offline()) {
-                <button type="button" class="btn btn--primary" disabled><app-icon name="edit" /> Modifica</button>
+                <button type="button" class="btn btn--primary" disabled i18n="@@entries.detail.edit"><app-icon name="edit" /> Modifica</button>
               } @else {
-                <a class="btn btn--primary" [routerLink]="['/movimenti', e.id, 'modifica']"><app-icon name="edit" /> Modifica</a>
+                <a class="btn btn--primary" [routerLink]="['/movimenti', e.id, 'modifica']" i18n="@@entries.detail.edit"><app-icon name="edit" /> Modifica</a>
               }
-              <button type="button" class="btn btn--danger-ghost" [disabled]="busy() || offline()" (click)="remove(e)">
+              <button type="button" class="btn btn--danger-ghost" [disabled]="busy() || offline()" (click)="remove(e)" i18n="@@entries.detail.delete">
                 <app-icon name="trash" /> Elimina
               </button>
             }
@@ -108,7 +108,7 @@ import { EntryHistory } from './entry-history';
         <app-entry-history [events]="events()" [saved]="savedHistory()" />
       </article>
     } @else if (!error()) {
-      <p class="muted center" role="status">Caricamento…</p>
+      <p class="muted center" role="status" i18n="@@entries.detail.loading">Caricamento…</p>
     }
   `,
 })
@@ -121,7 +121,7 @@ export class EntryDetailPage {
   private readonly store = inject(OfflineStore);
   private readonly devices = inject(DeviceGroups);
   protected readonly offline = inject(Connectivity).offline;
-  protected readonly offlineHint = OFFLINE_HINT;
+  protected readonly offlineHint = offlineHintText();
 
   protected readonly entry = signal<Entry | null>(null);
   /** Lo storico mostrato viene dalle attività salvate sul dispositivo (può essere parziale). */
@@ -189,7 +189,7 @@ export class EntryDetailPage {
   }
 
   protected typeLabel(t: string): string {
-    return ENTRY_TYPE_LABEL[t] ?? t;
+    return entryTypeLabel(t);
   }
 
   protected dayLong(d: string): string {
@@ -198,18 +198,26 @@ export class EntryDetailPage {
   }
 
   protected payerLabel(e: Entry): string {
-    return e.type === 'transfer' ? 'Chi ha dato' : e.type === 'income' ? 'Ricevuta da' : 'Pagato da';
+    return e.type === 'transfer'
+      ? $localize`:@@entries.detail.payer.transfer:Chi ha dato`
+      : e.type === 'income'
+        ? $localize`:@@entries.detail.payer.income:Ricevuta da`
+        : $localize`:@@entries.detail.payer.expense:Pagato da`;
   }
 
   protected sharesLabel(e: Entry): string {
-    return e.type === 'transfer' ? 'Chi ha ricevuto' : e.type === 'income' ? 'Spetta a' : 'Diviso tra';
+    return e.type === 'transfer'
+      ? $localize`:@@entries.detail.shares.transfer:Chi ha ricevuto`
+      : e.type === 'income'
+        ? $localize`:@@entries.detail.shares.income:Spetta a`
+        : $localize`:@@entries.detail.shares.expense:Diviso tra`;
   }
 
   protected async remove(e: Entry): Promise<void> {
     const ok = await this.confirm.ask({
-      title: `Eliminare «${e.description}»?`,
-      message: 'Il movimento non conterà più nei saldi. Potrai ripristinarlo da qui o dall\'elenco (filtro "Mostra anche gli eliminati").',
-      confirmLabel: 'Elimina',
+      title: $localize`:@@entries.detail.deleteConfirm.title:Eliminare «${e.description}:description:»?`,
+      message: $localize`:@@entries.detail.deleteConfirm.message:Il movimento non conterà più nei saldi. Potrai ripristinarlo da qui o dall'elenco (filtro "Mostra anche gli eliminati").`,
+      confirmLabel: $localize`:@@common.delete:Elimina`,
       danger: true,
     });
     if (!ok) return;
@@ -220,11 +228,14 @@ export class EntryDetailPage {
       const query = e.version ? { expectedVersion: e.version } : {};
       await unwrap(this.api.client.DELETE('/api/entries/{id}', { params: { path: { id: e.id }, query } }));
       this.session.changed();
-      this.toasts.show('Movimento eliminato.', 'success', { label: 'Annulla', run: () => void this.restore(e) });
+      this.toasts.show($localize`:@@entries.detail.deleted:Movimento eliminato.`, 'success', { label: $localize`:@@common.cancel:Annulla`, run: () => void this.restore(e) });
     } catch (err) {
       if (err instanceof ApiError && err.status === 409 && err.code === 'entry_conflict') {
         // Niente eliminazione alla cieca: si mostra il movimento com'è adesso e l'utente decide di nuovo.
-        this.toasts.show('Il movimento è stato modificato da qualcun altro: non è stato eliminato. Ecco com\'è adesso.', 'error');
+        this.toasts.show(
+          $localize`:@@entries.detail.deleteConflict:Il movimento è stato modificato da qualcun altro: non è stato eliminato. Ecco com'è adesso.`,
+          'error',
+        );
         await this.load(e.id);
       } else this.toasts.error(err);
     } finally {
@@ -237,7 +248,7 @@ export class EntryDetailPage {
     try {
       await unwrap(this.api.client.POST('/api/entries/{id}/restore', { params: { path: { id: e.id } } }));
       this.session.changed();
-      this.toasts.show('Movimento ripristinato.', 'success');
+      this.toasts.show($localize`:@@entries.detail.restored:Movimento ripristinato.`, 'success');
     } catch (err) {
       this.toasts.error(err);
     } finally {

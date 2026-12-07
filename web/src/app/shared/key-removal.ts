@@ -12,28 +12,35 @@ import type { ConfirmRequest } from '../core/ui/ui';
  */
 export function removeKeyPrompt(k: MemberKey, name: string, last: boolean): ConfirmRequest {
   if (k.kind === 'link') {
-    return { title: 'Eliminare il link personale?', message: 'Chi lo ha ricevuto non potrà più usarlo.', confirmLabel: 'Elimina', danger: true };
+    return {
+      title: $localize`:@@shared.keyRemoval.link.title:Eliminare il link personale?`,
+      message: $localize`:@@shared.keyRemoval.link.message:Chi lo ha ricevuto non potrà più usarlo.`,
+      confirmLabel: $localize`:@@common.delete:Elimina`,
+      danger: true,
+    };
   }
   if (last) {
     return {
-      title: `Togliere la protezione da «${name}»?`,
-      message: 'È l\'ultimo dispositivo: chiunque abbia il link del gruppo potrà di nuovo scegliere questo nome.',
-      confirmLabel: 'Togli la protezione',
+      title: $localize`:@@shared.keyRemoval.last.title:Togliere la protezione da «${name}:name:»?`,
+      message: $localize`:@@shared.keyRemoval.last.message:È l'ultimo dispositivo: chiunque abbia il link del gruppo potrà di nuovo scegliere questo nome.`,
+      confirmLabel: $localize`:@@shared.keyRemoval.last.confirm:Togli la protezione`,
       danger: true,
     };
   }
   if (k.isCurrent) {
     return {
-      title: 'Togliere questo dispositivo?',
-      message: `Da qui non si potrà più usare «${name}»: per riprenderlo servirà un link personale creato da un altro dispositivo.`,
-      confirmLabel: 'Togli questo dispositivo',
+      title: $localize`:@@shared.keyRemoval.current.title:Togliere questo dispositivo?`,
+      message: $localize`:@@shared.keyRemoval.current.message:Da qui non si potrà più usare «${name}:name:»: per riprenderlo servirà un link personale creato da un altro dispositivo.`,
+      confirmLabel: $localize`:@@shared.keyRemoval.current.confirm:Togli questo dispositivo`,
       danger: true,
     };
   }
   return {
-    title: `Togliere ${k.label ? `«${k.label}»` : 'il dispositivo'}?`,
-    message: `Da quel dispositivo non si potrà più usare «${name}».`,
-    confirmLabel: 'Togli',
+    title: k.label
+      ? $localize`:@@shared.keyRemoval.other.title:Togliere «${k.label}:device:»?`
+      : $localize`:@@shared.keyRemoval.other.titleUnnamed:Togliere il dispositivo?`,
+    message: $localize`:@@shared.keyRemoval.other.message:Da quel dispositivo non si potrà più usare «${name}:name:».`,
+    confirmLabel: $localize`:@@shared.keyRemoval.other.confirm:Togli`,
     danger: true,
   };
 }
@@ -69,7 +76,7 @@ export class KeyRemover {
     if (members) this.session.members.set(members);
     if (stillProtected) {
       this.devices.update(group.groupId, { memberId: null, whoChosen: false });
-      this.session.whoNotice.set(`Questo dispositivo non usa più il nome «${name}». Scegli chi sei.`);
+      this.session.whoNotice.set($localize`:@@shared.keyRemoval.left:Questo dispositivo non usa più il nome «${name}:name:». Scegli chi sei.`);
       await this.session.refresh().catch(() => undefined);
       void this.router.navigateByUrl('/chi-sei');
       return 'left';

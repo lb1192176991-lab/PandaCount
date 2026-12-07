@@ -11,16 +11,16 @@ import { Icon } from '../shared/icon';
     <div class="card stack conflict" role="alert">
       <p class="banner banner--danger">
         <app-icon name="alert" />
-        <span>
+        <span i18n="@@entries.conflict.message">
           Qualcun altro ha modificato questo movimento mentre lo stavi modificando. Puoi ricaricarlo per vedere com'è adesso,
           oppure salvare la tua versione sopra la sua.
         </span>
       </p>
       <div class="row">
-        <button type="button" class="btn btn--small btn--ghost" [disabled]="disabled()" (click)="reload.emit()">
+        <button type="button" class="btn btn--small btn--ghost" [disabled]="disabled()" (click)="reload.emit()" i18n="@@entries.conflict.reload">
           Ricarica (perdi le tue modifiche)
         </button>
-        <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="disabled()" (click)="overwrite.emit()">
+        <button type="button" class="btn btn--small btn--danger-ghost" [disabled]="disabled()" (click)="overwrite.emit()" i18n="@@entries.conflict.overwrite">
           Sovrascrivi comunque
         </button>
       </div>

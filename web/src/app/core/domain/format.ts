@@ -1,4 +1,4 @@
-// Date e testi in italiano. Le date dei movimenti sono "AAAA-MM-GG" senza fuso: si formattano in UTC
+// Date in formato it-IT e testi comuni. Le date dei movimenti sono "AAAA-MM-GG" senza fuso: si formattano in UTC
 // così il giorno non cambia mai con il fuso del dispositivo.
 
 const dayFmt = new Intl.DateTimeFormat('it-IT', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
@@ -64,13 +64,26 @@ export function avatarIndex(id: string): number {
   return h % 8;
 }
 
-/** "1 movimento", "3 movimenti". */
-export function plural(n: number, one: string, many: string): string {
-  return `${n} ${n === 1 ? one : many}`;
+/**
+ * Forma singolare o plurale di un conteggio: "1 movimento", "3 movimenti". Le due forme arrivano già
+ * tradotte, ognuna un messaggio $localize con il numero dentro (placeholder count), es.
+ * plural(n, $localize`:@@common.count.entries.one:${n}:count: movimento`, $localize`:@@common.count.entries.other:${n}:count: movimenti`).
+ * Con lingue che hanno più forme plurali andrà esteso (Intl.PluralRules).
+ */
+export function plural(n: number, one: string, other: string): string {
+  return n === 1 ? one : other;
 }
 
-export const ENTRY_TYPE_LABEL: Record<string, string> = {
-  expense: 'Spesa',
-  transfer: 'Rimborso',
-  income: 'Entrata',
-};
+/** Nome del tipo di movimento ("Spesa", "Rimborso", "Entrata"); il tipo stesso se sconosciuto. */
+export function entryTypeLabel(type: string): string {
+  switch (type) {
+    case 'expense':
+      return $localize`:@@domain.entryType.expense:Spesa`;
+    case 'transfer':
+      return $localize`:@@domain.entryType.transfer:Rimborso`;
+    case 'income':
+      return $localize`:@@domain.entryType.income:Entrata`;
+    default:
+      return type;
+  }
+}

@@ -16,7 +16,12 @@ import { DateTimePipe } from './pipes';
       <p class="event__line">
         <strong>{{ e.actor }}</strong>
         @if (e.verified) {
-          <span class="badge badge--verified" title="Fatto da un dispositivo che ha la chiave di questo nome protetto">
+          <span
+            class="badge badge--verified"
+            title="Fatto da un dispositivo che ha la chiave di questo nome protetto"
+            i18n-title="@@shared.event.verified.title"
+            i18n="@@shared.event.verified"
+          >
             <app-icon name="check" /> verificato
           </span>
         }
@@ -37,9 +42,13 @@ import { DateTimePipe } from './pipes';
       </p>
       @if (e.changes.length) {
         <table class="diff">
-          <caption class="visually-hidden">Modifiche</caption>
+          <caption class="visually-hidden" i18n="@@shared.event.changes">Modifiche</caption>
           <thead class="visually-hidden">
-            <tr><th scope="col">Campo</th><th scope="col">Prima</th><th scope="col">Dopo</th></tr>
+            <tr>
+              <th scope="col" i18n="@@shared.event.field">Campo</th>
+              <th scope="col" i18n="@@shared.event.before">Prima</th>
+              <th scope="col" i18n="@@shared.event.after">Dopo</th>
+            </tr>
           </thead>
           <tbody>
             @for (c of e.changes; track c.label) {

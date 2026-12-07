@@ -1,5 +1,5 @@
 import type { AuditEvent } from '../http/api';
-import { ENTRY_TYPE_LABEL, formatDay, plural } from '../domain/format';
+import { entryTypeLabel, formatDay, plural } from '../domain/format';
 import { rateFromApi, rateToInput } from '../domain/currency';
 import { formatCents } from '../domain/money';
 import { compareOrdinal } from '../domain/split';
@@ -61,29 +61,54 @@ function rateText(v: unknown): string {
   return rate ? rateToInput(rate) : '';
 }
 
-/** `snapshot` è il movimento intero: serve ai campi che dipendono da un altro (l'importo originale dalla sua valuta). */
-const ENTRY_FIELDS: { key: string; label: string; format: (v: unknown, currency: string, snapshot: Snapshot) => string }[] = [
-  { key: 'description', label: 'Descrizione', format: (v) => str(v) },
-  { key: 'type', label: 'Tipo', format: (v) => ENTRY_TYPE_LABEL[str(v)] ?? str(v) },
-  { key: 'date', label: 'Data', format: (v) => formatDay(str(v)) },
-  { key: 'totalCents', label: 'Totale', format: (v, c) => (num(v) === null ? '' : formatCents(num(v)!, c)) },
-  // Valuta estera: gli snapshot più vecchi non hanno questi campi (valgono come "nessuna valuta estera").
-  { key: 'originalCurrency', label: 'Valuta originale', format: (v) => str(v) || '—' },
-  {
-    key: 'originalTotalCents',
-    label: 'Importo originale',
-    format: (v, _c, s) => (num(v) === null || !str(s['originalCurrency']) ? '—' : formatCents(num(v)!, str(s['originalCurrency']))),
-  },
-  { key: 'exchangeRate', label: 'Cambio', format: (v) => rateText(v) || '—' },
-  { key: 'paidByName', label: 'Pagato da', format: (v) => str(v) },
-  { key: 'category', label: 'Categoria', format: (v) => str(v) || '—' },
-  { key: 'shares', label: 'Quote', format: (v, c) => sharesText(v, c) },
-];
+/** "sì"/"no" per i campi booleani (archiviato). */
+function yesNo(v: boolean): string {
+  return v ? $localize`:@@audit.value.yes:sì` : $localize`:@@audit.value.no:no`;
+}
 
-const MEMBER_FIELDS: { key: string; label: string; format: (v: unknown) => string }[] = [
-  { key: 'name', label: 'Nome', format: (v) => str(v) },
-  { key: 'isArchived', label: 'Archiviato', format: (v) => (v === true ? 'sì' : 'no') },
-];
+// Funzioni e non costanti: le etichette sono tradotte con $localize, che non si può valutare a livello di modulo.
+
+/** `snapshot` è il movimento intero: serve ai campi che dipendono da un altro (l'importo originale dalla sua valuta). */
+function entryFields(): { key: string; label: string; format: (v: unknown, currency: string, snapshot: Snapshot) => string }[] {
+  return [
+    { key: 'description', label: $localize`:@@audit.field.description:Descrizione`, format: (v) => str(v) },
+    { key: 'type', label: $localize`:@@audit.field.type:Tipo`, format: (v) => entryTypeLabel(str(v)) },
+    { key: 'date', label: $localize`:@@audit.field.date:Data`, format: (v) => formatDay(str(v)) },
+    { key: 'totalCents', label: $localize`:@@audit.field.total:Totale`, format: (v, c) => (num(v) === null ? '' : formatCents(num(v)!, c)) },
+    // Valuta estera: gli snapshot più vecchi non hanno questi campi (valgono come "nessuna valuta estera").
+    { key: 'originalCurrency', label: $localize`:@@audit.field.originalCurrency:Valuta originale`, format: (v) => str(v) || '—' },
+    {
+      key: 'originalTotalCents',
+      label: $localize`:@@audit.field.originalTotal:Importo originale`,
+      format: (v, _c, s) => (num(v) === null || !str(s['originalCurrency']) ? '—' : formatCents(num(v)!, str(s['originalCurrency']))),
+    },
+    { key: 'exchangeRate', label: $localize`:@@audit.field.exchangeRate:Cambio`, format: (v) => rateText(v) || '—' },
+    { key: 'paidByName', label: $localize`:@@audit.field.paidBy:Pagato da`, format: (v) => str(v) },
+    { key: 'category', label: $localize`:@@audit.field.category:Categoria`, format: (v) => str(v) || '—' },
+    { key: 'shares', label: $localize`:@@audit.field.shares:Quote`, format: (v, c) => sharesText(v, c) },
+  ];
+}
+
+function memberFields(): { key: string; label: string; format: (v: unknown) => string }[] {
+  return [
+    { key: 'name', label: $localize`:@@audit.field.name:Nome`, format: (v) => str(v) },
+    { key: 'isArchived', label: $localize`:@@audit.field.archived:Archiviato`, format: (v) => yesNo(v === true) },
+  ];
+}
+
+/** Il movimento con l'articolo ("la spesa", "il rimborso", "l'entrata"), per le frasi dello storico. */
+export function entryNoun(type: string): string {
+  switch (type) {
+    case 'expense':
+      return $localize`:@@audit.noun.expense:la spesa`;
+    case 'transfer':
+      return $localize`:@@audit.noun.transfer:il rimborso`;
+    case 'income':
+      return $localize`:@@audit.noun.income:l'entrata`;
+    default:
+      return $localize`:@@audit.noun.entry:il movimento`;
+  }
+}
 
 /** Campi cambiati tra due snapshot di un movimento. */
 export function entryChanges(before: unknown, after: unknown, currency: string): FieldChange[] {
@@ -91,7 +116,7 @@ export function entryChanges(before: unknown, after: unknown, currency: string):
   const a = obj(after);
   if (!b || !a) return [];
   const changes: FieldChange[] = [];
-  for (const f of ENTRY_FIELDS) {
+  for (const f of entryFields()) {
     const bv = f.format(b[f.key], currency, b);
     const av = f.format(a[f.key], currency, a);
     if (bv !== av) changes.push({ label: f.label, before: bv, after: av });
@@ -103,12 +128,10 @@ function memberChanges(before: unknown, after: unknown): FieldChange[] {
   const b = obj(before);
   const a = obj(after);
   if (!b || !a) return [];
-  return MEMBER_FIELDS.map((f) => ({ label: f.label, before: f.format(b[f.key]), after: f.format(a[f.key]) })).filter(
-    (c) => c.before !== c.after,
-  );
+  return memberFields()
+    .map((f) => ({ label: f.label, before: f.format(b[f.key]), after: f.format(a[f.key]) }))
+    .filter((c) => c.before !== c.after);
 }
-
-const ENTRY_NOUN: Record<string, string> = { expense: 'la spesa', transfer: 'il rimborso', income: "l'entrata" };
 
 export function describeEvent(ev: AuditEvent, currency: string): EventView {
   const before = obj(ev.before);
@@ -129,78 +152,105 @@ export function describeEvent(ev: AuditEvent, currency: string): EventView {
 
   switch (ev.entityType) {
     case 'entry': {
-      const noun = ENTRY_NOUN[str(snap['type'])] ?? 'il movimento';
+      const noun = entryNoun(str(snap['type']));
       const total = num(snap['totalCents']);
       base.subject = str(snap['description']);
       base.entryId = ev.entityId ?? null;
       if (total !== null) base.details.push(formatCents(total, currency));
       switch (ev.action) {
         case 'created':
-          return { ...base, icon: 'plus', summary: `ha aggiunto ${noun}` };
+          return { ...base, icon: 'plus', summary: $localize`:@@audit.entry.created:ha aggiunto ${noun}:entry:` };
         case 'imported':
-          return { ...base, icon: 'upload', summary: `ha importato ${noun}` };
+          return { ...base, icon: 'upload', summary: $localize`:@@audit.entry.imported:ha importato ${noun}:entry:` };
         case 'deleted':
-          return { ...base, icon: 'trash', summary: `ha eliminato ${noun}` };
+          return { ...base, icon: 'trash', summary: $localize`:@@audit.entry.deleted:ha eliminato ${noun}:entry:` };
         case 'restored':
-          return { ...base, icon: 'restore', summary: `ha ripristinato ${noun}` };
+          return { ...base, icon: 'restore', summary: $localize`:@@audit.entry.restored:ha ripristinato ${noun}:entry:` };
         default:
-          return { ...base, icon: 'edit', summary: `ha modificato ${noun}`, details: [], changes: entryChanges(before, after, currency) };
+          return {
+            ...base,
+            icon: 'edit',
+            summary: $localize`:@@audit.entry.updated:ha modificato ${noun}:entry:`,
+            details: [],
+            changes: entryChanges(before, after, currency),
+          };
       }
     }
     case 'member': {
       base.subject = str(snap['name']);
       base.icon = 'user';
-      if (ev.action === 'created') return { ...base, summary: 'ha aggiunto il membro' };
-      if (ev.action === 'deleted') return { ...base, icon: 'trash', summary: 'ha eliminato il membro' };
+      if (ev.action === 'created') return { ...base, summary: $localize`:@@audit.member.created:ha aggiunto il membro` };
+      if (ev.action === 'deleted') return { ...base, icon: 'trash', summary: $localize`:@@audit.member.deleted:ha eliminato il membro` };
       if (ev.action === 'memberKeyAdded') {
         const device = str(after?.['device']);
-        const details = device ? [`Dispositivo: ${device}`] : [];
-        if (after?.['viaLink'] === true) details.push('dal link personale');
+        const details = device ? [$localize`:@@audit.member.device:Dispositivo: ${device}:device:`] : [];
+        if (after?.['viaLink'] === true) details.push($localize`:@@audit.member.viaLink:dal link personale`);
         return (num(after?.['devices']) ?? 1) <= 1
-          ? { ...base, icon: 'lock', summary: 'ha protetto il nome', details }
-          : { ...base, icon: 'lock', summary: 'ha aggiunto un dispositivo al nome protetto', details };
+          ? { ...base, icon: 'lock', summary: $localize`:@@audit.member.keyAddedFirst:ha protetto il nome`, details }
+          : { ...base, icon: 'lock', summary: $localize`:@@audit.member.keyAdded:ha aggiunto un dispositivo al nome protetto`, details };
       }
       if (ev.action === 'memberKeyRemoved') {
         const device = str(before?.['device']);
-        const details = device ? [`Dispositivo: ${device}`] : [];
+        const details = device ? [$localize`:@@audit.member.device:Dispositivo: ${device}:device:`] : [];
         return (num(after?.['devices']) ?? 0) === 0
-          ? { ...base, icon: 'lock', summary: 'ha tolto la protezione dal nome', details }
-          : { ...base, icon: 'trash', summary: 'ha rimosso un dispositivo dal nome protetto', details };
+          ? { ...base, icon: 'lock', summary: $localize`:@@audit.member.keyRemovedLast:ha tolto la protezione dal nome`, details }
+          : { ...base, icon: 'trash', summary: $localize`:@@audit.member.keyRemoved:ha rimosso un dispositivo dal nome protetto`, details };
       }
       if (ev.action === 'memberKeysReset') {
         const count = num(before?.['devices']);
         return {
           ...base,
           icon: 'lock',
-          summary: 'ha azzerato la protezione del nome',
-          details: count === null ? [] : [plural(count, 'dispositivo rimosso', 'dispositivi rimossi')],
+          summary: $localize`:@@audit.member.keysReset:ha azzerato la protezione del nome`,
+          details:
+            count === null
+              ? []
+              : [
+                  plural(
+                    count,
+                    $localize`:@@audit.member.devicesRemoved.one:${count}:count: dispositivo rimosso`,
+                    $localize`:@@audit.member.devicesRemoved.other:${count}:count: dispositivi rimossi`,
+                  ),
+                ],
         };
       }
-      return { ...base, summary: 'ha modificato il membro', changes: memberChanges(before, after) };
+      return { ...base, summary: $localize`:@@audit.member.updated:ha modificato il membro`, changes: memberChanges(before, after) };
     }
     case 'import': {
       const s = after ?? {};
       const newMembers = Array.isArray(s['newMembers']) ? s['newMembers'].map(str) : [];
+      const imported = num(s['imported']) ?? 0;
+      const duplicates = num(s['duplicates']) ?? 0;
       const details = [
-        plural(num(s['imported']) ?? 0, 'movimento importato', 'movimenti importati'),
-        plural(num(s['duplicates']) ?? 0, 'duplicato saltato', 'duplicati saltati'),
+        plural(
+          imported,
+          $localize`:@@audit.import.imported.one:${imported}:count: movimento importato`,
+          $localize`:@@audit.import.imported.other:${imported}:count: movimenti importati`,
+        ),
+        plural(
+          duplicates,
+          $localize`:@@audit.import.duplicates.one:${duplicates}:count: duplicato saltato`,
+          $localize`:@@audit.import.duplicates.other:${duplicates}:count: duplicati saltati`,
+        ),
       ];
-      if (newMembers.length) details.push(`Membri nuovi: ${newMembers.join(', ')}`);
-      return { ...base, icon: 'upload', summary: 'ha importato da Tricount', details };
+      if (newMembers.length) details.push($localize`:@@audit.import.newMembers:Membri nuovi: ${newMembers.join(', ')}:names:`);
+      return { ...base, icon: 'upload', summary: $localize`:@@audit.import.summary:ha importato da Tricount`, details };
     }
     case 'group': {
       base.subject = str(snap['name']);
-      if (ev.action === 'tokenRotated') return { ...base, icon: 'link', summary: 'ha rigenerato il link del gruppo' };
-      if (ev.action === 'created') return { ...base, icon: 'plus', summary: 'ha creato il gruppo' };
-      if (ev.action === 'restored') return { ...base, icon: 'restore', summary: 'ha ripristinato da un backup il gruppo' };
+      if (ev.action === 'tokenRotated') return { ...base, icon: 'link', summary: $localize`:@@audit.group.tokenRotated:ha rigenerato il link del gruppo` };
+      if (ev.action === 'created') return { ...base, icon: 'plus', summary: $localize`:@@audit.group.created:ha creato il gruppo` };
+      if (ev.action === 'restored')
+        return { ...base, icon: 'restore', summary: $localize`:@@audit.group.restored:ha ripristinato da un backup il gruppo` };
       const changes: FieldChange[] = [];
       if (before && after) {
-        if (str(before['name']) !== str(after['name'])) changes.push({ label: 'Nome', before: str(before['name']), after: str(after['name']) });
+        if (str(before['name']) !== str(after['name']))
+          changes.push({ label: $localize`:@@audit.field.name:Nome`, before: str(before['name']), after: str(after['name']) });
         const ba = before['isArchived'] === true;
         const aa = after['isArchived'] === true;
-        if (ba !== aa) changes.push({ label: 'Archiviato', before: ba ? 'sì' : 'no', after: aa ? 'sì' : 'no' });
+        if (ba !== aa) changes.push({ label: $localize`:@@audit.field.archived:Archiviato`, before: yesNo(ba), after: yesNo(aa) });
       }
-      return { ...base, summary: 'ha modificato il gruppo', changes };
+      return { ...base, summary: $localize`:@@audit.group.updated:ha modificato il gruppo`, changes };
     }
     default:
       return { ...base, summary: `${ev.action} ${ev.entityType}` };

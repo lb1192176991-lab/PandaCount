@@ -1,25 +1,25 @@
-<a class="back" [routerLink]="id() ? ['/movimenti', id()] : '/movimenti'"><app-icon name="chevronLeft" /> Annulla</a>
-<h1 class="page__title">{{ id() ? 'Modifica movimento' : 'Nuovo movimento' }}</h1>
+<a class="back" [routerLink]="id() ? ['/movimenti', id()] : '/movimenti'" i18n="@@entries.form.back"><app-icon name="chevronLeft" /> Annulla</a>
+<h1 class="page__title">{{ pageTitle() }}</h1>
 
 @if (session.readOnly()) {
-  <p class="card" role="alert">Il gruppo è archiviato: non si possono aggiungere o modificare movimenti.</p>
+  <p class="card" role="alert" i18n="@@entries.form.archived">Il gruppo è archiviato: non si possono aggiungere o modificare movimenti.</p>
 } @else if (loadError()) {
   <p class="card" role="alert">{{ loadError() }}</p>
 } @else if (!ready() && session.loadState() === 'error') {
   <div class="card stack" role="alert">
     <p>{{ session.loadError() }}</p>
-    <button type="button" class="btn btn--ghost" (click)="retry()">Riprova</button>
+    <button type="button" class="btn btn--ghost" (click)="retry()" i18n="@@entries.form.retry">Riprova</button>
   </div>
 } @else if (!ready() && session.loadState() === 'loaded' && !session.activeMembers().length) {
   <div class="empty">
     <app-icon name="group" />
-    <p>Il gruppo non ha ancora membri.</p>
-    <p class="muted">Aggiungi prima un membro, poi potrai inserire i movimenti.</p>
-    <a class="btn btn--primary" routerLink="/membri">Aggiungi un membro</a>
+    <p i18n="@@entries.form.noMembers">Il gruppo non ha ancora membri.</p>
+    <p class="muted" i18n="@@entries.form.noMembersHint">Aggiungi prima un membro, poi potrai inserire i movimenti.</p>
+    <a class="btn btn--primary" routerLink="/membri" i18n="@@entries.form.addMember">Aggiungi un membro</a>
   </div>
 } @else if (ready()) {
   <form class="form" novalidate (submit)="save($event)">
-    <div class="segmented segmented--full" role="radiogroup" aria-label="Tipo di movimento">
+    <div class="segmented segmented--full" role="radiogroup" aria-label="Tipo di movimento" i18n-aria-label="@@entries.form.type.ariaLabel">
       @for (t of types; track t.value) {
         <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="type() === t.value" (click)="setType(t.value)">
           <app-icon [name]="t.icon" /> <span>{{ t.label }}</span>
@@ -28,12 +28,12 @@
     </div>
 
     <label class="field">
-      <span class="field__label">Descrizione</span>
+      <span class="field__label" i18n="@@entries.form.description">Descrizione</span>
       <input
         class="input"
         maxlength="500"
         required
-        [placeholder]="type() === 'transfer' ? 'Rimborso' : type() === 'income' ? 'Es. caparra restituita' : 'Es. cena, spesa, benzina'"
+        [placeholder]="descriptionPlaceholder()"
         [value]="description()"
         (input)="description.set(value($event))"
         [attr.aria-invalid]="touched() && !description().trim()"
@@ -42,7 +42,7 @@
 
     <div class="grid-2">
       <label class="field">
-        <span class="field__label">Importo ({{ currency.display() }})</span>
+        <span class="field__label" i18n="@@entries.form.amount">Importo ({{ currency.display() }})</span>
         <input
           class="input input--amount"
           inputmode="decimal"
@@ -57,14 +57,14 @@
           @if (amountText() !== '' && amountError(); as err) {
             {{ err }}
           } @else if (convertedText(); as converted) {
-            <span data-testid="converted">= {{ converted }}</span> nei saldi del gruppo
+            <ng-container i18n="@@entries.form.converted"><span data-testid="converted">= {{ converted }}</span> nei saldi del gruppo</ng-container>
           } @else {
-            Es. 12,50
+            <ng-container i18n="@@entries.form.amountHelp">Es. 12,50</ng-container>
           }
         </span>
       </label>
       <label class="field">
-        <span class="field__label">Data</span>
+        <span class="field__label" i18n="@@entries.form.date">Data</span>
         <input class="input" type="date" required [value]="date()" (change)="date.set(value($event))" />
       </label>
     </div>
@@ -76,25 +76,25 @@
         <span class="field__label">{{ payerLabel() }}</span>
         <select class="input" [value]="paidById()" (change)="paidById.set(value($event))">
           @for (m of members(); track m.id) {
-            <option [value]="m.id" [selected]="m.id === paidById()">{{ m.name }}{{ m.id === session.memberId() ? ' (tu)' : '' }}</option>
+            <option [value]="m.id" [selected]="m.id === paidById()">{{ m.name }}{{ m.id === session.memberId() ? youSuffix : '' }}</option>
           }
         </select>
       </label>
       @if (simpleTransfer()) {
         <label class="field">
-          <span class="field__label">A</span>
+          <span class="field__label" i18n="@@entries.form.to">A</span>
           <select class="input" [value]="transferTo()" (change)="transferTo.set(value($event))">
-            <option value="" disabled [selected]="!transferTo()">Scegli…</option>
+            <option value="" disabled [selected]="!transferTo()" i18n="@@entries.form.choose">Scegli…</option>
             @for (m of members(); track m.id) {
               @if (m.id !== paidById()) {
-                <option [value]="m.id" [selected]="m.id === transferTo()">{{ m.name }}{{ m.id === session.memberId() ? ' (tu)' : '' }}</option>
+                <option [value]="m.id" [selected]="m.id === transferTo()">{{ m.name }}{{ m.id === session.memberId() ? youSuffix : '' }}</option>
               }
             }
           </select>
         </label>
       } @else {
         <label class="field">
-          <span class="field__label">Categoria <span class="muted">(facoltativa)</span></span>
+          <span class="field__label" i18n="@@entries.form.category">Categoria <span class="muted">(facoltativa)</span></span>
           <input class="input" list="categories" maxlength="100" [value]="category()" (input)="category.set(value($event))" />
           <datalist id="categories">
             @for (c of categories(); track c) {
@@ -125,13 +125,13 @@
         }
       </div>
       <button type="submit" class="btn btn--primary btn--large" [disabled]="saving() || offline()">
-        {{ saving() ? 'Salvataggio…' : id() ? 'Salva modifiche' : 'Aggiungi' }}
+        {{ submitLabel() }}
       </button>
       @if (offline()) {
-        <p class="muted small" role="note">{{ offlineHint }} Quello che hai scritto resta qui.</p>
+        <p class="muted small" role="note" i18n="@@entries.form.offline">{{ offlineHint }} Quello che hai scritto resta qui.</p>
       }
     </div>
   </form>
 } @else {
-  <p class="muted center" role="status">Caricamento…</p>
+  <p class="muted center" role="status" i18n="@@entries.form.loading">Caricamento…</p>
 }

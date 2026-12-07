@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, inject, input, output, si
 import { type AdminGroup, type ApiClient, type AuditEvent, unwrap } from '../core/http/api';
 import { adminAction } from './admin-action';
 import { formatDateTime } from '../core/domain/format';
-import { ACTION_FILTERS, ADMIN_ENTITY_FILTERS } from '../core/audit/audit-filters';
+import { type AuditFilters, actionFilters, adminEntityFilters } from '../core/audit/audit-filters';
 import { type RevertResult, describeHistoryEvent, isRevertable, revertCounts, revertPrompt, revertSummary } from '../core/audit/revert';
 import { Confirm, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
@@ -28,34 +28,34 @@ interface Target {
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EventItem, Icon],
   template: `
-    <button type="button" class="btn btn--small btn--ghost admin-history__toggle" [attr.aria-expanded]="open()" [disabled]="busy()" (click)="toggle()">
+    <button type="button" class="btn btn--small btn--ghost admin-history__toggle" [attr.aria-expanded]="open()" [disabled]="busy()" (click)="toggle()" i18n="@@admin.history.toggle">
       <app-icon name="clock" /> Storico
     </button>
     @if (open()) {
       <div class="admin-history stack">
-        <h3 class="card__title">Storico di «{{ group().name }}»</h3>
+        <h3 class="card__title" i18n="@@admin.history.title">Storico di «{{ group().name }}»</h3>
         @if (error()) {
           <p class="banner banner--danger" role="alert">{{ error() }}</p>
         }
 
         <section class="revert-to stack" aria-labelledby="revert-to-title">
-          <h4 id="revert-to-title" class="card__title">Riporta il gruppo a una data</h4>
-          <p class="muted small">
+          <h4 id="revert-to-title" class="card__title" i18n="@@admin.history.revertTo.title">Riporta il gruppo a una data</h4>
+          <p class="muted small" i18n="@@admin.history.revertTo.help">
             Movimenti e membri tornano com'erano in quel momento: le modifiche successive vengono annullate, quello che è stato
             aggiunto dopo viene eliminato (i movimenti restano ripristinabili). Nome del gruppo, link e nomi protetti non cambiano.
             Prima di confermare vedi l'anteprima.
           </p>
           <form class="inline-form inline-form--tight" (submit)="previewFromInput($event)">
             <label class="field field--grow">
-              <span class="field__label">Data e ora</span>
+              <span class="field__label" i18n="@@admin.history.revertTo.whenLabel">Data e ora</span>
               <input class="input" type="datetime-local" step="1" [value]="when()" (input)="when.set(value($event))" />
             </label>
-            <button type="submit" class="btn btn--small btn--primary" [disabled]="!when() || busy()">Anteprima</button>
+            <button type="submit" class="btn btn--small btn--primary" [disabled]="!when() || busy()" i18n="@@admin.history.revertTo.preview">Anteprima</button>
           </form>
           @if (preview(); as p) {
             <div class="stack" role="status" data-testid="revert-preview">
               <p>
-                <strong>Riportando il gruppo a {{ p.target.label }}:</strong>
+                <strong i18n="@@admin.history.preview.title">Riportando il gruppo a {{ p.target.label }}:</strong>
               </p>
               @if (p.counts.length) {
                 <ul class="revert-preview__counts">
@@ -64,10 +64,10 @@ interface Target {
                   }
                 </ul>
               } @else {
-                <p>Non cambierebbe nulla: da quel momento movimenti e membri non sono stati toccati.</p>
+                <p i18n="@@admin.history.preview.nothing">Non cambierebbe nulla: da quel momento movimenti e membri non sono stati toccati.</p>
               }
               @if (p.result.skipped.length) {
-                <p>Resterebbero come sono:</p>
+                <p i18n="@@admin.history.preview.skipped">Resterebbero come sono:</p>
                 <ul class="revert-preview__counts revert-preview__skipped">
                   @for (s of p.result.skipped; track s.entityId) {
                     <li>«{{ s.label }}»: {{ s.reason }}</li>
@@ -76,11 +76,11 @@ interface Target {
               }
               <div class="row">
                 @if (p.counts.length) {
-                  <button type="button" class="btn btn--small btn--danger" [disabled]="busy()" (click)="apply(p.target)">
+                  <button type="button" class="btn btn--small btn--danger" [disabled]="busy()" (click)="apply(p.target)" i18n="@@admin.history.preview.apply">
                     Riporta il gruppo a questa data
                   </button>
                 }
-                <button type="button" class="btn btn--small btn--ghost" (click)="preview.set(null)">Chiudi l'anteprima</button>
+                <button type="button" class="btn btn--small btn--ghost" (click)="preview.set(null)" i18n="@@admin.history.preview.close">Chiudi l'anteprima</button>
               </div>
             </div>
           }
@@ -88,7 +88,7 @@ interface Target {
 
         <div class="filters">
           <label class="field">
-            <span class="field__label">Mostra</span>
+            <span class="field__label" i18n="@@admin.history.filter.entity">Mostra</span>
             <select class="input" [value]="entityType()" (change)="setEntityType(value($event))">
               @for (t of entityTypes; track t.value) {
                 <option [value]="t.value">{{ t.label }}</option>
@@ -96,7 +96,7 @@ interface Target {
             </select>
           </label>
           <label class="field">
-            <span class="field__label">Azione</span>
+            <span class="field__label" i18n="@@admin.history.filter.action">Azione</span>
             <select class="input" [value]="action()" (change)="setAction(value($event))">
               @for (a of actions; track a.value) {
                 <option [value]="a.value">{{ a.label }}</option>
@@ -114,26 +114,27 @@ interface Target {
                   <button
                     type="button"
                     class="btn btn--small btn--ghost"
-                    [attr.aria-label]="'Annulla: ' + r.view.actor + ' ' + r.view.summary + ' ' + r.view.subject"
+                    [attr.aria-label]="revertLabel(r.view.actor, r.view.summary, r.view.subject)"
                     [disabled]="busy()"
                     (click)="revert(r.event)"
+                    i18n="@@admin.history.revert"
                   >
                     <app-icon name="restore" /> Annulla
                   </button>
                 }
-                <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="previewAfter(r.event)">
+                <button type="button" class="btn btn--small btn--ghost" [disabled]="busy()" (click)="previewAfter(r.event)" i18n="@@admin.history.revertHere">
                   <app-icon name="clock" /> Riporta il gruppo a qui
                 </button>
               </div>
             </li>
           } @empty {
             @if (loaded()) {
-              <li class="muted">Nessun evento.</li>
+              <li class="muted" i18n="@@admin.history.empty">Nessun evento.</li>
             }
           }
         </ol>
         @if (hasMore()) {
-          <button type="button" class="btn btn--ghost btn--block" [disabled]="busy()" (click)="load(false)">Carica altri</button>
+          <button type="button" class="btn btn--ghost btn--block" [disabled]="busy()" (click)="load(false)" i18n="@@admin.history.loadMore">Carica altri</button>
         }
       </div>
     }
@@ -149,15 +150,21 @@ export class AdminHistory {
   private readonly confirm = inject(Confirm);
   private readonly toasts = inject(Toasts);
   protected readonly value = inputValue;
-  protected readonly actions = ACTION_FILTERS;
-  protected readonly entityTypes = ADMIN_ENTITY_FILTERS;
+
+  // Etichette con nomi dentro: i18n-aria-label con interpolazione non viene applicato (Angular 22), quindi $localize.
+  protected revertLabel(actor: string, summary: string, subject: string): string {
+    return $localize`:Azione da annullare (chi, che cosa, oggetto)@@admin.history.revert.ariaLabel:Annulla: ${actor}:actor: ${summary}:summary: ${subject}:subject:`;
+  }
+
+  protected readonly actions = actionFilters();
+  protected readonly entityTypes = adminEntityFilters();
 
   protected readonly open = signal(false);
   protected readonly busy = signal(false);
   protected readonly loaded = signal(false);
   protected readonly error = signal('');
   protected readonly entityType = signal<EntityFilter>('');
-  protected readonly action = signal<(typeof ACTION_FILTERS)[number]['value']>('');
+  protected readonly action = signal<AuditFilters['action']>('');
   /** Valore del campo datetime-local (ora del dispositivo). */
   protected readonly when = signal('');
   protected readonly preview = signal<{ target: Target; result: RevertResult; counts: string[] } | null>(null);
@@ -213,7 +220,7 @@ export class AdminHistory {
   }
 
   protected setAction(value: string): void {
-    this.action.set(ACTION_FILTERS.find((a) => a.value === value)?.value ?? '');
+    this.action.set(this.actions.find((a) => a.value === value)?.value ?? '');
     void this.load(true);
   }
 
@@ -236,16 +243,19 @@ export class AdminHistory {
     e.preventDefault();
     const date = new Date(this.when());
     if (Number.isNaN(date.getTime())) {
-      this.error.set('Data non valida.');
+      this.error.set($localize`:@@admin.history.invalidDate:Data non valida.`);
       return;
     }
     const iso = date.toISOString();
-    void this.runPreview({ iso, label: `com'era il ${formatDateTime(iso)}` });
+    void this.runPreview({ iso, label: $localize`:@@admin.history.target.at:com'era il ${formatDateTime(iso)}:when:` });
   }
 
   /** Lo stato subito dopo un evento: l'istante esatto dell'evento, così com'è arrivato dall'API. */
   protected previewAfter(ev: AuditEvent): void {
-    void this.runPreview({ iso: ev.createdAt, label: `subito dopo l'evento del ${formatDateTime(ev.createdAt)}` });
+    void this.runPreview({
+      iso: ev.createdAt,
+      label: $localize`:@@admin.history.target.afterEvent:subito dopo l'evento del ${formatDateTime(ev.createdAt)}:when:`,
+    });
   }
 
   private revertTo(target: Target, dryRun: boolean): Promise<RevertResult | undefined> {
@@ -267,10 +277,9 @@ export class AdminHistory {
 
   protected async apply(target: Target): Promise<void> {
     const ok = await this.confirm.ask({
-      title: `Riportare «${this.group().name}» a ${target.label}?`,
-      message:
-        "Le modifiche successive a quel momento vengono annullate per tutti i membri del gruppo. Resta tutto nello storico: per tornare indietro puoi riportare il gruppo a subito prima di questa operazione.",
-      confirmLabel: 'Riporta il gruppo',
+      title: $localize`:@@admin.history.apply.title:Riportare «${this.group().name}:group:» a ${target.label}:target:?`,
+      message: $localize`:@@admin.history.apply.message:Le modifiche successive a quel momento vengono annullate per tutti i membri del gruppo. Resta tutto nello storico: per tornare indietro puoi riportare il gruppo a subito prima di questa operazione.`,
+      confirmLabel: $localize`:@@admin.history.apply.confirm:Riporta il gruppo`,
       danger: true,
     });
     if (!ok) return;

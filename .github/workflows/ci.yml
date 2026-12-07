@@ -78,6 +78,8 @@ jobs:
       - run: npm audit --audit-level=high
       # Il client generato deve corrispondere a docs/openapi.json (altrimenti: npm run generate:api).
       - run: npm run check:api
+      # Il catalogo dei testi deve corrispondere ai testi marcati nel codice (altrimenti: npm run extract-i18n).
+      - run: npm run check:i18n
       # ESLint (anche accessibilità dei template) + controllo delle API vietate (innerHTML, bypassSecurityTrust...).
       - run: npm run lint
       - run: npm run test:ci

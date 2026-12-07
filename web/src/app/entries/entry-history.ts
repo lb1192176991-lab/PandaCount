@@ -16,9 +16,9 @@ import { Icon } from '../shared/icon';
   changeDetection: ChangeDetectionStrategy.OnPush,
   imports: [EventItem, Icon],
   template: `
-    <h2 class="card__title">Storico delle modifiche</h2>
+    <h2 class="card__title" i18n="@@entries.history.title">Storico delle modifiche</h2>
     @if (saved()) {
-      <p class="muted small">Senza rete si vedono solo le modifiche salvate su questo dispositivo.</p>
+      <p class="muted small" i18n="@@entries.history.savedOnly">Senza rete si vedono solo le modifiche salvate su questo dispositivo.</p>
     }
     @if (rows().length) {
       <ol class="events">
@@ -32,6 +32,7 @@ import { Icon } from '../shared/icon';
                   class="btn btn--small btn--ghost"
                   [disabled]="busy() || offline() || saved()"
                   (click)="revert(r.event)"
+                  i18n="@@entries.history.revert"
                 >
                   <app-icon name="restore" /> Torna a com'era prima
                 </button>
@@ -41,7 +42,7 @@ import { Icon } from '../shared/icon';
         }
       </ol>
     } @else {
-      <p class="muted">Nessuna modifica registrata.</p>
+      <p class="muted" i18n="@@entries.history.empty">Nessuna modifica registrata.</p>
     }
   `,
   host: { class: 'card' },
@@ -72,7 +73,12 @@ export class EntryHistory {
       const result = await unwrap(this.api.client.POST('/api/audit/{eventId}/revert', { params: { path: { eventId: ev.id } } }));
       // Il dettaglio si ricarica da solo (ascolta session.version).
       this.session.changed();
-      this.toasts.show(result.entriesDeleted ? 'Modifica annullata: il movimento è stato eliminato.' : "Il movimento è tornato com'era prima.", 'success');
+      this.toasts.show(
+        result.entriesDeleted
+          ? $localize`:@@entries.history.revertedDeleted:Modifica annullata: il movimento è stato eliminato.`
+          : $localize`:@@entries.history.reverted:Il movimento è tornato com'era prima.`,
+        'success',
+      );
     } catch (err) {
       this.toasts.error(err);
     } finally {

@@ -87,7 +87,7 @@ export class SplitDraft {
   template: `
     <fieldset class="split">
       <legend class="split__legend">{{ legend() }}</legend>
-      <div class="segmented segmented--full" role="radiogroup" aria-label="Modalità di divisione">
+      <div class="segmented segmented--full" role="radiogroup" aria-label="Modalità di divisione" i18n-aria-label="@@entries.split.mode.ariaLabel">
         @for (m of modes; track m.value) {
           <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="split().mode() === m.value" (click)="split().setMode(m.value)">
             {{ m.label }}
@@ -95,9 +95,9 @@ export class SplitDraft {
         }
       </div>
       <div class="split__tools">
-        <span class="muted small">{{ split().includedCount() }} di {{ split().members().length }} selezionati</span>
+        <span class="muted small" i18n="@@entries.split.selected">{{ split().includedCount() }} di {{ split().members().length }} selezionati</span>
         <button type="button" class="btn btn--small btn--ghost" (click)="split().setAll(split().includedCount() !== split().members().length)">
-          {{ split().includedCount() === split().members().length ? 'Nessuno' : 'Tutti' }}
+          {{ toggleAllLabel() }}
         </button>
       </div>
       <ul class="participants">
@@ -117,23 +117,23 @@ export class SplitDraft {
                     inputmode="decimal"
                     autocomplete="off"
                     placeholder="0,00"
-                    [attr.aria-label]="'Quota di ' + m.name"
+                    [attr.aria-label]="shareLabel(m.name)"
                     [value]="p.amount"
                     (input)="split().setAmount(m.id, value($event))"
                     [attr.aria-invalid]="p.amount !== '' && parse(p.amount) === null"
                   />
                 }
                 @case ('weights') {
-                  <span class="stepper" role="group" [attr.aria-label]="'Quote di ' + m.name">
-                    <button type="button" class="stepper__btn" aria-label="Una quota in meno" [disabled]="p.weight <= 1" (click)="split().setWeight(m.id, p.weight - 1)">−</button>
+                  <span class="stepper" role="group" [attr.aria-label]="weightsLabel(m.name)">
+                    <button type="button" class="stepper__btn" aria-label="Una quota in meno" i18n-aria-label="@@entries.split.weights.decrease.ariaLabel" [disabled]="p.weight <= 1" (click)="split().setWeight(m.id, p.weight - 1)">−</button>
                     <input
                       class="stepper__value"
                       inputmode="numeric"
-                      [attr.aria-label]="'Numero di quote di ' + m.name"
+                      [attr.aria-label]="weightInputLabel(m.name)"
                       [value]="p.weight"
                       (change)="weightInput(m.id, $event)"
                     />
-                    <button type="button" class="stepper__btn" aria-label="Una quota in più" (click)="split().setWeight(m.id, p.weight + 1)">+</button>
+                    <button type="button" class="stepper__btn" aria-label="Una quota in più" i18n-aria-label="@@entries.split.weights.increase.ariaLabel" (click)="split().setWeight(m.id, p.weight + 1)">+</button>
                   </span>
                   <span class="participant__amount">{{ amountFor(m.id) }}</span>
                 }
@@ -146,7 +146,7 @@ export class SplitDraft {
         }
       </ul>
       @if (split().mode() === 'exact' && split().manualShares()) {
-        <button type="button" class="btn btn--small btn--ghost" (click)="split().resetExact()">Dividi in parti uguali</button>
+        <button type="button" class="btn btn--small btn--ghost" (click)="split().resetExact()" i18n="@@entries.split.resetExact">Dividi in parti uguali</button>
       }
     </fieldset>
   `,
@@ -162,10 +162,28 @@ export class SplitEditor {
   protected readonly checked = inputChecked;
   protected readonly parse = parseCents;
   protected readonly modes: { value: SplitMode; label: string }[] = [
-    { value: 'equal', label: 'In parti uguali' },
-    { value: 'exact', label: 'Importi' },
-    { value: 'weights', label: 'Quote' },
+    { value: 'equal', label: $localize`:@@entries.split.mode.equal:In parti uguali` },
+    { value: 'exact', label: $localize`:@@entries.split.mode.exact:Importi` },
+    { value: 'weights', label: $localize`:@@entries.split.mode.weights:Quote` },
   ];
+
+  // Etichette con il nome: i18n-aria-label con interpolazione non viene applicato (Angular 22), quindi $localize.
+  protected shareLabel(name: string): string {
+    return $localize`:@@entries.split.share.ariaLabel:Quota di ${name}:name:`;
+  }
+
+  protected weightsLabel(name: string): string {
+    return $localize`:@@entries.split.weights.ariaLabel:Quote di ${name}:name:`;
+  }
+
+  protected weightInputLabel(name: string): string {
+    return $localize`:@@entries.split.weights.input.ariaLabel:Numero di quote di ${name}:name:`;
+  }
+
+  protected toggleAllLabel(): string {
+    const all = this.split().includedCount() === this.split().members().length;
+    return all ? $localize`:@@entries.split.selectNone:Nessuno` : $localize`:@@entries.split.selectAll:Tutti`;
+  }
 
   protected amountFor(memberId: string): string {
     const line = this.split().preview().lines.find((l) => l.memberId === memberId);

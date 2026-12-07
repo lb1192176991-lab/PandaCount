@@ -44,7 +44,7 @@ export function foreignCurrencyOf(currencyText: string, groupCurrency: string): 
 }
 
 export function currencyErrorOf(currencyText: string): string {
-  return currencyText.trim() !== '' && !normalizeCurrency(currencyText) ? 'La valuta è un codice di tre lettere, es. USD.' : '';
+  return currencyText.trim() !== '' && !normalizeCurrency(currencyText) ? $localize`:@@entries.request.currencyCode:La valuta è un codice di tre lettere, es. USD.` : '';
 }
 
 /** Anteprima della divisione tra i membri inclusi, come la calcolerà il server. */
@@ -67,18 +67,18 @@ export function transferRequest(base: Omit<EntryRequest, 'type' | 'splitMode' | 
  */
 export function buildEntryRequest(d: EntryDraft, opts: { keptCategory?: string | null; expectedVersion?: number | null } = {}): EntryRequest | string {
   const total = parseCents(d.amountText);
-  if (!d.description.trim()) return 'Scrivi una descrizione.';
-  if (total === null) return parseAmount(d.amountText).error || 'Importo non valido.';
-  if (total === 0) return 'L\'importo deve essere maggiore di zero.';
-  if (!d.paidById) return 'Scegli chi ha pagato.';
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return 'Scegli una data.';
+  if (!d.description.trim()) return $localize`:@@entries.request.noDescription:Scrivi una descrizione.`;
+  if (total === null) return parseAmount(d.amountText).error || $localize`:@@entries.request.invalidAmount:Importo non valido.`;
+  if (total === 0) return $localize`:@@entries.request.zeroAmount:L'importo deve essere maggiore di zero.`;
+  if (!d.paidById) return $localize`:@@entries.request.noPayer:Scegli chi ha pagato.`;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(d.date)) return $localize`:@@entries.request.noDate:Scegli una data.`;
   const currencyError = currencyErrorOf(d.currencyText);
   if (currencyError) return currencyError;
   const foreign = foreignCurrencyOf(d.currencyText, d.groupCurrency);
   const rate = foreign ? parseRate(d.rateText).rate : null;
-  if (foreign && !rate) return parseRate(d.rateText).error || 'Cambio non valido.';
+  if (foreign && !rate) return parseRate(d.rateText).error || $localize`:@@entries.request.invalidRate:Cambio non valido.`;
   if (foreign && rate && convertTotal(total, rate) > MAX_AMOUNT_CENTS) {
-    return `Importo convertito troppo grande: il massimo è ${formatCents(MAX_AMOUNT_CENTS, d.groupCurrency)}.`;
+    return $localize`:@@entries.request.convertedTooBig:Importo convertito troppo grande: il massimo è ${formatCents(MAX_AMOUNT_CENTS, d.groupCurrency)}:max:.`;
   }
   const simpleTransfer = d.transferTo !== null;
   const base = {
@@ -94,12 +94,12 @@ export function buildEntryRequest(d: EntryDraft, opts: { keptCategory?: string |
     ...(opts.expectedVersion ? { expectedVersion: opts.expectedVersion } : {}),
   };
   if (d.transferTo !== null) {
-    if (!d.transferTo) return 'Scegli a chi vanno i soldi.';
+    if (!d.transferTo) return $localize`:@@entries.request.noRecipient:Scegli a chi vanno i soldi.`;
     return transferRequest(base, d.transferTo);
   }
   const st = d.state;
   const included = d.members.filter((m) => st[m.id]?.on);
-  if (!included.length) return 'Scegli almeno una persona.';
+  if (!included.length) return $localize`:@@entries.request.noParticipants:Scegli almeno una persona.`;
   switch (d.mode) {
     case 'equal':
       return { ...base, splitMode: 'equal', shares: included.map((m) => ({ memberId: m.id })) };
@@ -107,8 +107,8 @@ export function buildEntryRequest(d: EntryDraft, opts: { keptCategory?: string |
       return { ...base, splitMode: 'weights', shares: included.map((m) => ({ memberId: m.id, weight: st[m.id].weight })) };
     case 'exact': {
       const shares = included.map((m) => ({ memberId: m.id, amountCents: parseCents(st[m.id].amount || '0') }));
-      if (shares.some((s) => s.amountCents === null)) return 'Una delle quote non è un importo valido.';
-      if (splitPreviewOf('exact', total, d.members, st).unassignedCents !== 0) return 'La somma delle quote deve essere uguale al totale.';
+      if (shares.some((s) => s.amountCents === null)) return $localize`:@@entries.request.invalidShare:Una delle quote non è un importo valido.`;
+      if (splitPreviewOf('exact', total, d.members, st).unassignedCents !== 0) return $localize`:@@entries.request.sharesMismatch:La somma delle quote deve essere uguale al totale.`;
       return { ...base, splitMode: 'exact', shares: shares.map((s) => ({ memberId: s.memberId, amountCents: s.amountCents ?? 0 })) };
     }
   }
@@ -124,35 +124,50 @@ export interface Remainder {
 export function entryRemainder(d: EntryDraft, currency: string): Remainder {
   const total = parseCents(d.amountText);
   const cur = currency;
-  if (total === null) return { main: 'Inserisci l\'importo', sub: '', tone: 'neutral' };
+  if (total === null) return { main: $localize`:@@entries.request.remainder.enterAmount:Inserisci l'importo`, sub: '', tone: 'neutral' };
   if (d.transferTo !== null) {
     const to = d.members.find((m) => m.id === d.transferTo);
     const from = d.members.find((m) => m.id === d.paidById);
     return to && from
-      ? { main: `${from.name} dà ${formatCents(total, cur)} a ${to.name}`, sub: '', tone: 'ok' }
-      : { main: 'Scegli a chi vanno i soldi', sub: '', tone: 'warn' };
+      ? { main: $localize`:@@entries.request.remainder.transfer:${from.name}:from: dà ${formatCents(total, cur)}:amount: a ${to.name}:to:`, sub: '', tone: 'ok' }
+      : { main: $localize`:@@entries.request.remainder.noRecipient:Scegli a chi vanno i soldi`, sub: '', tone: 'warn' };
   }
   const p = splitPreviewOf(d.mode, total, d.members, d.state);
   const n = p.lines.length;
-  if (n === 0) return { main: 'Scegli almeno una persona', sub: '', tone: 'warn' };
-  const people = plural(n, 'persona', 'persone');
+  if (n === 0) return { main: $localize`:@@entries.request.remainder.noParticipants:Scegli almeno una persona`, sub: '', tone: 'warn' };
+  const people = plural(n, $localize`:@@entries.request.people.one:${n}:count: persona`, $localize`:@@entries.request.people.other:${n}:count: persone`);
   if (d.mode === 'exact') {
     const left = p.unassignedCents;
-    if (left === 0) return { main: 'Tutto assegnato', sub: `${formatCents(total, cur)} tra ${people}`, tone: 'ok' };
+    if (left === 0) {
+      return {
+        main: $localize`:@@entries.request.remainder.allAssigned:Tutto assegnato`,
+        sub: $localize`:@@entries.request.remainder.totalAmong:${formatCents(total, cur)}:amount: tra ${people}:people:`,
+        tone: 'ok',
+      };
+    }
     return left > 0
-      ? { main: `Da assegnare: ${formatCents(left, cur)}`, sub: `Assegnati ${formatCents(total - left, cur)} su ${formatCents(total, cur)}`, tone: 'error' }
-      : { main: `Assegnati ${formatCents(-left, cur)} in più`, sub: `Il totale è ${formatCents(total, cur)}`, tone: 'error' };
+      ? {
+          main: $localize`:@@entries.request.remainder.toAssign:Da assegnare: ${formatCents(left, cur)}:amount:`,
+          sub: $localize`:@@entries.request.remainder.assignedOf:Assegnati ${formatCents(total - left, cur)}:assigned: su ${formatCents(total, cur)}:total:`,
+          tone: 'error',
+        }
+      : {
+          main: $localize`:@@entries.request.remainder.overAssigned:Assegnati ${formatCents(-left, cur)}:amount: in più`,
+          sub: $localize`:@@entries.request.remainder.totalIs:Il totale è ${formatCents(total, cur)}:total:`,
+          tone: 'error',
+        };
   }
   const names = p.roundingMemberIds.map((id) => d.members.find((m) => m.id === id)?.name ?? '');
   const rest = p.roundingCents
-    ? `Resto di ${p.roundingCents} cent: +1 cent a ${names.join(', ')}`
-    : 'Nessun resto da assegnare';
+    ? $localize`:@@entries.request.remainder.rounding:Resto di ${p.roundingCents}:cents: cent: +1 cent a ${names.join(', ')}:names:`
+    : $localize`:@@entries.request.remainder.noRounding:Nessun resto da assegnare`;
   if (d.mode === 'equal') {
     const base = Math.trunc(total / n);
-    return { main: `${formatCents(base, cur)} a testa · ${people}`, sub: rest, tone: 'ok' };
+    return { main: $localize`:@@entries.request.remainder.perHead:${formatCents(base, cur)}:amount: a testa · ${people}:people:`, sub: rest, tone: 'ok' };
   }
   const weights = d.members.filter((m) => d.state[m.id]?.on).reduce((acc, m) => acc + d.state[m.id].weight, 0);
-  return { main: `${plural(weights, 'quota', 'quote')} tra ${people}`, sub: rest, tone: 'ok' };
+  const shares = plural(weights, $localize`:@@entries.request.weights.one:${weights}:count: quota`, $localize`:@@entries.request.weights.other:${weights}:count: quote`);
+  return { main: $localize`:@@entries.request.remainder.weightsAmong:${shares}:weights: tra ${people}:people:`, sub: rest, tone: 'ok' };
 }
 
 /** Stato del form ricavato da un movimento salvato (modifica). */

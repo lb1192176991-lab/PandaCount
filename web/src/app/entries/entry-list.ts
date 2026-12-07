@@ -4,7 +4,7 @@ import { type Balance, type Entry, type EntryType, GroupApi, unwrap } from '../c
 import { Connectivity } from '../core/http/connectivity';
 import { hasOriginal } from '../core/domain/currency';
 import { type EntryFilters, filterEntries } from './entry-filter';
-import { ENTRY_TYPE_LABEL } from '../core/domain/format';
+import { entryTypeLabel } from '../core/domain/format';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
 import { GroupSession } from '../core/group/session';
@@ -52,9 +52,9 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
     <app-install-card />
     @if (selfBalance(); as b) {
       <a class="summary" routerLink="/saldi" [class.summary--positive]="b.balanceCents > 0" [class.summary--negative]="b.balanceCents < 0">
-        <span class="summary__label">Il tuo saldo</span>
+        <span class="summary__label" i18n="@@entries.list.balance.label">Il tuo saldo</span>
         <span class="summary__amount">{{ b.balanceCents | money: session.currency() : true }}</span>
-        <span class="summary__hint">{{ b.balanceCents > 0 ? 'ti devono' : b.balanceCents < 0 ? 'devi dare' : 'sei in pari' }}</span>
+        <span class="summary__hint">{{ balanceHint(b.balanceCents) }}</span>
         <app-icon name="chevronRight" />
       </a>
     }
@@ -62,11 +62,12 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
     <div class="toolbar">
       <label class="search">
         <app-icon name="search" />
-        <span class="visually-hidden">Cerca nei movimenti</span>
+        <span class="visually-hidden" i18n="@@entries.list.search.label">Cerca nei movimenti</span>
         <input
           class="search__input"
           type="search"
           placeholder="Cerca"
+          i18n-placeholder="@@entries.list.search.placeholder"
           enterkeyhint="search"
           [value]="q()"
           (input)="setQuery(value($event))"
@@ -80,7 +81,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         (click)="filtersOpen.set(!filtersOpen())"
       >
         <app-icon name="filter" />
-        <span>Filtri</span>
+        <span i18n="@@entries.list.filters.button">Filtri</span>
         @if (activeFilters()) {
           <span class="badge badge--primary">{{ activeFilters() }}</span>
         }
@@ -88,45 +89,45 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
     </div>
 
     @if (filtersOpen()) {
-      <section id="filtri" class="card filters" aria-label="Filtri">
+      <section id="filtri" class="card filters" aria-label="Filtri" i18n-aria-label="@@entries.list.filters.ariaLabel">
         <label class="field">
-          <span class="field__label">Membro</span>
+          <span class="field__label" i18n="@@entries.list.filters.member">Membro</span>
           <select class="input" [value]="memberId()" (change)="memberId.set(value($event))">
-            <option value="">Tutti</option>
+            <option value="" i18n="@@entries.list.filters.all">Tutti</option>
             @for (m of session.members(); track m.id) {
               <option [value]="m.id">{{ m.name }}</option>
             }
           </select>
         </label>
         <label class="field">
-          <span class="field__label">Tipo</span>
+          <span class="field__label" i18n="@@entries.list.filters.type">Tipo</span>
           <select class="input" [value]="type()" (change)="type.set(asType(value($event)))">
-            <option value="">Tutti</option>
-            <option value="expense">Spese</option>
-            <option value="transfer">Rimborsi</option>
-            <option value="income">Entrate</option>
+            <option value="" i18n="@@entries.list.filters.all">Tutti</option>
+            <option value="expense" i18n="@@entries.list.filters.expenses">Spese</option>
+            <option value="transfer" i18n="@@entries.list.filters.transfers">Rimborsi</option>
+            <option value="income" i18n="@@entries.list.filters.incomes">Entrate</option>
           </select>
         </label>
         <label class="field">
-          <span class="field__label">Dal</span>
+          <span class="field__label" i18n="@@entries.list.filters.from">Dal</span>
           <input class="input" type="date" [value]="from()" (change)="from.set(value($event))" />
         </label>
         <label class="field">
-          <span class="field__label">Al</span>
+          <span class="field__label" i18n="@@entries.list.filters.to">Al</span>
           <input class="input" type="date" [value]="to()" (change)="to.set(value($event))" />
         </label>
         <label class="check">
           <input type="checkbox" [checked]="includeDeleted()" (change)="includeDeleted.set(checked($event))" />
-          <span>Mostra anche gli eliminati</span>
+          <span i18n="@@entries.list.filters.includeDeleted">Mostra anche gli eliminati</span>
         </label>
-        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()">Azzera filtri</button>
+        <button type="button" class="btn btn--ghost btn--small" (click)="resetFilters()" i18n="@@entries.list.filters.reset">Azzera filtri</button>
       </section>
     }
 
     @if (error()) {
       <div class="card stack" role="alert">
         <p>{{ error() }}</p>
-        <button type="button" class="btn btn--ghost" (click)="load(true)">Riprova</button>
+        <button type="button" class="btn btn--ghost" (click)="load(true)" i18n="@@entries.list.retry">Riprova</button>
       </div>
     }
 
@@ -134,11 +135,11 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
       <div class="empty">
         <app-icon name="receipt" />
         @if (activeFilters() || q()) {
-          <p>Nessun movimento corrisponde alla ricerca.</p>
+          <p i18n="@@entries.list.noResults">Nessun movimento corrisponde alla ricerca.</p>
         } @else {
-          <p>Non ci sono ancora movimenti.</p>
+          <p i18n="@@entries.list.empty">Non ci sono ancora movimenti.</p>
           @if (!session.readOnly()) {
-            <p class="muted">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
+            <p class="muted" i18n="@@entries.list.emptyHint">Aggiungi la prima spesa con il pulsante <strong>+</strong>, oppure importa da Tricount.</p>
           }
         }
       </div>
@@ -149,7 +150,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         <h2 class="month__head" [id]="'m-' + g.month">
           <span>{{ g.month | month }}</span>
           @if (g.expensesCents) {
-            <span class="month__total">spese {{ g.expensesCents | money: session.currency() }}</span>
+            <span class="month__total" i18n="@@entries.list.monthExpenses">spese {{ g.expensesCents | money: session.currency() }}</span>
           }
         </h2>
         <ul class="entries">
@@ -164,7 +165,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
                   <span class="entry__meta">
                     {{ subtitle(e) }} · {{ e.date | day: 'short' }}
                     @if (e.deletedAt) {
-                      · <span class="badge badge--danger">eliminato</span>
+                      · <span class="badge badge--danger" i18n="@@entries.list.deleted">eliminato</span>
                     }
                   </span>
                 </span>
@@ -186,22 +187,22 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
 
     @if (hasMore()) {
       <button type="button" class="btn btn--ghost btn--block" [disabled]="loading()" (click)="load(false)">
-        {{ loading() ? 'Caricamento…' : 'Carica altri' }}
+        {{ loadMoreLabel() }}
       </button>
     }
     @if (loading() && !entries().length) {
-      <p class="muted center" role="status">Caricamento…</p>
+      <p class="muted center" role="status" i18n="@@entries.list.loading">Caricamento…</p>
     }
 
     @if (!session.readOnly() && !offline()) {
-      <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento">
+      <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento" i18n-aria-label="@@entries.list.new.ariaLabel">
         <app-icon name="plus" />
-        <span class="fab__label">Nuovo</span>
+        <span class="fab__label" i18n="@@entries.list.new.label">Nuovo</span>
       </a>
     } @else if (!session.readOnly()) {
-      <button type="button" class="fab" disabled aria-label="Nuovo movimento" aria-describedby="offline-banner">
+      <button type="button" class="fab" disabled aria-label="Nuovo movimento" i18n-aria-label="@@entries.list.new.ariaLabel" aria-describedby="offline-banner">
         <app-icon name="plus" />
-        <span class="fab__label">Nuovo</span>
+        <span class="fab__label" i18n="@@entries.list.new.label">Nuovo</span>
       </button>
     }
   `,
@@ -344,14 +345,25 @@ export class EntryListPage {
 
   protected subtitle(e: Entry): string {
     const me = this.session.memberId();
-    const payer = e.paidById === me ? 'te' : e.paidByName;
+    const you = $localize`:@@entries.list.youObject:te`;
+    const payer = e.paidById === me ? you : e.paidByName;
     if (e.type === 'transfer') {
-      const from = e.paidById === me ? 'tu' : e.paidByName;
-      const to = e.shares.map((s) => (s.memberId === me ? 'te' : s.memberName)).join(', ');
+      const from = e.paidById === me ? $localize`:@@entries.list.youSubject:tu` : e.paidByName;
+      const to = e.shares.map((s) => (s.memberId === me ? you : s.memberName)).join(', ');
       return `${from} → ${to}`;
     }
-    if (e.type === 'income') return `${ENTRY_TYPE_LABEL['income']} · ricevuta da ${payer}`;
-    return `pagato da ${payer}`;
+    if (e.type === 'income') return $localize`:@@entries.list.receivedFrom:${entryTypeLabel('income')}:type: · ricevuta da ${payer}:payer:`;
+    return $localize`:@@entries.list.paidBy:pagato da ${payer}:payer:`;
+  }
+
+  protected balanceHint(cents: number): string {
+    if (cents > 0) return $localize`:@@entries.list.balance.owed:ti devono`;
+    if (cents < 0) return $localize`:@@entries.list.balance.owe:devi dare`;
+    return $localize`:@@entries.list.balance.even:sei in pari`;
+  }
+
+  protected loadMoreLabel(): string {
+    return this.loading() ? $localize`:@@entries.list.loading:Caricamento…` : $localize`:@@entries.list.loadMore:Carica altri`;
   }
 
   /** Effetto del movimento sul proprio saldo, per la colonna di destra. */

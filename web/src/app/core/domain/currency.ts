@@ -33,16 +33,16 @@ function canonical(units: string, decimals: string): string {
 export function parseRate(input: string): RateParse {
   const invalid = (error: string): RateParse => ({ rate: null, error });
   const s = input.replace(/[\s\u00a0\u202f]/g, '');
-  if (s === '') return invalid('Scrivi il cambio, es. 0,9225.');
+  if (s === '') return invalid($localize`:@@domain.rate.empty:Scrivi il cambio, es. 0,9225.`);
   const m = /^(\d*)(?:[.,](\d*))?$/.exec(s);
-  if (!m || !/\d/.test(s)) return invalid('Il cambio è un numero con la virgola per i decimali, es. 0,9225.');
+  if (!m || !/\d/.test(s)) return invalid($localize`:@@domain.rate.notNumber:Il cambio è un numero con la virgola per i decimali, es. 0,9225.`);
   const units = m[1] || '0';
   const decimals = m[2] ?? '';
-  if (decimals.length > RATE_DECIMALS) return invalid(`Il cambio ha al massimo ${RATE_DECIMALS} decimali.`);
-  if (units.replace(/^0+/, '').length > 7) return invalid('Cambio troppo grande: il massimo è 1.000.000.');
+  if (decimals.length > RATE_DECIMALS) return invalid($localize`:@@domain.rate.tooManyDecimals:Il cambio ha al massimo ${RATE_DECIMALS}:maxDecimals: decimali.`);
+  if (units.replace(/^0+/, '').length > 7) return invalid($localize`:@@domain.rate.tooBig:Cambio troppo grande: il massimo è 1.000.000.`);
   const scaled = BigInt(units) * RATE_SCALE + BigInt(decimals.padEnd(RATE_DECIMALS, '0') || '0');
-  if (scaled <= 0n) return invalid('Il cambio deve essere maggiore di zero.');
-  if (scaled > BigInt(MAX_RATE) * RATE_SCALE) return invalid('Cambio troppo grande: il massimo è 1.000.000.');
+  if (scaled <= 0n) return invalid($localize`:@@domain.rate.notPositive:Il cambio deve essere maggiore di zero.`);
+  if (scaled > BigInt(MAX_RATE) * RATE_SCALE) return invalid($localize`:@@domain.rate.tooBig:Cambio troppo grande: il massimo è 1.000.000.`);
   return { rate: { scaled, text: canonical(units, decimals) } };
 }
 

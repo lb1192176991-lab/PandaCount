@@ -7,7 +7,7 @@ import { today } from '../core/domain/format';
 import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
 import { GroupSession } from '../core/group/session';
-import { Confirm, OFFLINE_HINT, Toasts } from '../core/ui/ui';
+import { Confirm, offlineHintText, Toasts } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
@@ -19,32 +19,32 @@ import { transferRequest } from '../entries/entry-request';
   imports: [RouterLink, Icon, Avatar, MoneyPipe],
   template: `
     <div class="page__head page__head--row">
-      <h1 class="page__title">Saldi</h1>
+      <h1 class="page__title" i18n="@@balances.title">Saldi</h1>
       <span class="row">
-        <a class="btn btn--ghost btn--small" routerLink="/statistiche"><app-icon name="filter" /> Statistiche</a>
-        <a class="btn btn--ghost btn--small" routerLink="/membri"><app-icon name="group" /> Membri</a>
+        <a class="btn btn--ghost btn--small" routerLink="/statistiche" i18n="@@balances.statsLink"><app-icon name="filter" /> Statistiche</a>
+        <a class="btn btn--ghost btn--small" routerLink="/membri" i18n="@@balances.membersLink"><app-icon name="group" /> Membri</a>
       </span>
     </div>
 
     @if (error()) {
       <div class="card stack" role="alert">
         <p>{{ error() }}</p>
-        <button type="button" class="btn btn--ghost" (click)="load()">Riprova</button>
+        <button type="button" class="btn btn--ghost" (click)="load()" i18n="@@balances.retry">Riprova</button>
       </div>
     }
 
     @if (self(); as b) {
       <section class="hero-balance" [class.hero-balance--positive]="b.balanceCents > 0" [class.hero-balance--negative]="b.balanceCents < 0">
-        <span class="hero-balance__label">Il tuo saldo, {{ b.memberName }}</span>
+        <span class="hero-balance__label" i18n="@@balances.hero.label">Il tuo saldo, {{ b.memberName }}</span>
         <span class="hero-balance__amount">{{ b.balanceCents | money: session.currency() : true }}</span>
         <span class="hero-balance__hint">
-          {{ b.balanceCents > 0 ? 'Gli altri ti devono questa cifra.' : b.balanceCents < 0 ? 'Devi dare questa cifra agli altri.' : 'Sei in pari.' }}
+          {{ heroHint(b.balanceCents) }}
         </span>
       </section>
     }
 
     <section class="card">
-      <h2 class="card__title">Per membro</h2>
+      <h2 class="card__title" i18n="@@balances.perMember.title">Per membro</h2>
       @if (rows().length) {
         <ul class="balances">
           @for (r of rows(); track r.memberId) {
@@ -53,10 +53,10 @@ import { transferRequest } from '../entries/entry-request';
               <span class="balance__name">
                 {{ r.memberName }}
                 @if (r.memberId === session.memberId()) {
-                  <span class="badge badge--primary">tu</span>
+                  <span class="badge badge--primary" i18n="@@balances.badge.self">tu</span>
                 }
                 @if (r.isArchived) {
-                  <span class="badge">archiviato</span>
+                  <span class="badge" i18n="@@balances.badge.archived">archiviato</span>
                 }
               </span>
               <span
@@ -81,24 +81,24 @@ import { transferRequest } from '../entries/entry-request';
           }
         </ul>
       } @else if (loaded()) {
-        <p class="muted">Non ci sono ancora membri.</p>
+        <p class="muted" i18n="@@balances.perMember.empty">Non ci sono ancora membri.</p>
       }
     </section>
 
     <section class="card">
-      <h2 class="card__title">Rimborsi suggeriti</h2>
+      <h2 class="card__title" i18n="@@balances.settlements.title">Rimborsi suggeriti</h2>
       @if (settlements().length) {
-        <p class="muted small">Il modo più semplice per tornare tutti in pari.</p>
+        <p class="muted small" i18n="@@balances.settlements.intro">Il modo più semplice per tornare tutti in pari.</p>
         <ul class="settlements">
           @for (s of settlements(); track s.fromMemberId + s.toMemberId) {
             <li class="settlement">
-              <span class="settlement__text">
-                <strong>{{ name(s.fromMemberId, s.fromName) }}</strong> {{ s.fromMemberId === session.memberId() ? 'devi' : 'deve' }}
+              <span class="settlement__text" i18n="Rimborso suggerito: chi deve dare quanto a chi; devi = il debitore sei tu@@balances.settlement.text">
+                <strong>{{ name(s.fromMemberId, s.fromName) }}</strong> {isSelf(s.fromMemberId), select, true {devi} other {deve}}
                 <strong class="settlement__amount">{{ s.amountCents | money: session.currency() }}</strong>
                 a <strong>{{ name(s.toMemberId, s.toName) }}</strong>
               </span>
               @if (!session.readOnly()) {
-                <button type="button" class="btn btn--small btn--primary" [disabled]="busy() || offline()" (click)="markPaid(s)">
+                <button type="button" class="btn btn--small btn--primary" [disabled]="busy() || offline()" (click)="markPaid(s)" i18n="@@balances.settlement.markPaid">
                   <app-icon name="check" /> Segna come pagato
                 </button>
               }
@@ -109,7 +109,7 @@ import { transferRequest } from '../entries/entry-request';
           <p class="muted small" role="note">{{ offlineHint }}</p>
         }
       } @else if (loaded()) {
-        <p class="empty-inline"><app-icon name="check" /> Tutti in pari, niente da rimborsare.</p>
+        <p class="empty-inline" i18n="@@balances.settlements.empty"><app-icon name="check" /> Tutti in pari, niente da rimborsare.</p>
       }
     </section>
   `,
@@ -121,7 +121,7 @@ export class BalancesPage {
   private readonly toasts = inject(Toasts);
   private readonly store = inject(OfflineStore);
   protected readonly offline = inject(Connectivity).offline;
-  protected readonly offlineHint = OFFLINE_HINT;
+  protected readonly offlineHint = offlineHintText();
 
   private readonly balances = signal<Balance[]>([]);
   protected readonly settlements = signal<Settlement[]>([]);
@@ -168,27 +168,37 @@ export class BalancesPage {
     });
   }
 
+  protected isSelf(id: string): boolean {
+    return id === this.session.memberId();
+  }
+
+  protected heroHint(cents: number): string {
+    if (cents > 0) return $localize`:@@balances.hero.hintCredit:Gli altri ti devono questa cifra.`;
+    if (cents < 0) return $localize`:@@balances.hero.hintDebt:Devi dare questa cifra agli altri.`;
+    return $localize`:@@balances.hero.hintEven:Sei in pari.`;
+  }
+
   protected name(id: string, fallback: string): string {
-    return id === this.session.memberId() ? `${fallback} (tu)` : fallback;
+    return this.isSelf(id) ? $localize`:@@balances.selfName:${fallback}:name: (tu)` : fallback;
   }
 
   /** "Segna come pagato" = movimento transfer dal debitore al creditore. */
   protected async markPaid(s: Settlement): Promise<void> {
     const amount = formatCents(s.amountCents, this.session.currency());
     const ok = await this.confirm.ask({
-      title: 'Segnare come pagato?',
-      message: `Verrà registrato un rimborso: ${s.fromName} ha dato ${amount} a ${s.toName}.`,
-      confirmLabel: 'Segna come pagato',
+      title: $localize`:@@balances.markPaid.confirmTitle:Segnare come pagato?`,
+      message: $localize`:@@balances.markPaid.confirmMessage:Verrà registrato un rimborso: ${s.fromName}:from: ha dato ${amount}:amount: a ${s.toName}:to:.`,
+      confirmLabel: $localize`:@@balances.markPaid.confirmLabel:Segna come pagato`,
     });
     if (!ok) return;
     this.busy.set(true);
     try {
       await unwrap(
         this.api.client.POST('/api/entries', {
-          body: transferRequest({ date: today(), description: 'Rimborso', paidById: s.fromMemberId, totalCents: s.amountCents }, s.toMemberId),
+          body: transferRequest({ date: today(), description: $localize`:Descrizione del movimento di rimborso creato da Segna come pagato@@balances.markPaid.entryDescription:Rimborso`, paidById: s.fromMemberId, totalCents: s.amountCents }, s.toMemberId),
         }),
       );
-      this.toasts.show(`Registrato: ${s.fromName} → ${s.toName} ${amount}.`, 'success');
+      this.toasts.show($localize`:@@balances.markPaid.done:Registrato: ${s.fromName}:from: → ${s.toName}:to: ${amount}:amount:.`, 'success');
       this.session.changed();
     } catch (e) {
       this.toasts.error(e);

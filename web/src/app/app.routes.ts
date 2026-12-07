@@ -38,6 +38,7 @@ const requireWho: CanActivateChildFn = (_route, state) => {
   return true;
 };
 
+// Titoli come funzioni: $localize va valutato dopo il caricamento delle traduzioni (main.ts), non all'import.
 export const routes: Routes = [
   {
     path: '',
@@ -49,43 +50,43 @@ export const routes: Routes = [
   { path: 'g', title: 'PandaCount', loadComponent: () => import('./pages/link-entry').then((m) => m.LinkEntryPage) },
   {
     path: 'link-non-valido',
-    title: 'Link non valido · PandaCount',
+    title: () => $localize`:@@app.title.invalidLink:Link non valido · PandaCount`,
     loadComponent: () => import('./pages/invalid-link').then((m) => m.InvalidLinkPage),
   },
-  { path: 'admin', title: 'Amministrazione · PandaCount', loadComponent: () => import('./admin/admin').then((m) => m.AdminPage) },
+  { path: 'admin', title: () => $localize`:@@app.title.admin:Amministrazione · PandaCount`, loadComponent: () => import('./admin/admin').then((m) => m.AdminPage) },
   {
     path: '',
     canActivate: [requireGroup],
     canActivateChild: [requireWho],
     loadComponent: () => import('./pages/shell').then((m) => m.GroupShell),
     children: [
-      { path: 'chi-sei', title: 'Chi sei? · PandaCount', loadComponent: () => import('./pages/who').then((m) => m.WhoPage) },
+      { path: 'chi-sei', title: () => $localize`:@@app.title.who:Chi sei? · PandaCount`, loadComponent: () => import('./pages/who').then((m) => m.WhoPage) },
       {
         path: 'movimenti',
-        title: 'Movimenti · PandaCount',
+        title: () => $localize`:@@app.title.entries:Movimenti · PandaCount`,
         loadComponent: () => import('./entries/entry-list').then((m) => m.EntryListPage),
       },
       {
         path: 'movimenti/nuovo',
-        title: 'Nuovo movimento · PandaCount',
+        title: () => $localize`:@@app.title.newEntry:Nuovo movimento · PandaCount`,
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
       {
         path: 'movimenti/:id',
-        title: 'Movimento · PandaCount',
+        title: () => $localize`:@@app.title.entry:Movimento · PandaCount`,
         loadComponent: () => import('./entries/entry-detail').then((m) => m.EntryDetailPage),
       },
       {
         path: 'movimenti/:id/modifica',
-        title: 'Modifica movimento · PandaCount',
+        title: () => $localize`:@@app.title.editEntry:Modifica movimento · PandaCount`,
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
-      { path: 'saldi', title: 'Saldi · PandaCount', loadComponent: () => import('./balances/balances').then((m) => m.BalancesPage) },
-      { path: 'statistiche', title: 'Statistiche · PandaCount', loadComponent: () => import('./stats/stats').then((m) => m.StatsPage) },
-      { path: 'membri', title: 'Membri · PandaCount', loadComponent: () => import('./balances/members').then((m) => m.MembersPage) },
-      { path: 'attivita', title: 'Attività · PandaCount', loadComponent: () => import('./activity/activity').then((m) => m.ActivityPage) },
-      { path: 'importa', title: 'Importa · PandaCount', loadComponent: () => import('./activity/import').then((m) => m.ImportPage) },
-      { path: 'gruppo', title: 'Gruppo · PandaCount', loadComponent: () => import('./group/group').then((m) => m.GroupPage) },
+      { path: 'saldi', title: () => $localize`:@@app.title.balances:Saldi · PandaCount`, loadComponent: () => import('./balances/balances').then((m) => m.BalancesPage) },
+      { path: 'statistiche', title: () => $localize`:@@app.title.stats:Statistiche · PandaCount`, loadComponent: () => import('./stats/stats').then((m) => m.StatsPage) },
+      { path: 'membri', title: () => $localize`:@@app.title.members:Membri · PandaCount`, loadComponent: () => import('./balances/members').then((m) => m.MembersPage) },
+      { path: 'attivita', title: () => $localize`:@@app.title.activity:Attività · PandaCount`, loadComponent: () => import('./activity/activity').then((m) => m.ActivityPage) },
+      { path: 'importa', title: () => $localize`:@@app.title.import:Importa · PandaCount`, loadComponent: () => import('./activity/import').then((m) => m.ImportPage) },
+      { path: 'gruppo', title: () => $localize`:@@app.title.group:Gruppo · PandaCount`, loadComponent: () => import('./group/group').then((m) => m.GroupPage) },
     ],
   },
   { path: '**', redirectTo: '' },

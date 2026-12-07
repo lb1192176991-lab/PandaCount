@@ -8,8 +8,7 @@ import { CopyLink } from '../shared/copy-link';
 import { adminAction } from './admin-action';
 import { Icon } from '../shared/icon';
 import { Logo } from '../shared/logo';
-import { plural } from '../core/domain/format';
-import { DateTimePipe } from '../shared/pipes';
+import { formatDateTime, plural } from '../core/domain/format';
 import { ThemePicker } from '../shared/theme-picker';
 import { GroupCurrency } from './group-currency';
 import { AdminBackup } from './admin-backup';
@@ -22,7 +21,7 @@ import { AdminHistory } from './admin-history';
 @Component({
   selector: 'app-admin',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Logo, DateTimePipe, ThemePicker, GroupCurrency, AdminBackup, AdminHistory, CopyLink],
+  imports: [RouterLink, Icon, Logo, ThemePicker, GroupCurrency, AdminBackup, AdminHistory, CopyLink],
   templateUrl: './admin.html',
 })
 export class AdminPage {
@@ -52,7 +51,21 @@ export class AdminPage {
   }
 
   protected counts(g: AdminGroup, separator = ' · '): string {
-    return [plural(g.memberCount, 'membro', 'membri'), plural(g.entryCount, 'movimento', 'movimenti')].join(separator);
+    const members = g.memberCount;
+    const entries = g.entryCount;
+    return [
+      plural(members, $localize`:@@common.count.members.one:${members}:count: membro`, $localize`:@@common.count.members.other:${members}:count: membri`),
+      plural(entries, $localize`:@@common.count.entries.one:${entries}:count: movimento`, $localize`:@@common.count.entries.other:${entries}:count: movimenti`),
+    ].join(separator);
+  }
+
+  /** Riga sotto il nome del gruppo: conteggi, valuta, creazione e ultima attività. */
+  protected groupMeta(g: AdminGroup): string {
+    const created = formatDateTime(g.createdAt);
+    const base = $localize`:@@admin.group.meta:${this.counts(g)}:counts: · ${g.currency}:currency: · creato il ${created}:created:`;
+    if (!g.lastActivityAt) return base;
+    const last = formatDateTime(g.lastActivityAt);
+    return $localize`:@@admin.group.metaWithActivity:${base}:meta: · ultima attività il ${last}:lastActivity:`;
   }
 
   /** Qui il 401 fa anche uscire: il token in memoria non vale più e va reinserito. */
@@ -60,9 +73,9 @@ export class AdminPage {
     return adminAction({ busy: this.busy, error: this.error }, fn, (e) => {
       if (e instanceof ApiError && e.status === 401) {
         this.token.set(null);
-        return 'Token di amministrazione non valido.';
+        return $localize`:@@admin.error.invalidToken:Token di amministrazione non valido.`;
       }
-      if (e instanceof ApiError && e.status === 503) return 'Amministrazione non configurata sul server (Admin__Token).';
+      if (e instanceof ApiError && e.status === 503) return $localize`:@@admin.error.notConfigured:Amministrazione non configurata sul server (Admin__Token).`;
       return messageOf(e);
     });
   }
@@ -85,7 +98,8 @@ export class AdminPage {
   }
 
   protected deviceCount(m: AdminMember): string {
-    return plural(m.keyCount, 'dispositivo', 'dispositivi');
+    const n = m.keyCount;
+    return plural(n, $localize`:@@common.count.devices.one:${n}:count: dispositivo`, $localize`:@@common.count.devices.other:${n}:count: dispositivi`);
   }
 
   private async loadMembers(g: AdminGroup): Promise<void> {
@@ -100,9 +114,9 @@ export class AdminPage {
 
   protected async resetKeys(g: AdminGroup, m: AdminMember): Promise<void> {
     const ok = await this.confirm.ask({
-      title: `Azzerare la protezione di «${m.name}»?`,
-      message: `Nel gruppo «${g.name}» il nome «${m.name}» tornerà libero: chiunque abbia il link potrà sceglierlo, finché non viene protetto di nuovo. I dispositivi che lo usavano dovranno scegliere di nuovo chi sono.`,
-      confirmLabel: 'Azzera la protezione',
+      title: $localize`:@@admin.resetKeys.title:Azzerare la protezione di «${m.name}:name:»?`,
+      message: $localize`:@@admin.resetKeys.message:Nel gruppo «${g.name}:group:» il nome «${m.name}:name:» tornerà libero: chiunque abbia il link potrà sceglierlo, finché non viene protetto di nuovo. I dispositivi che lo usavano dovranno scegliere di nuovo chi sono.`,
+      confirmLabel: $localize`:@@admin.resetKeys.confirm:Azzera la protezione`,
       danger: true,
     });
     if (!ok) return;
@@ -111,7 +125,7 @@ export class AdminPage {
       return true;
     });
     if (done) {
-      this.toasts.show(`Protezione di «${m.name}» azzerata.`, 'success');
+      this.toasts.show($localize`:@@admin.resetKeys.done:Protezione di «${m.name}:name:» azzerata.`, 'success');
       await this.loadMembers(g);
     }
   }
@@ -156,9 +170,9 @@ export class AdminPage {
   protected async toggleArchive(g: AdminGroup): Promise<void> {
     if (!g.isArchived) {
       const ok = await this.confirm.ask({
-        title: `Archiviare «${g.name}»?`,
-        message: 'Il gruppo resterà consultabile ma in sola lettura. Puoi riattivarlo quando vuoi.',
-        confirmLabel: 'Archivia',
+        title: $localize`:@@admin.archive.title:Archiviare «${g.name}:group:»?`,
+        message: $localize`:@@admin.archive.message:Il gruppo resterà consultabile ma in sola lettura. Puoi riattivarlo quando vuoi.`,
+        confirmLabel: $localize`:@@admin.archive.confirm:Archivia`,
       });
       if (!ok) return;
     }
@@ -170,10 +184,9 @@ export class AdminPage {
 
   protected async rotate(g: AdminGroup): Promise<void> {
     const ok = await this.confirm.ask({
-      title: `Nuovo link per «${g.name}»?`,
-      message:
-        'Il link attuale smetterà subito di funzionare per tutti: dovrai mandare quello nuovo ai membri. I nomi protetti restano protetti: se qualcuno ha protetto un nome non suo, azzeralo da «Nomi protetti».',
-      confirmLabel: 'Rigenera il link',
+      title: $localize`:@@admin.rotate.title:Nuovo link per «${g.name}:group:»?`,
+      message: $localize`:@@admin.rotate.message:Il link attuale smetterà subito di funzionare per tutti: dovrai mandare quello nuovo ai membri. I nomi protetti restano protetti: se qualcuno ha protetto un nome non suo, azzeralo da «Nomi protetti».`,
+      confirmLabel: $localize`:@@admin.rotate.confirm:Rigenera il link`,
       danger: true,
     });
     if (!ok) return;
@@ -186,9 +199,9 @@ export class AdminPage {
 
   protected async remove(g: AdminGroup): Promise<void> {
     const ok = await this.confirm.ask({
-      title: `Eliminare «${g.name}» per sempre?`,
-      message: `Verranno eliminati il gruppo, ${this.counts(g, ', ')} e tutto lo storico. L'operazione non si può annullare.`,
-      confirmLabel: 'Elimina definitivamente',
+      title: $localize`:@@admin.remove.title:Eliminare «${g.name}:group:» per sempre?`,
+      message: $localize`:@@admin.remove.message:Verranno eliminati il gruppo, ${this.counts(g, ', ')}:counts: e tutto lo storico. L'operazione non si può annullare.`,
+      confirmLabel: $localize`:@@admin.remove.confirm:Elimina definitivamente`,
       danger: true,
       requireText: g.name,
     });
@@ -198,7 +211,7 @@ export class AdminPage {
       return true;
     });
     if (done) {
-      this.toasts.show(`Gruppo «${g.name}» eliminato.`, 'success');
+      this.toasts.show($localize`:@@admin.remove.done:Gruppo «${g.name}:group:» eliminato.`, 'success');
       await this.reload();
     }
   }

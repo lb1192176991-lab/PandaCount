@@ -53,26 +53,32 @@ export function filterAudit(events: AuditEvent[], f: AuditFilters): AuditEvent[]
   });
 }
 
-export const ACTION_FILTERS: { value: AuditFilters['action']; label: string }[] = [
-  { value: '', label: 'Tutte' },
-  { value: 'created', label: 'Aggiunte' },
-  { value: 'updated', label: 'Modifiche' },
-  { value: 'deleted', label: 'Eliminazioni' },
-  { value: 'restored', label: 'Ripristini' },
-  { value: 'imported', label: 'Importazioni' },
-  { value: 'reverted', label: 'Annullamenti' },
-];
+// Funzioni e non costanti: le etichette sono tradotte con $localize, che non si può valutare a livello di modulo.
+
+/** Filtri per azione della pagina Attività e dello storico dell'amministrazione. */
+export function actionFilters(): { value: AuditFilters['action']; label: string }[] {
+  return [
+    { value: '', label: $localize`:@@audit.filter.action.all:Tutte` },
+    { value: 'created', label: $localize`:@@audit.filter.action.created:Aggiunte` },
+    { value: 'updated', label: $localize`:@@audit.filter.action.updated:Modifiche` },
+    { value: 'deleted', label: $localize`:@@audit.filter.action.deleted:Eliminazioni` },
+    { value: 'restored', label: $localize`:@@audit.filter.action.restored:Ripristini` },
+    { value: 'imported', label: $localize`:@@audit.filter.action.imported:Importazioni` },
+    { value: 'reverted', label: $localize`:@@audit.filter.action.reverted:Annullamenti` },
+  ];
+}
 
 /** Filtri per tipo della pagina Attività. */
-export const ENTITY_FILTERS: { value: AuditFilters['entityType']; label: string }[] = [
-  { value: '', label: 'Tutto' },
-  { value: 'entry', label: 'Movimenti' },
-  { value: 'member', label: 'Membri' },
-  { value: 'import', label: 'Importazioni' },
-];
+export function entityFilters(): { value: AuditFilters['entityType']; label: string }[] {
+  return [
+    { value: '', label: $localize`:@@audit.filter.entity.all:Tutto` },
+    { value: 'entry', label: $localize`:@@audit.filter.entity.entry:Movimenti` },
+    { value: 'member', label: $localize`:@@audit.filter.entity.member:Membri` },
+    { value: 'import', label: $localize`:@@audit.filter.entity.import:Importazioni` },
+  ];
+}
 
 /** Lo storico dell'amministrazione mostra anche le modifiche del gruppo. */
-export const ADMIN_ENTITY_FILTERS: { value: '' | AuditEvent['entityType']; label: string }[] = [
-  ...ENTITY_FILTERS,
-  { value: 'group', label: 'Gruppo' },
-];
+export function adminEntityFilters(): { value: '' | AuditEvent['entityType']; label: string }[] {
+  return [...entityFilters(), { value: 'group', label: $localize`:@@audit.filter.entity.group:Gruppo` }];
+}

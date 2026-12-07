@@ -15,21 +15,21 @@ import { Icon } from '../shared/icon';
   imports: [Icon],
   host: { class: 'contents' },
   template: `
-    <button type="button" class="btn btn--small btn--ghost" [attr.aria-expanded]="open()" [disabled]="disabled() || busy()" (click)="toggle()">
+    <button type="button" class="btn btn--small btn--ghost" [attr.aria-expanded]="open()" [disabled]="disabled() || busy()" (click)="toggle()" i18n="@@admin.currency.toggle">
       <app-icon name="edit" /> Valuta
     </button>
     @if (open()) {
       <form class="currency-edit stack" (submit)="save($event)">
         <p class="banner banner--warning" role="note">
           <app-icon name="alert" />
-          <span>
+          <span i18n="@@admin.currency.warning">
             Cambia solo l'etichetta della valuta di «{{ group().name }}»: <strong>gli importi non vengono convertiti</strong>
             (10,00 {{ group().currency }} diventano 10,00 nella nuova valuta). Serve a correggere una valuta scelta per sbaglio.
           </span>
         </p>
         <div class="inline-form inline-form--tight">
           <label class="field field--currency">
-            <span class="field__label">Nuova valuta</span>
+            <span class="field__label" i18n="@@admin.currency.label">Nuova valuta</span>
             <input
               class="input"
               maxlength="3"
@@ -41,8 +41,8 @@ import { Icon } from '../shared/icon';
               [attr.aria-invalid]="text() !== '' && !code()"
             />
           </label>
-          <button type="submit" class="btn btn--small btn--primary" [disabled]="!canSave() || busy()">Salva la valuta</button>
-          <button type="button" class="btn btn--small btn--ghost" (click)="open.set(false)">Annulla</button>
+          <button type="submit" class="btn btn--small btn--primary" [disabled]="!canSave() || busy()" i18n="@@admin.currency.save">Salva la valuta</button>
+          <button type="button" class="btn btn--small btn--ghost" (click)="open.set(false)" i18n="@@common.cancel">Annulla</button>
         </div>
         @if (error()) {
           <p class="banner banner--danger" role="alert">{{ error() }}</p>
@@ -85,7 +85,10 @@ export class GroupCurrency {
       const g = this.group();
       await unwrap(this.client().PUT('/api/admin/groups/{id}', { params: { path: { id: g.id } }, body: { currency } }));
       this.open.set(false);
-      this.toasts.show(`Valuta di «${g.name}» cambiata in ${currency}. Gli importi non sono stati convertiti.`, 'success');
+      this.toasts.show(
+        $localize`:@@admin.currency.changed:Valuta di «${g.name}:group:» cambiata in ${currency}:currency:. Gli importi non sono stati convertiti.`,
+        'success',
+      );
       this.changed.emit();
     } catch (err) {
       // Es. 409: la valuta è già usata come valuta originale di qualche movimento del gruppo.

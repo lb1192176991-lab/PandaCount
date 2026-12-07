@@ -25,8 +25,8 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
   imports: [Icon, CopyLink],
   template: `
     <section class="card stack admin-backup" aria-labelledby="admin-backup-title">
-      <h2 class="card__title" id="admin-backup-title"><app-icon name="archive" /> Backup e ripristino</h2>
-      <p class="muted small">
+      <h2 class="card__title" id="admin-backup-title" i18n="@@admin.backup.title"><app-icon name="archive" /> Backup e ripristino</h2>
+      <p class="muted small" i18n="@@admin.backup.intro">
         Il backup è un file JSON con tutto il gruppo: membri, movimenti (anche eliminati), storico e nomi protetti. Non contiene il
         link del gruppo, ma contiene tutti i suoi dati: custodiscilo con cura.
       </p>
@@ -34,14 +34,14 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
       @if (groups().length) {
         <div class="inline-form">
           <label class="field field--grow">
-            <span class="field__label">Gruppo da salvare</span>
+            <span class="field__label" i18n="@@admin.backup.groupLabel">Gruppo da salvare</span>
             <select class="input" (change)="selected.set(value($event))">
               @for (g of groups(); track g.id) {
-                <option [value]="g.id" [selected]="g.id === groupId()">{{ g.name }}{{ g.isArchived ? ' (archiviato)' : '' }}</option>
+                <option [value]="g.id" [selected]="g.id === groupId()">{{ groupOption(g) }}</option>
               }
             </select>
           </label>
-          <button type="button" class="btn btn--ghost" [disabled]="!!busy() || !groupId()" (click)="download()">
+          <button type="button" class="btn btn--ghost" [disabled]="!!busy() || !groupId()" (click)="download()" i18n="@@admin.backup.download">
             <app-icon name="download" /> Scarica backup
           </button>
         </div>
@@ -49,14 +49,14 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
 
       <form class="stack" (submit)="restore($event)">
         <label class="field">
-          <span class="field__label">Ripristina da backup</span>
+          <span class="field__label" i18n="@@admin.backup.restoreLabel">Ripristina da backup</span>
           <input class="input admin-backup__file" type="file" accept=".json,application/json" [disabled]="!!busy()" (change)="pick($event)" />
         </label>
         <label class="check">
           <input type="checkbox" [checked]="asCopy()" [disabled]="!!busy()" (change)="asCopy.set(checked($event))" />
-          <span>Ripristina come copia (id nuovi)</span>
+          <span i18n="@@admin.backup.asCopy">Ripristina come copia (id nuovi)</span>
         </label>
-        <p class="muted small">
+        <p class="muted small" i18n="@@admin.backup.restoreHelp">
           Il ripristino crea sempre un gruppo nuovo con un link nuovo. Se il gruppo del backup esiste già qui, serve «come copia»:
           tutti gli id vengono rigenerati e i nomi protetti tornano liberi.
         </p>
@@ -73,20 +73,20 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
           </div>
         }
         <div class="row">
-          <button type="submit" class="btn btn--primary" [disabled]="!file() || !!busy()">
-            <app-icon name="upload" /> {{ busy() === 'restore' ? 'Ripristino…' : 'Ripristina' }}
+          <button type="submit" class="btn btn--primary" [disabled]="!file() || !!busy()" i18n="@@admin.backup.restore">
+            <app-icon name="upload" /> {busy(), select, restore {Ripristino…} other {Ripristina}}
           </button>
         </div>
       </form>
 
       @if (result(); as r) {
         <div class="stack admin-backup__result" role="status">
-          <h3 class="card__title"><app-icon name="check" /> Ripristinato «{{ r.group.name }}»</h3>
+          <h3 class="card__title" i18n="@@admin.backup.restored.title"><app-icon name="check" /> Ripristinato «{{ r.group.name }}»</h3>
           <p>{{ summary(r) }}</p>
-          <p>Questo è il suo link nuovo. Copialo adesso: <strong>non verrà più mostrato</strong>.</p>
+          <p i18n="@@admin.backup.restored.link">Questo è il suo link nuovo. Copialo adesso: <strong>non verrà più mostrato</strong>.</p>
           <app-copy-link [url]="url(r)" testId="restored-link">
-            <span class="visually-hidden">Link del gruppo ripristinato</span>
-            <button type="button" class="btn btn--ghost" (click)="result.set(null)">Chiudi</button>
+            <span class="visually-hidden" i18n="@@admin.backup.restored.linkLabel">Link del gruppo ripristinato</span>
+            <button type="button" class="btn btn--ghost" (click)="result.set(null)" i18n="@@common.close">Chiudi</button>
           </app-copy-link>
         </div>
       }
@@ -133,7 +133,7 @@ export class AdminBackup {
       );
       const name = fileNameFrom(response.headers.get('Content-Disposition'), 'pandacount-backup.json');
       saveBlob(blob, name);
-      this.toasts.show(`Backup scaricato: ${name}.`, 'success');
+      this.toasts.show($localize`:@@admin.backup.downloaded:Backup scaricato: ${name}:fileName:.`, 'success');
     } catch (e) {
       this.fail(adminErrorMessage(e));
     } finally {
@@ -147,7 +147,7 @@ export class AdminBackup {
     if (!file || this.busy()) return;
     this.result.set(null);
     if (file.size > MAX_BACKUP_BYTES) {
-      this.fail('Il file è troppo grande: un backup può pesare al massimo 25 MB.');
+      this.fail($localize`:@@admin.backup.error.tooLarge:Il file è troppo grande: un backup può pesare al massimo 25 MB.`);
       return;
     }
     this.busy.set('restore');
@@ -162,13 +162,18 @@ export class AdminBackup {
         }),
       );
       this.result.set(restored);
-      this.toasts.show(`Gruppo «${restored.group.name}» ripristinato.`, 'success');
+      this.toasts.show($localize`:@@admin.backup.restored.toast:Gruppo «${restored.group.name}:group:» ripristinato.`, 'success');
       this.restored.emit();
     } catch (err) {
       if (err instanceof ApiError && err.code && ALREADY_HERE.includes(err.code) && !this.asCopy())
-        this.fail('Questo gruppo esiste già in questa istanza. Per averne una seconda copia spunta «Ripristina come copia (id nuovi)» e riprova.');
+        this.fail(
+          $localize`:@@admin.backup.error.alreadyHere:Questo gruppo esiste già in questa istanza. Per averne una seconda copia spunta «Ripristina come copia (id nuovi)» e riprova.`,
+        );
       else if (err instanceof ApiError && err.status === 400 && Object.keys(err.fieldErrors).length)
-        this.fail('Il file non è un backup valido: non è stato ripristinato nulla.', Object.values(err.fieldErrors).flat());
+        this.fail(
+          $localize`:@@admin.backup.error.invalid:Il file non è un backup valido: non è stato ripristinato nulla.`,
+          Object.values(err.fieldErrors).flat(),
+        );
       else this.fail(adminErrorMessage(err));
     } finally {
       this.busy.set(null);
@@ -180,16 +185,30 @@ export class AdminBackup {
     this.details.set(details);
   }
 
+  /** Voce dell'elenco dei gruppi da salvare: il nome, con «(archiviato)» se il gruppo è archiviato. */
+  protected groupOption(g: AdminGroup): string {
+    return g.isArchived ? $localize`:@@admin.backup.groupOption.archived:${g.name}:name: (archiviato)` : g.name;
+  }
+
   protected summary(r: RestoreResult): string {
+    const { members, entries, auditEvents, memberKeys } = r;
     const parts = [
-      plural(r.members, 'membro', 'membri'),
-      plural(r.entries, 'movimento', 'movimenti'),
-      plural(r.auditEvents, 'evento dello storico', 'eventi dello storico'),
+      plural(members, $localize`:@@common.count.members.one:${members}:count: membro`, $localize`:@@common.count.members.other:${members}:count: membri`),
+      plural(entries, $localize`:@@common.count.entries.one:${entries}:count: movimento`, $localize`:@@common.count.entries.other:${entries}:count: movimenti`),
+      plural(
+        auditEvents,
+        $localize`:@@admin.backup.summary.events.one:${auditEvents}:count: evento dello storico`,
+        $localize`:@@admin.backup.summary.events.other:${auditEvents}:count: eventi dello storico`,
+      ),
     ];
     const keys = r.newIds
-      ? 'Come copia: gli id sono nuovi e i nomi protetti sono tornati liberi.'
-      : `${plural(r.memberKeys, 'chiave di nome protetto ripristinata', 'chiavi dei nomi protetti ripristinate')}.`;
-    return `${parts.join(', ')}. ${keys}`;
+      ? $localize`:@@admin.backup.summary.asCopy:Come copia: gli id sono nuovi e i nomi protetti sono tornati liberi.`
+      : plural(
+          memberKeys,
+          $localize`:@@admin.backup.summary.keys.one:${memberKeys}:count: chiave di nome protetto ripristinata.`,
+          $localize`:@@admin.backup.summary.keys.other:${memberKeys}:count: chiavi dei nomi protetti ripristinate.`,
+        );
+    return $localize`:@@admin.backup.summary:${parts.join(', ')}:counts:. ${keys}:keys:`;
   }
 
   protected url(r: RestoreResult): string {

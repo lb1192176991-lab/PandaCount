@@ -78,7 +78,7 @@ export class CurrencyDraft {
   template: `
     <div class="grid-2">
       <label class="field">
-        <span class="field__label">Valuta</span>
+        <span class="field__label" i18n="@@entries.currency.label">Valuta</span>
         <input
           class="input"
           list="currencies"
@@ -100,15 +100,17 @@ export class CurrencyDraft {
           @if (currency().error()) {
             {{ currency().error() }}
           } @else if (currency().foreign()) {
-            Saldi e quote restano in {{ currency().groupCurrency() }}, convertiti con il cambio.
+            <ng-container i18n="@@entries.currency.foreignHelp">Saldi e quote restano in {{ currency().groupCurrency() }}, convertiti con il cambio.</ng-container>
           } @else {
-            {{ currency().groupCurrency() }} è la valuta del gruppo. Per una spesa in un'altra valuta scrivi il codice, es. USD.
+            <ng-container i18n="@@entries.currency.groupHelp"
+              >{{ currency().groupCurrency() }} è la valuta del gruppo. Per una spesa in un'altra valuta scrivi il codice, es. USD.</ng-container
+            >
           }
         </span>
       </label>
       @if (currency().foreign(); as fc) {
         <label class="field">
-          <span class="field__label">Cambio: 1 {{ fc }} in {{ currency().groupCurrency() }}</span>
+          <span class="field__label" i18n="@@entries.currency.rateLabel">Cambio: 1 {{ fc }} in {{ currency().groupCurrency() }}</span>
           <input
             class="input input--amount"
             inputmode="decimal"
@@ -123,9 +125,9 @@ export class CurrencyDraft {
             @if (currency().rateText() !== '' && currency().rateError(); as err) {
               {{ err }}
             } @else if (currency().rateFromHistory()) {
-              Ultimo cambio usato per {{ fc }}: controlla che valga ancora.
+              <ng-container i18n="@@entries.currency.rateFromHistory">Ultimo cambio usato per {{ fc }}: controlla che valga ancora.</ng-container>
             } @else {
-              Quanto vale 1 {{ fc }} in {{ currency().groupCurrency() }}, es. 0,9225.
+              <ng-container i18n="@@entries.currency.rateHelp">Quanto vale 1 {{ fc }} in {{ currency().groupCurrency() }}, es. 0,9225.</ng-container>
             }
           </span>
         </label>

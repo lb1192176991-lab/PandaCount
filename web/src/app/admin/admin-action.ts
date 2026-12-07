@@ -4,7 +4,7 @@ import { messageOf } from '../core/ui/ui';
 
 /** Testo di un errore dell'amministrazione: il 401 vuol dire token non più valido (es. cambiato sul server). */
 export function adminErrorMessage(e: unknown): string {
-  if (e instanceof ApiError && e.status === 401) return 'Token di amministrazione non valido: esci e rientra.';
+  if (e instanceof ApiError && e.status === 401) return $localize`:@@admin.action.invalidToken:Token di amministrazione non valido: esci e rientra.`;
   return messageOf(e);
 }
 

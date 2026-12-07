@@ -164,7 +164,7 @@ export function retryAfterSeconds(value: string | null, now = Date.now()): numbe
   return Number.isNaN(date) ? 60 : Math.max(1, Math.ceil((date - now) / 1000));
 }
 
-/** Errore di una chiamata, con il messaggio (in italiano) da mostrare all'utente. */
+/** Errore di una chiamata, con il messaggio (tradotto, o quello del server) da mostrare all'utente. */
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -193,21 +193,28 @@ export function errorMessage(status: number, body: unknown): string {
   if (p.detail) return p.detail;
   switch (status) {
     case 401:
-      return 'Link non valido o revocato.';
+      return $localize`:@@core.http.error.unauthorized:Link non valido o revocato.`;
     case 404:
-      return 'Elemento non trovato: forse è stato eliminato.';
+      return $localize`:@@core.http.error.notFound:Elemento non trovato: forse è stato eliminato.`;
     case 409:
-      return p.title ?? 'Operazione non possibile: il gruppo è archiviato o i dati sono cambiati.';
+      return p.title ?? $localize`:@@core.http.error.conflict:Operazione non possibile: il gruppo è archiviato o i dati sono cambiati.`;
     case 413:
-      return p.title ?? 'File troppo grande.';
+      return p.title ?? $localize`:@@core.http.error.tooLarge:File troppo grande.`;
     case 429:
-      return 'Troppe richieste: riprova tra poco.';
+      return $localize`:@@core.http.error.rateLimited:Troppe richieste: riprova tra poco.`;
     default:
-      return p.title ?? (status >= 500 ? 'Il server non risponde correttamente. Riprova tra poco.' : 'Richiesta non valida.');
+      return (
+        p.title ??
+        (status >= 500
+          ? $localize`:@@core.http.error.server:Il server non risponde correttamente. Riprova tra poco.`
+          : $localize`:@@core.http.error.badRequest:Richiesta non valida.`)
+      );
   }
 }
 
-export const NETWORK_ERROR_MESSAGE = 'Connessione non riuscita. Controlla la rete e riprova.';
+export function networkErrorMessage(): string {
+  return $localize`:@@core.http.networkError:Connessione non riuscita. Controlla la rete e riprova.`;
+}
 
 /** La richiesta non è arrivata al server (rete assente o server irraggiungibile). */
 export function isNetworkError(e: unknown): boolean {
@@ -244,7 +251,7 @@ export async function unwrapWithResponse<T>(call: Promise<FetchResult<T>>): Prom
   try {
     result = await call;
   } catch {
-    throw new ApiError(0, NETWORK_ERROR_MESSAGE);
+    throw new ApiError(0, networkErrorMessage());
   }
   const { data, error, response } = result;
   if (!response.ok) {
