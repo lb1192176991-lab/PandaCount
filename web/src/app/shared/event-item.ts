@@ -14,6 +14,9 @@ import { DateTimePipe } from './pipes';
     <span class="event__icon" [class]="'event__icon event__icon--' + e.icon"><app-icon [name]="e.icon" /></span>
     <div class="event__body">
       <p class="event__line">
+        @if (fresh()) {
+          <span class="badge news-new" i18n="Evento arrivato dopo l'ultima visita@@shared.event.new">Nuovo</span>&ngsp;
+        }
         <strong>{{ e.actor }}</strong>
         @if (e.verified) {
           <span
@@ -68,4 +71,6 @@ import { DateTimePipe } from './pipes';
 export class EventItem {
   readonly event = input.required<EventView>();
   readonly linkEntries = input(true);
+  /** Evento fatto da altri dopo l'ultima visita (pagina Attività). */
+  readonly fresh = input(false);
 }
