@@ -29,6 +29,7 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | `Authorization: Bearer <token del gruppo>` | tutto `/api/*` tranne `/api/admin/*` | Il token del link `https://<host>/g#<token>`. Il gruppo della richiesta si ricava da qui. |
 | `X-PandaCount-Member: <id membro>` | facoltativo | Membro scelto in "Chi sei?": finisce come `actor` nello storico. Se manca, `actor` è `anonimo`. Se non è un membro del gruppo → 400. Se il membro ha il nome protetto serve anche la chiave (riga sotto). |
 | `X-PandaCount-Member-Key: <chiave>` | con `X-PandaCount-Member` di un membro protetto | Chiave del dispositivo per quel nome (43 caratteri base64url). Mai in un URL. Vedi [Nomi protetti](#nomi-protetti). |
+| `Idempotency-Key: <uuid>` | facoltativo, solo `POST /api/entries` | Chiave generata dal client per un movimento nuovo: ripetere la richiesta non crea un doppione. Vedi [Creazione idempotente](#creazione-idempotente). |
 | `Authorization: Bearer <Admin__Token>` | `/api/admin/*` | Token di amministrazione dell'istanza. Mai in `localStorage`. |
 
 - Il token sta nel **fragment** del link: il client lo legge da `location.hash`, lo salva in
@@ -105,7 +106,7 @@ Regole di `POST /api/members/{id}/keys`:
 | GET | `/api/entries/categories` | | `string[]` |
 | GET | `/api/entries/currencies` | | `EntryCurrencyDto[]`: valute originali già usate nel gruppo (anche da movimenti eliminati), ognuna con il cambio del movimento modificato più di recente; la più recente per prima |
 | GET | `/api/entries/{id}` | | `EntryDto` |
-| POST | `/api/entries` | `EntryRequest` | `201 EntryDto` |
+| POST | `/api/entries` | `EntryRequest` (+ header facoltativo `Idempotency-Key`) | `201 EntryDto`; con una chiave già usata: `201` con il movimento già creato, oppure `422` `idempotency_key_reused` se i dati sono diversi |
 | PUT | `/api/entries/{id}` | `EntryRequest` | `EntryDto` (`409` se cancellato; `409` `entry_conflict` se `expectedVersion` non è la versione attuale) |
 | DELETE | `/api/entries/{id}?expectedVersion=n` | | `204` (cancellazione logica). `expectedVersion` è facoltativo: se non è la versione attuale → `409` `entry_conflict` |
 | POST | `/api/entries/{id}/restore` | | `EntryDto` (`409` se non cancellato) |
@@ -130,6 +131,36 @@ Regole di `POST /api/members/{id}/keys`:
   (in database `version` è un token di concorrenza). In questo caso **`currentVersion` manca**: il client
   rilegge il movimento.
 - Per sovrascrivere comunque: ripetere la richiesta senza `expectedVersion`, o con `currentVersion`.
+
+#### Creazione idempotente
+
+Un movimento inserito senza rete parte quando la rete torna, e la risposta si può perdere (rete che cade a metà,
+app chiusa): il client rimanda la stessa richiesta e non deve nascere un doppione. Per questo `POST /api/entries`
+accetta l'header facoltativo `Idempotency-Key` con un **UUID generato dal client**, uno per movimento nuovo, da
+riusare identico a ogni nuovo tentativo.
+
+- Il server salva la chiave con il movimento (colonna `idempotency_key`, unica nel gruppo) insieme all'hash SHA-256
+  della richiesta. Due richieste contemporanee con la stessa chiave creano un solo movimento.
+- **Stessa chiave, stessi dati**: `201` con lo stesso `Location` e il movimento **com'è adesso** (con le modifiche,
+  o con `deletedAt`, se nel frattempo qualcuno l'ha modificato o eliminato), l'header `Idempotent-Replayed: true` e
+  nessun evento nuovo nello storico. La chiave si controlla prima delle regole del movimento: la ripetizione vale
+  anche se nel frattempo un membro della richiesta è stato eliminato o la valuta del gruppo è cambiata.
+- **Stessa chiave, dati diversi** (es. il movimento è stato corretto sul dispositivo dopo un invio di cui non si è
+  vista la risposta): `422` e nulla cambia. Il `ProblemDetails` dice quale movimento è nato con quella chiave:
+
+  ```json
+  { "status": 422, "title": "Questa chiave di idempotenza è già stata usata per un movimento con dati diversi.",
+    "code": "idempotency_key_reused", "entryId": "0193…", "currentVersion": 1 }
+  ```
+
+  Il client può applicare la correzione con `PUT /api/entries/{entryId}` ed `expectedVersion: currentVersion`.
+- «Stessi dati» vuol dire stesso corpo JSON: conta tutto tranne `expectedVersion` (ignorato in creazione) e gli
+  zeri finali del cambio (`0.92` = `0.920`).
+- Una richiesta rifiutata (`400`, `403`, `409`, `429`...) non consuma la chiave: corretta, si rimanda con la stessa.
+- La chiave vale solo nel gruppo del token: un'altra istanza o un altro gruppo non ne sanno nulla. Senza l'header
+  ogni `POST` crea un movimento, come prima. Una chiave che non è un UUID → `400`.
+- Import, ripristino da backup e `PUT` non usano chiavi. Le chiavi **non entrano nel backup**: servono solo ai
+  dispositivi che stanno ancora inviando con il link del gruppo, e il ripristino crea sempre un link nuovo.
 
 #### Valuta estera
 
@@ -316,7 +347,9 @@ Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503
 | POST | `/api/admin/groups/restore?newIds=false` | il file di backup come `application/json`, oppure `multipart/form-data` con **un solo** file nel campo `file` | `201 RestoreGroupResultDto` (con `Location`) — **il link nuovo si vede solo qui** |
 
 Il backup contiene il gruppo, i membri, i movimenti (anche eliminati), tutto lo storico e l'hash delle chiavi di
-dispositivo dei nomi protetti. Non contiene il token del gruppo, il suo hash né le chiavi dei link personali.
+dispositivo dei nomi protetti. Non contiene il token del gruppo, il suo hash, le chiavi dei link personali né le
+chiavi di idempotenza dei movimenti (vedi [Creazione idempotente](#creazione-idempotente)): i movimenti ripristinati
+non ne hanno, e i backup scritti prima che esistessero si ripristinano come sempre.
 
 Il ripristino crea sempre un gruppo **nuovo** con un token nuovo, in una sola transazione (tutto o niente):
 

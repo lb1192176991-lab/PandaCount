@@ -179,6 +179,15 @@ public static class PandaCountHeaders
 
     /// <summary>Chiave nuova da registrare (<c>POST /api/members/{id}/keys</c>). Il server ne salva solo l'hash.</summary>
     public const string NewMemberKey = "X-PandaCount-New-Member-Key";
+
+    /// <summary>
+    /// Chiave di idempotenza della creazione di un movimento (<c>POST /api/entries</c>): un UUID generato dal client.
+    /// La stessa chiave ripetuta nello stesso gruppo non crea un secondo movimento: la risposta è il movimento già creato.
+    /// </summary>
+    public const string IdempotencyKey = "Idempotency-Key";
+
+    /// <summary>Header della risposta: <c>true</c> se la creazione è una ripetizione di una richiesta già eseguita.</summary>
+    public const string IdempotentReplayed = "Idempotent-Replayed";
 }
 
 /// <summary>Valori di <c>code</c> nei ProblemDetails: 403 legati ai nomi protetti e 409 di concorrenza sui movimenti.</summary>
@@ -202,6 +211,16 @@ public static class ProblemCodes
 
     /// <summary>Il membro è protetto: lo può rinominare, archiviare o eliminare solo chi ne ha la chiave.</summary>
     public const string MemberProtected = "member_protected";
+
+    /// <summary>
+    /// 422: la chiave di idempotenza è già stata usata nel gruppo per creare un movimento con dati diversi. Il
+    /// ProblemDetails porta l'id del movimento creato con quella chiave (<see cref="EntryIdExtension"/>) e la sua
+    /// versione attuale (<see cref="CurrentVersionExtension"/>).
+    /// </summary>
+    public const string IdempotencyKeyReused = "idempotency_key_reused";
+
+    /// <summary>Nome del campo del ProblemDetails con l'id del movimento (<see cref="IdempotencyKeyReused"/>).</summary>
+    public const string EntryIdExtension = "entryId";
 }
 
 public sealed record PagedResult<T>(IReadOnlyList<T> Items, int Page, int PageSize, int TotalCount);

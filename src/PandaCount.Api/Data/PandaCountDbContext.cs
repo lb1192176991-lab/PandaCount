@@ -75,6 +75,9 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
                     "(original_currency IS NULL AND original_total_cents IS NULL AND exchange_rate IS NULL) OR " +
                     "(original_currency IS NOT NULL AND original_total_cents IS NOT NULL AND exchange_rate IS NOT NULL AND " +
                     "original_currency COLLATE \"C\" ~ '^[A-Z]{3}$' AND original_total_cents >= 0 AND exchange_rate > 0)");
+                // Chiave di idempotenza e hash della richiesta: insieme o nessuno dei due.
+                t.HasCheckConstraint("ck_entries_idempotency",
+                    "(idempotency_key IS NULL AND idempotency_hash IS NULL) OR (idempotency_key IS NOT NULL AND idempotency_hash IS NOT NULL)");
             });
             e.Property(x => x.OriginalCurrency).HasMaxLength(3).IsFixedLength();
             e.Property(x => x.ExchangeRate).HasPrecision(18, 8);
@@ -83,6 +86,9 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
             e.Property(x => x.Description).HasMaxLength(500).IsRequired();
             e.Property(x => x.Category).HasMaxLength(100);
             e.HasIndex(x => new { x.GroupId, x.Date });
+            e.Property(x => x.IdempotencyHash).HasColumnType("bytea");
+            // Una chiave di idempotenza crea al massimo un movimento per gruppo: anche con due richieste contemporanee.
+            e.HasIndex(x => new { x.GroupId, x.IdempotencyKey }).IsUnique().HasFilter("idempotency_key IS NOT NULL");
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.PaidBy).WithMany().HasForeignKey(x => x.PaidById).OnDelete(DeleteBehavior.Restrict);
             e.HasMany(x => x.Shares).WithOne(x => x.Entry).HasForeignKey(x => x.EntryId).OnDelete(DeleteBehavior.Cascade);

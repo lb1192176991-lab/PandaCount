@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using PandaCount.Api.Data;
 using PandaCount.Api.Infrastructure;
@@ -92,15 +94,33 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
     public async Task<EntryDto> GetAsync(Guid id, CancellationToken ct) =>
         Mapping.ToDto(await LoadAsync(id, tracking: false, ct));
 
-    public async Task<EntryDto> CreateAsync(EntryRequest req, CancellationToken ct)
+    /// <summary>Movimento creato; <c>Replayed</c>: era già stato creato da una richiesta con la stessa chiave di idempotenza.</summary>
+    public sealed record CreateResult(EntryDto Entry, bool Replayed);
+
+    /// <summary>
+    /// Crea un movimento. Con <paramref name="idempotencyKey"/> (header <c>Idempotency-Key</c>) la stessa richiesta
+    /// ripetuta non crea un doppione: se nel gruppo c'è già un movimento creato con quella chiave e con gli stessi
+    /// dati, la risposta è quel movimento com'è adesso (anche se nel frattempo è stato modificato o eliminato). La
+    /// chiave si controlla prima della validazione: membri eliminati o valuta del gruppo cambiata dopo il primo
+    /// invio non trasformano in un errore una richiesta già eseguita. Con dati diversi: 422 <c>idempotency_key_reused</c>.
+    /// </summary>
+    public async Task<CreateResult> CreateAsync(EntryRequest req, Guid? idempotencyKey, CancellationToken ct)
     {
+        var hash = idempotencyKey is null ? null : RequestHash(req);
+        if (idempotencyKey is { } key && await ReplayAsync(key, hash!, ct) is { } replayed)
+            return new CreateResult(replayed, true);
+
         var members = await LoadMembersAsync(ct);
         var computed = ValidateAndCompute(req, members, await GroupCurrencyAsync(ct));
+        // Al microsecondo, come lo salva Postgres: la risposta di una ripetizione (letta dal database) è identica alla prima.
         var now = time.GetUtcNow();
+        now = now.AddTicks(-(now.Ticks % TimeSpan.TicksPerMicrosecond));
         var entry = new Entry
         {
             Id = Guid.CreateVersion7(),
             GroupId = group.GroupId,
+            IdempotencyKey = idempotencyKey,
+            IdempotencyHash = hash,
             CreatedAt = now,
             UpdatedAt = now,
         };
@@ -108,8 +128,54 @@ public sealed class EntryService(PandaCountDbContext db, AuditWriter audit, Grou
         db.Entries.Add(entry);
         var dto = Mapping.ToDto(entry, members);
         audit.Add(AuditAction.Created, AuditEntityType.Entry, entry.Id.ToString(), null, dto);
-        await db.SaveChangesAsync(ct);
-        return dto;
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (idempotencyKey is not null && PostgresErrors.IsUniqueViolation(ex))
+        {
+            // Due richieste con la stessa chiave nello stesso istante: l'indice unico ne ha fatta passare una sola.
+            db.ChangeTracker.Clear();
+            if (await ReplayAsync(idempotencyKey.Value, hash!, ct) is { } winner) return new CreateResult(winner, true);
+            throw;
+        }
+        return new CreateResult(dto, false);
+    }
+
+    /// <summary>
+    /// Movimento già creato nel gruppo con questa chiave di idempotenza, o null se non c'è. Se la richiesta di
+    /// allora aveva dati diversi: 422 con l'id e la versione del movimento.
+    /// </summary>
+    private async Task<EntryDto?> ReplayAsync(Guid key, byte[] hash, CancellationToken ct)
+    {
+        var existing = await db.Entries.AsNoTracking()
+            .Include(e => e.PaidBy)
+            .Include(e => e.Shares).ThenInclude(s => s.Member)
+            .FirstOrDefaultAsync(e => e.GroupId == group.GroupId && e.IdempotencyKey == key, ct);
+        if (existing is null) return null;
+        if (existing.IdempotencyHash is null || !CryptographicOperations.FixedTimeEquals(existing.IdempotencyHash, hash))
+            throw new ApiProblemException(
+                StatusCodes.Status422UnprocessableEntity,
+                "Questa chiave di idempotenza è già stata usata per un movimento con dati diversi.",
+                code: ProblemCodes.IdempotencyKeyReused,
+                extensions: new Dictionary<string, object?>
+                {
+                    [ProblemCodes.EntryIdExtension] = existing.Id,
+                    [ProblemCodes.CurrentVersionExtension] = existing.Version,
+                });
+        return Mapping.ToDto(existing);
+    }
+
+    private static readonly JsonSerializerOptions HashJson = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// Hash SHA-256 dei dati della richiesta di creazione, così come sono arrivati (cambio senza zeri finali, senza
+    /// <c>ExpectedVersion</c>, che in creazione non conta): due invii dello stesso corpo hanno lo stesso hash.
+    /// </summary>
+    public static byte[] RequestHash(EntryRequest req)
+    {
+        var canonical = req with { ExpectedVersion = null, ExchangeRate = Money.NormalizeRate(req.ExchangeRate) };
+        return SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(canonical, HashJson));
     }
 
     public async Task<EntryDto> UpdateAsync(Guid id, EntryRequest req, CancellationToken ct)
