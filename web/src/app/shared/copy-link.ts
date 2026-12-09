@@ -6,10 +6,17 @@ function copiedText(): string {
   return $localize`:@@shared.copyLink.copied:Link copiato.`;
 }
 
-/** Copia un link negli appunti e lo dice con un messaggio; se il browser non lo permette invita a copiarlo a mano. */
-export async function copyLink(toasts: Toasts, url: string, copied = copiedText()): Promise<void> {
+function failedText(): string {
+  return $localize`:@@shared.copyLink.failed:Copia non riuscita: seleziona il link e copialo a mano.`;
+}
+
+/**
+ * Copia un link (o un altro testo, es. un IBAN) negli appunti e lo dice con un messaggio; se il browser non lo
+ * permette invita a copiarlo a mano.
+ */
+export async function copyLink(toasts: Toasts, url: string, copied = copiedText(), failed = failedText()): Promise<void> {
   if (await copyText(url)) toasts.show(copied, 'success');
-  else toasts.show($localize`:@@shared.copyLink.failed:Copia non riuscita: seleziona il link e copialo a mano.`, 'error');
+  else toasts.show(failed, 'error');
 }
 
 /**

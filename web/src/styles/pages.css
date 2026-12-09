@@ -762,6 +762,46 @@
   white-space: nowrap;
 }
 
+/* Come pagare chi riceve: a capo sotto il rimborso, su tutta la larghezza. */
+.payment-options {
+  display: flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  font-size: var(--font-size-sm);
+}
+
+.payment-options__iban {
+  display: inline-flex;
+  flex: 1 0 100%;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2);
+  min-inline-size: 0;
+}
+
+.payment-options__label {
+  color: var(--color-text-muted);
+  font-weight: var(--font-weight-medium);
+}
+
+.payment-options__value {
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.payment-options__note {
+  flex: 1 0 100%;
+  margin: 0;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
 /* --- Chi sei --- */
 .who-grid {
   display: grid;
@@ -927,6 +967,24 @@
 
 .member-row.is-archived .list__main {
   color: var(--color-text-muted);
+}
+
+/* Dati di pagamento: riga intera sotto il nome (i pulsanti restano accanto al nome). */
+.member-row {
+  flex-wrap: wrap;
+}
+
+.member-row__payment {
+  flex: 1 0 100%;
+  margin-block-start: calc(-1 * var(--space-2));
+  padding-inline-start: calc(var(--avatar-size-sm) + var(--space-3));
+  font-size: var(--font-size-xs);
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.member-payment {
+  padding-block: var(--space-3);
 }
 
 /* --- Valuta estera --- */
