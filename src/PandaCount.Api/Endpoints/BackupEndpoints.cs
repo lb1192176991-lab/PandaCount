@@ -35,14 +35,16 @@ public static class BackupEndpoints
                              "backup_ids_in_use se esistono già membri, movimenti o chiavi). Con newIds=true rigenera tutti gli id, rimappando i riferimenti " +
                              "e lo storico: in quel caso le chiavi dei nomi protetti si scartano. Tutto o niente: con un solo errore non si ripristina nulla (400 con l'elenco).")
             // Niente Accepts: filtrerebbe l'endpoint per Content-Type (e un tipo non previsto finirebbe nel 404 generico).
-            .AddOpenApiOperationTransformer(async (op, ctx, ct) =>
+            .AddOpenApiOperationTransformer((op, ctx, _) =>
             {
                 op.RequestBody = new OpenApiRequestBody
                 {
                     Required = true,
                     Content = new Dictionary<string, OpenApiMediaType>
                     {
-                        ["application/json"] = new() { Schema = await ctx.GetOrCreateSchemaAsync(typeof(GroupBackupDto), null, ct) },
+                        // Riferimento allo schema del backup (lo registra la risposta di GET .../backup): uno schema
+                        // ricopiato qui perderebbe i "null" dei campi annidati facoltativi (es. members[].payment).
+                        ["application/json"] = new() { Schema = new OpenApiSchemaReference(nameof(GroupBackupDto), ctx.Document) },
                         ["multipart/form-data"] = new()
                         {
                             Schema = new OpenApiSchema
@@ -57,6 +59,7 @@ public static class BackupEndpoints
                         },
                     },
                 };
+                return Task.CompletedTask;
             })
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status409Conflict)
