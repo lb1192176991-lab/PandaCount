@@ -7,6 +7,8 @@ stesso processo. Un solo container, porta 8080.
 - Più gruppi, ognuno con il suo link `https://<host>/g#<token>`; i gruppi si creano dall'amministrazione.
 - Movimenti (spese, trasferimenti, entrate) con divisione in parti uguali, importi esatti o quote.
 - Saldi, rimborsi suggeriti, storico di tutte le modifiche, import da Tricount, export JSON/CSV.
+- [Dati di pagamento](#dati-di-pagamento) facoltativi per membro (IBAN, PayPal.me, nota), mostrati sotto i
+  rimborsi suggeriti con «Copia IBAN» e «Paga con PayPal».
 - [Movimenti in valuta estera](#valute-e-modifiche-contemporanee) convertiti nella valuta del gruppo con il
   cambio indicato; le modifiche contemporanee allo stesso movimento non si sovrascrivono in silenzio.
 - Facoltativo, per chi vuole: [nome protetto](#proteggere-il-proprio-nome) da una chiave salvata sul dispositivo.
@@ -70,7 +72,7 @@ passkey.
   dispositivo compare nell'elenco «Nome protetto» e si può togliere da lì (al massimo 10 dispositivi per
   nome); tolto l'ultimo, il nome non è più protetto.
 - **Cosa cambia per gli altri**: un nome protetto non si può scegliere in «Chi sei?» senza la chiave, e lo
-  rinomina, archivia o elimina solo chi lo usa. Tutto il resto resta com'è: tutti possono aggiungere e
+  rinomina, archivia o elimina, e ne cambia i [dati di pagamento](#dati-di-pagamento), solo chi lo usa. Tutto il resto resta com'è: tutti possono aggiungere e
   modificare i movimenti, anche quelli che riguardano un membro protetto.
 - **Dispositivo perso, dati del browser svuotati, nome protetto dalla persona sbagliata**: in
   `/admin` → «Nomi protetti» → «Azzera la protezione». Il nome torna libero; i dispositivi che lo usavano
@@ -86,6 +88,30 @@ passkey.
   l'azzeramento.
 
 Cosa protegge e cosa no: [`SECURITY.md`](SECURITY.md).
+
+## Dati di pagamento
+
+Ogni membro può indicare dove ricevere i soldi dei rimborsi: in «Membri», il pulsante con il portafoglio accanto
+al nome apre i campi **IBAN**, **PayPal.me** e **Nota** (es. «Satispay: 333 1234567»). Tutti facoltativi.
+
+- **Controlli**: l'IBAN si scrive con o senza spazi, maiuscole o minuscole; deve superare il controllo modulo 97
+  (un errore di battitura viene quasi sempre trovato) e si salva senza spazi. Per PayPal.me basta il nome del
+  link (`mariorossi` per `paypal.me/mariorossi`), ma va bene anche il link intero. La nota è una riga, al
+  massimo 200 caratteri.
+- **Nei rimborsi suggeriti** («Saldi»), sotto ogni rimborso compaiono i dati di chi riceve: l'IBAN con
+  «Copia IBAN» (copiato senza spazi), «Paga con PayPal» e la nota. Con l'euro come valuta del gruppo il link
+  PayPal porta già l'importo (`https://paypal.me/<nome>/12.30EUR`); con un'altra valuta si apre senza importo.
+  È un normale link a paypal.me: PandaCount non parla con PayPal e non sa se il pagamento è stato fatto
+  (per quello resta «Segna come pagato»).
+- **Offline** i dati di pagamento si vedono come il resto (sono salvati con i membri sul dispositivo); si
+  modificano solo con la rete.
+- **Chi li modifica**: chiunque abbia il link, come il nome. Se il nome è [protetto](#proteggere-il-proprio-nome),
+  solo chi ne ha la chiave. Ogni modifica finisce nello storico e si può annullare.
+- **Chi li vede**: chiunque abbia il link del gruppo, e restano nello storico delle modifiche, nell'export dello
+  storico e nei backup anche dopo averli tolti. L'IBAN è un dato personale: va indicato solo in un gruppo di
+  persone di cui ci si fida. Il form lo ricorda. Dettagli in [`SECURITY.md`](SECURITY.md#dati-di-pagamento-dei-membri),
+  API in [`docs/api.md`](docs/api.md#dati-di-pagamento); test in `tests/PandaCount.Tests/MemberPaymentTests.cs` e
+  `web/e2e/payments.e2e.ts`.
 
 ## Annullare le modifiche
 
@@ -324,7 +350,8 @@ gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra 
 aperto su un dispositivo con una chiave che non vale più).
 `currency-concurrency.e2e.ts` copre le quote «Importi» precompilate, un movimento in valuta estera (creazione,
 dettaglio, elenco, modifica senza perdite), il conflitto di modifica con le due scelte e la valuta del
-gruppo corretta dall'amministrazione.
+gruppo corretta dall'amministrazione. `payments.e2e.ts` copre i dati di pagamento: inseriti in «Membri» (con un
+IBAN sbagliato rifiutato), mostrati nei rimborsi suggeriti con «Copia IBAN» e il link PayPal, poi offline.
 Ogni test fallisce con errori di console, eccezioni non gestite o violazioni della CSP. Gira contro l'API in
 ambiente Production che serve la build (in CI nel job `e2e`):
 
@@ -537,13 +564,14 @@ curl -s -H "Authorization: Bearer $ADMIN" -H "Content-Type: application/json" \
 ```
 
 **Cosa contiene il file** (`"format": "pandacount-backup"`, `"formatVersion": 1`): il gruppo (id, nome, valuta,
-data di creazione, archiviazione), i membri (anche archiviati), i movimenti (anche quelli eliminati, con quote,
+data di creazione, archiviazione), i membri (anche archiviati, con i dati di pagamento; i backup fatti prima dei
+dati di pagamento si ripristinano lo stesso), i movimenti (anche quelli eliminati, con quote,
 versione, valuta originale, importi originali e cambio), tutto lo storico (con `revertsEventId` e `batchId`) e,
 per i nomi protetti, l'hash SHA-256 delle chiavi dei dispositivi.
 
 **Cosa non contiene**: il link del gruppo (né il token né il suo hash), le chiavi in chiaro dei nomi protetti
 (esistono solo sui dispositivi) e i link personali non ancora usati. Contiene però tutti i dati del gruppo, nomi
-compresi: va custodito come un dump del database e non va committato.
+compresi (anche gli IBAN): va custodito come un dump del database e non va committato.
 
 **Come funziona il ripristino**
 

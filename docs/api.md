@@ -44,7 +44,8 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 - Un id che appartiene a un altro gruppo risponde sempre `404`.
 - `403` con `code` nel `ProblemDetails` per i nomi protetti: `member_key_required` (manca la chiave),
   `member_key_invalid` (chiave sbagliata o non più valida: il client la elimina e torna a "Chi sei?"),
-  `member_protected` (rinomina/archivia/elimina di un membro protetto da parte di altri).
+  `member_protected` (rinomina/archivia/elimina, o modifica dei dati di pagamento, di un membro protetto da parte
+  di altri).
   Le chiavi sbagliate contano tra i tentativi falliti: oltre il limite la risposta è `429` con `Retry-After`
   e lo stesso `code` `member_key_invalid` (per il client vale come il `403`: la chiave va eliminata).
 
@@ -66,8 +67,26 @@ In sviluppo lo stesso documento è servito su `/openapi/v1.json`; in produzione 
 | GET | `/api/members?includeArchived=true` | | `MemberDto[]` ordinati per nome |
 | GET | `/api/members/{id}` | | `MemberDto` |
 | POST | `/api/members` | `CreateMemberRequest` | `201 MemberDto` (409 se il nome esiste già) |
-| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia); `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
+| PUT | `/api/members/{id}` | `UpdateMemberRequest` | `MemberDto` (rinomina/archivia/dati di pagamento); `403` `member_protected` se il membro è protetto e la richiesta non ha la sua chiave |
 | DELETE | `/api/members/{id}` | | `204`; `409` se ha movimenti (va archiviato); `403` `member_protected` come sopra |
+
+#### Dati di pagamento
+
+`MemberDto.payment` (null se il membro non ne ha indicato nessuno) dice dove mandare i soldi di un rimborso:
+`{ iban, paypalMe, note }`, tutti facoltativi. Li vede chiunque abbia il link del gruppo e li modifica chiunque
+possa rinominare il membro (per un nome protetto: solo con la sua chiave). Con `PUT /api/members/{id}` e
+`payment` presente i tre campi si **sostituiscono tutti**: un campo null o vuoto toglie quel dato; senza `payment`
+restano com'erano. Regole (`400` con un errore per campo: `payment.iban`, `payment.paypalMe`, `payment.note`):
+
+- `iban`: spazi tolti e lettere in maiuscolo, poi da 15 a 34 caratteri (paese, cifre di controllo, lettere e cifre)
+  e controllo modulo 97 (ISO 13616). Si salva e si restituisce senza spazi.
+- `paypalMe`: solo il nome del link `https://paypal.me/<nome>`, lettere e cifre, al massimo 20. Si accetta anche
+  il link intero (`paypal.me/nome`, `https://www.paypal.me/nome/`) o `@nome`: resta solo il nome.
+- `note`: testo libero su una riga (es. «Satispay: 333 1234567»), al massimo 200 caratteri, spazi esterni tolti.
+
+Le modifiche finiscono nello storico come `updated` del membro (lo snapshot ha `payment`) e si annullano come le
+altre. Il client compone il link di pagamento: `https://paypal.me/<nome>/<importo>EUR` se la valuta del gruppo è
+EUR, altrimenti `https://paypal.me/<nome>` senza importo.
 
 ### Nomi protetti
 Protezione facoltativa del nome con una chiave segreta salvata sul dispositivo. `MemberDto.isProtected`
@@ -235,7 +254,7 @@ anche un evento `reverted` si può annullare.
 |---|---|
 | movimento `created` / `imported` | eliminazione logica (ripristinabile) |
 | movimento `updated`, `deleted`, `restored`, `reverted` | riapplica `before`: contenuto, quote (anche valuta originale, cambio e `originalAmountCents`) e stato eliminato/attivo. `version` cresce di 1. `409` se lo snapshot cita membri che non esistono più, o una valuta originale uguale alla valuta attuale del gruppo |
-| membro `updated` | nome e archiviazione di prima; `409` se il nome è ora di un altro membro |
+| membro `updated` | nome, archiviazione e dati di pagamento di prima (gli snapshot scritti prima dei dati di pagamento non li hanno: restano come sono); `409` se il nome è ora di un altro membro |
 | membro `created` | elimina il membro; `409` se ha movimenti (anche eliminati) |
 | membro `deleted` | ricrea il membro con lo stesso `id` e la stessa `createdAt`; `409` se il nome è occupato |
 | membro `reverted` | come sopra, secondo la forma dell'evento (`before` assente → elimina; `after` assente → ricrea; altrimenti riapplica `before`) |
@@ -315,8 +334,8 @@ Senza `Admin__Token` configurato (solo in sviluppo) `/api/admin/*` risponde `503
 | GET | `/api/admin/groups/{id}/backup` | | `GroupBackupDto` come file JSON (`Content-Disposition: attachment`, nome `pandacount-backup-<8 cifre dell'id>-<data>.json`). `404` se il gruppo non esiste. |
 | POST | `/api/admin/groups/restore?newIds=false` | il file di backup come `application/json`, oppure `multipart/form-data` con **un solo** file nel campo `file` | `201 RestoreGroupResultDto` (con `Location`) — **il link nuovo si vede solo qui** |
 
-Il backup contiene il gruppo, i membri, i movimenti (anche eliminati), tutto lo storico e l'hash delle chiavi di
-dispositivo dei nomi protetti. Non contiene il token del gruppo, il suo hash né le chiavi dei link personali.
+Il backup contiene il gruppo, i membri (con i dati di pagamento), i movimenti (anche eliminati), tutto lo storico e
+l'hash delle chiavi di dispositivo dei nomi protetti. Non contiene il token del gruppo, il suo hash né le chiavi dei link personali.
 
 Il ripristino crea sempre un gruppo **nuovo** con un token nuovo, in una sola transazione (tutto o niente):
 
@@ -339,12 +358,14 @@ file che non è un backup, `formatVersion` diversa da 1, campi mancanti o fuori 
 a membri che non sono nel file, somma delle quote diversa dal totale, valuta estera incoerente, `revertsEventId`
 che non indica un evento precedente del file; `413` oltre i 25 MB; `415` per altri tipi di contenuto. Limiti di
 conteggio (`400`): 5.000 membri, 20.000 chiavi, 100.000 movimenti, 500.000 eventi, 200 quote per movimento.
-I testi vengono normalizzati come nell'API (spazi esterni tolti); i campi sconosciuti vengono ignorati.
+I testi vengono normalizzati come nell'API (spazi esterni tolti; IBAN e PayPal.me come in
+[Dati di pagamento](#dati-di-pagamento), con le stesse regole); i campi sconosciuti vengono ignorati. I backup fatti
+prima dei dati di pagamento non hanno `payment` e si ripristinano come sempre (`formatVersion` resta 1).
 
 ```text
 GroupBackupDto   { format: "pandacount-backup", formatVersion: 1, exportedAt,
                    group:      { id, name, currency, createdAt, archivedAt|null },
-                   members:    { id, name, createdAt, archivedAt|null }[],
+                   members:    { id, name, createdAt, archivedAt|null, payment?: MemberPaymentDto|null }[],
                    memberKeys: { id, memberId, keyHash, label|null, createdAt, lastUsedAt|null }[],
                                   // solo chiavi di dispositivo; keyHash = SHA-256 in base64 (32 byte)
                    entries:    { id, date, type, description, category|null, paidById, totalCents,
@@ -362,13 +383,14 @@ RestoreGroupResultDto { group: AdminGroupDto, link: GroupLinkDto, newIds, member
 ```text
 MeDto            { group: GroupDto, member: MemberDto | null }
 GroupDto         { id, name, currency, isArchived }
-MemberDto        { id, name, isArchived, createdAt, isProtected }
+MemberDto        { id, name, isArchived, createdAt, isProtected, payment: MemberPaymentDto|null }
+MemberPaymentDto { iban|null, paypalMe|null, note|null }   // vedi Dati di pagamento
 RegisterMemberKeyRequest { label?, kind? }      // kind = device (default) | link; label = nome del dispositivo (max 60)
 MemberKeyDto     { id, kind, label|null, createdAt, lastUsedAt|null, expiresAt|null, isCurrent }
                    // isCurrent: è la chiave presentata da questa richiesta; expiresAt solo per kind = link;
                    // lastUsedAt è aggiornato al massimo una volta l'ora
 CreateMemberRequest { name }
-UpdateMemberRequest { name?, isArchived? }
+UpdateMemberRequest { name?, isArchived?, payment? }   // payment sostituisce tutti i dati di pagamento
 
 EntryDto         { id, date, type, description, category|null, paidById, paidByName,
                    totalCents, shares: EntryShareDto[], createdAt, updatedAt, deletedAt|null,

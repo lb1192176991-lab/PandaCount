@@ -129,12 +129,46 @@ internal sealed class BackupParser(Func<Guid, Guid> mapId, bool remapSnapshots)
             var name = Text(el, "name", path, what, MemberService.MaxNameLength, required: true);
             var createdAt = Time(el, "createdAt", path, what, required: true);
             var archivedAt = Time(el, "archivedAt", path, what, required: false);
+            var payment = Payment(el, path, what);
             if (id is { } i && !ids.Add(i)) Fail(path, $"{what}: l'id {Original(el, "id")} compare più volte tra i membri.");
             if (name is not null && !names.Add(name)) Fail(path, $"{what}: il nome «{Clip(name)}» compare più volte (i nomi sono univoci nel gruppo).");
             if (_errorCount == before)
-                result.Add(new BackupMemberDto(id!.Value, name!, createdAt!.Value, archivedAt));
+                result.Add(new BackupMemberDto(id!.Value, name!, createdAt!.Value, archivedAt, payment));
         }
         return result;
+    }
+
+    /// <summary>
+    /// Dati di pagamento di un membro, con le regole dell'API. Facoltativi: i backup fatti prima dei dati di
+    /// pagamento non hanno «payment».
+    /// </summary>
+    private MemberPaymentDto? Payment(JsonElement member, string path, string what)
+    {
+        if (!Present(member, "payment", out var el)) return null;
+        if (el.ValueKind != JsonValueKind.Object)
+        {
+            Fail(path, $"{what}: «payment» non è un oggetto JSON.");
+            return null;
+        }
+        var iban = PaymentField(el, "iban", path, what, PaymentDetails.ValidateIban);
+        var paypalMe = PaymentField(el, "paypalMe", path, what, PaymentDetails.ValidatePaypalMe);
+        var note = PaymentField(el, "note", path, what, PaymentDetails.ValidateNote);
+        var payment = new MemberPaymentDto(iban, paypalMe, note);
+        return PaymentDetails.IsEmpty(payment) ? null : payment;
+    }
+
+    private string? PaymentField(JsonElement payment, string name, string path, string what, Func<string?, PaymentFieldResult> validate)
+    {
+        if (!Present(payment, name, out var v)) return null;
+        var text = v.ValueKind == JsonValueKind.String ? SafeString(v) : null;
+        if (text is null)
+        {
+            Fail(path, $"{what}: «payment.{name}» deve essere un testo.");
+            return null;
+        }
+        var result = validate(text);
+        if (result.Error is { } error) Fail(path, $"{what}: «payment.{name}»: {error}");
+        return result.Value;
     }
 
     // --- Chiavi dei nomi protetti ---------------------------------------------------------------

@@ -139,6 +139,9 @@ public sealed class RestoreService(
             Name = m.Name,
             CreatedAt = m.CreatedAt,
             ArchivedAt = m.ArchivedAt,
+            Iban = m.Payment?.Iban,
+            PaypalMe = m.Payment?.PaypalMe,
+            PaymentNote = m.Payment?.Note,
         }));
         db.MemberKeys.AddRange(keys.Select(k => new MemberKey
         {

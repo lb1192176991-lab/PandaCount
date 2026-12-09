@@ -12,11 +12,13 @@ import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { MoneyPipe } from '../shared/pipes';
 import { transferRequest } from '../entries/entry-request';
+import { PaymentOptions } from '../shared/payment-options';
+import { type MemberPayment, paymentOf } from '../core/domain/payment';
 
 @Component({
   selector: 'app-balances',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar, MoneyPipe],
+  imports: [RouterLink, Icon, Avatar, MoneyPipe, PaymentOptions],
   template: `
     <div class="page__head page__head--row">
       <h1 class="page__title" i18n="@@balances.title">Saldi</h1>
@@ -102,6 +104,9 @@ import { transferRequest } from '../entries/entry-request';
                   <app-icon name="check" /> Segna come pagato
                 </button>
               }
+              @if (paymentOf(s.toMemberId); as payment) {
+                <app-payment-options [payment]="payment" [name]="s.toName" [amountCents]="s.amountCents" [currency]="session.currency()" />
+              }
             </li>
           }
         </ul>
@@ -166,6 +171,11 @@ export class BalancesPage {
       showSaved: (saved) => show(saved.balances, saved.settlements),
       clear: () => show([], [], false),
     });
+  }
+
+  /** Dati di pagamento di chi riceve (dai membri, anche quelli salvati per l'uso offline). */
+  protected paymentOf(memberId: string): MemberPayment | null {
+    return paymentOf(this.session.members(), memberId);
   }
 
   protected isSelf(id: string): boolean {

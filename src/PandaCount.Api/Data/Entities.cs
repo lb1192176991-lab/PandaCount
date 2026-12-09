@@ -37,6 +37,17 @@ public class Member
     public DateTimeOffset? ArchivedAt { get; set; }
 
     public DateTimeOffset CreatedAt { get; set; }
+
+    // Dati di pagamento, facoltativi e già validati (vedi PaymentDetails): li vede chiunque abbia il link.
+
+    /// <summary>IBAN senza spazi, in maiuscolo, con il controllo modulo 97 superato.</summary>
+    public string? Iban { get; set; }
+
+    /// <summary>Nome del link PayPal.me (solo lettere e cifre).</summary>
+    public string? PaypalMe { get; set; }
+
+    /// <summary>Nota libera sui pagamenti (es. «Satispay: 333 1234567»).</summary>
+    public string? PaymentNote { get; set; }
 }
 
 /// <summary>

@@ -41,7 +41,8 @@ public sealed record GroupBackupDto(
 
 public sealed record BackupGroupDto(Guid Id, string Name, string Currency, DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt);
 
-public sealed record BackupMemberDto(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt);
+/// <summary>Membro. <c>Payment</c> manca nei backup fatti prima dei dati di pagamento: in quel caso il membro non ne ha.</summary>
+public sealed record BackupMemberDto(Guid Id, string Name, DateTimeOffset CreatedAt, DateTimeOffset? ArchivedAt, MemberPaymentDto? Payment = null);
 
 /// <summary>
 /// Chiave di dispositivo di un nome protetto. <c>KeyHash</c> è l'hash SHA-256 della chiave in base64 (32 byte):
