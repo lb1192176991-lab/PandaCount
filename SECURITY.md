@@ -36,6 +36,13 @@ PandaCount è esposto su internet e non ha account: chi ha il link di un gruppo 
   eliminati con "Rimuovi dal dispositivo" e quando il server rifiuta il link (401). Chi ha in mano il
   dispositivo sbloccato li vede anche se il link è stato revocato mentre era offline: è lo stesso livello
   di fiducia del token, che è già in `localStorage`.
+- Movimenti aggiunti senza rete: finché non arrivano al server esistono solo sul dispositivo, in IndexedDB
+  (`pandacount-outbox`, separato dai dati sincronizzati), con i nomi dei membri citati. Non vengono
+  eliminati al 401 (andrebbero persi): restano finché non arrivano, l'utente li scarta o toglie il gruppo
+  dal dispositivo, dopo un avviso. Valgono le stesse considerazioni del punto precedente. Il token non è
+  salvato con loro: l'invio usa il link salvato in quel momento, e la chiave del nome protetto letta al
+  momento dell'invio. Ogni movimento ha un UUID casuale (`Idempotency-Key`) unico per gruppo: il server lo
+  conserva per riconoscere i reinvii, non lo restituisce e non lo mette nel backup.
 - Storico `audit_events` append-only anche in database (trigger).
 - Nei log non finiscono token, header `Authorization`, chiavi dei nomi protetti né corpi delle richieste.
 - Pipeline: `npm ci` con `package-lock.json`, `npm audit` (soglia high), CodeQL per C# e TypeScript,
