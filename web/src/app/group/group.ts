@@ -4,6 +4,8 @@ import { DeviceGroups } from '../core/group/device-groups';
 import { type ExportKind, Exports } from '../core/http/exports';
 import { Connectivity } from '../core/http/connectivity';
 import { GroupSession } from '../core/group/session';
+import { Outbox } from '../core/offline/outbox';
+import { pendingLostWarning } from '../core/offline/pending-entry';
 import { Confirm, Toasts } from '../core/ui/ui';
 import { copyLink } from '../shared/copy-link';
 import { Avatar } from '../shared/avatar';
@@ -150,6 +152,7 @@ export class GroupPage {
   private readonly toasts = inject(Toasts);
   private readonly confirm = inject(Confirm);
   private readonly router = inject(Router);
+  private readonly outbox = inject(Outbox);
   protected readonly offline = inject(Connectivity).offline;
 
   protected readonly exportRows: { label: string; kinds: { kind: ExportKind; format: string }[] }[] = [
@@ -192,13 +195,18 @@ export class GroupPage {
   protected async removeCurrent(): Promise<void> {
     const g = this.session.group();
     if (!g) return;
+    // Movimenti scritti offline e non ancora inviati: esistono solo qui, lo si dice prima di eliminarli.
+    const pending = this.outbox.forGroup(g.groupId).length;
     const ok = await this.confirm.ask({
       title: $localize`:@@group.remove.confirmTitle:Rimuovere «${g.name}:name:» da questo dispositivo?`,
-      message: $localize`:@@group.remove.confirmMessage:I dati salvati su questo dispositivo vengono eliminati. Il gruppo e i suoi dati restano sul server: per rientrare servirà di nuovo il link.`,
+      message:
+        $localize`:@@group.remove.confirmMessage:I dati salvati su questo dispositivo vengono eliminati. Il gruppo e i suoi dati restano sul server: per rientrare servirà di nuovo il link.` +
+        (pending ? ' ' + pendingLostWarning(pending) : ''),
       confirmLabel: $localize`:@@group.remove.confirmLabel:Rimuovi`,
       danger: true,
     });
     if (!ok) return;
+    await this.outbox.clearGroup(g.groupId);
     this.devices.remove(g.groupId);
     const next = this.devices.active();
     if (next) {

@@ -190,6 +190,38 @@ export interface FilledEntry {
 }
 
 /**
+ * Riempie il form con un movimento da inviare (scritto offline e non ancora arrivato al server): la richiesta
+ * com'era stata scritta, con la sua modalità di divisione. Un pagante o un destinatario che non è più tra i
+ * membri resta da scegliere di nuovo; i partecipanti che non ci sono più spariscono dalla divisione.
+ */
+export function fillFromRequest(r: EntryRequest, members: readonly SplitMember[], groupCurrency: string): FilledEntry {
+  const known = new Set(members.map((m) => m.id));
+  const shares = new Map(r.shares.map((s) => [s.memberId, s]));
+  const state: ParticipantsState = {};
+  for (const m of members) {
+    const s = shares.get(m.id);
+    state[m.id] = { on: !!s, amount: typeof s?.amountCents === 'number' ? centsToInput(s.amountCents) : '', weight: s?.weight ?? 1 };
+  }
+  const rate = r.originalCurrency ? rateFromApi(r.exchangeRate) : null;
+  const simpleTransfer = r.type === 'transfer' && r.shares.length === 1;
+  return {
+    type: r.type,
+    description: r.description,
+    amountText: centsToInput(r.totalCents),
+    date: r.date,
+    category: r.category ?? '',
+    paidById: known.has(r.paidById) ? r.paidById : '',
+    transferTo: simpleTransfer && known.has(r.shares[0].memberId) ? r.shares[0].memberId : '',
+    multiTransfer: r.type === 'transfer' && !simpleTransfer,
+    mode: simpleTransfer ? 'exact' : r.splitMode,
+    state,
+    manualShares: r.splitMode === 'exact',
+    currencyText: rate && r.originalCurrency ? r.originalCurrency : groupCurrency,
+    rateText: rate ? rateToInput(rate) : '',
+  };
+}
+
+/**
  * Riempie il form con un movimento salvato. Con la valuta estera tornano totale e quote ORIGINALI, con valuta
  * e cambio salvati, così salvare senza cambiare nulla fa ricalcolare al server gli stessi identici importi. Se
  * le quote sono esattamente quelle di una divisione in parti uguali si riapre in quella modalità.

@@ -1,7 +1,6 @@
 import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, signal, untracked } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { type Balance, type Entry, type EntryType, GroupApi, unwrap } from '../core/http/api';
-import { Connectivity } from '../core/http/connectivity';
 import { hasOriginal } from '../core/domain/currency';
 import { type EntryFilters, filterEntries } from './entry-filter';
 import { entryTypeLabel } from '../core/domain/format';
@@ -13,6 +12,7 @@ import { Icon, type IconName } from '../shared/icon';
 import { InstallCard } from '../shared/install-card';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
 import { selfImpact } from '../core/domain/impact';
+import { PendingEntries } from './pending-entries';
 
 const PAGE_SIZE = 100;
 
@@ -47,7 +47,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
 @Component({
   selector: 'app-entry-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe, InstallCard],
+  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe, InstallCard, PendingEntries],
   template: `
     <app-install-card />
     @if (selfBalance(); as b) {
@@ -58,6 +58,8 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
         <app-icon name="chevronRight" />
       </a>
     }
+
+    <app-pending-entries />
 
     <div class="toolbar">
       <label class="search">
@@ -194,16 +196,12 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
       <p class="muted center" role="status" i18n="@@entries.list.loading">Caricamento…</p>
     }
 
-    @if (!session.readOnly() && !offline()) {
+    <!-- Anche senza rete: il movimento nuovo va tra quelli da inviare. -->
+    @if (!session.readOnly()) {
       <a class="fab" routerLink="/movimenti/nuovo" aria-label="Nuovo movimento" i18n-aria-label="@@entries.list.new.ariaLabel">
         <app-icon name="plus" />
         <span class="fab__label" i18n="@@entries.list.new.label">Nuovo</span>
       </a>
-    } @else if (!session.readOnly()) {
-      <button type="button" class="fab" disabled aria-label="Nuovo movimento" i18n-aria-label="@@entries.list.new.ariaLabel" aria-describedby="offline-banner">
-        <app-icon name="plus" />
-        <span class="fab__label" i18n="@@entries.list.new.label">Nuovo</span>
-      </button>
     }
   `,
 })
@@ -211,7 +209,6 @@ export class EntryListPage {
   protected readonly session = inject(GroupSession);
   private readonly api = inject(GroupApi);
   private readonly store = inject(OfflineStore);
-  protected readonly offline = inject(Connectivity).offline;
   protected readonly value = inputValue;
   protected readonly checked = inputChecked;
   protected readonly hasOriginal = hasOriginal;

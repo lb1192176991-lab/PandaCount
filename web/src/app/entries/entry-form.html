@@ -19,6 +19,9 @@
   </div>
 } @else if (ready()) {
   <form class="form" novalidate (submit)="save($event)">
+    @if (pendingProblem(); as problem) {
+      <p class="banner banner--danger" role="alert" data-testid="pending-problem"><app-icon name="alert" /> {{ problem }}</p>
+    }
     <div class="segmented segmented--full" role="radiogroup" aria-label="Tipo di movimento" i18n-aria-label="@@entries.form.type.ariaLabel">
       @for (t of types; track t.value) {
         <button type="button" role="radio" class="segmented__item" [attr.aria-checked]="type() === t.value" (click)="setType(t.value)">
@@ -124,11 +127,15 @@
           <span class="remainder__sub">{{ remainder().sub }}</span>
         }
       </div>
-      <button type="submit" class="btn btn--primary btn--large" [disabled]="saving() || offline()">
+      <button type="submit" class="btn btn--primary btn--large" [disabled]="saving() || blockedOffline()">
         {{ submitLabel() }}
       </button>
-      @if (offline()) {
+      @if (blockedOffline()) {
         <p class="muted small" role="note" i18n="@@entries.form.offline">{{ offlineHint }} Quello che hai scritto resta qui.</p>
+      } @else if (offline() || pendingId()) {
+        <p class="muted small" role="note" i18n="@@entries.form.offlineQueue">
+          Il movimento resta su questo dispositivo e viene inviato da solo appena c'è la rete. Fino ad allora non entra nei saldi.
+        </p>
       }
     </div>
   </form>
