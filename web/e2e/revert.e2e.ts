@@ -155,8 +155,14 @@ test("attività: «Annulla» su un'importazione elimina i suoi movimenti non mod
   // ...fatti da Anna, da domani: nessuno.
   await page.getByLabel('Fatta da').selectOption({ label: 'Anna' });
   await expect(list).toHaveCount(4);
-  const tomorrow = new Date(Date.now() + 86_400_000);
-  const day = `${tomorrow.getFullYear()}-${String(tomorrow.getMonth() + 1).padStart(2, '0')}-${String(tomorrow.getDate()).padStart(2, '0')}`;
+  // «Domani» nel fuso del browser (Europe/Rome), non in quello di chi lancia i test: tra le 23 e mezzanotte UTC
+  // il giorno di Roma è già quello dopo.
+  const day = await page.evaluate(() => {
+    const tomorrow = new Date();
+    tomorrow.setDate(tomorrow.getDate() + 1);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${tomorrow.getFullYear()}-${pad(tomorrow.getMonth() + 1)}-${pad(tomorrow.getDate())}`;
+  });
   await page.getByLabel('Dal', { exact: true }).fill(day);
   await expect(page.getByText('Nessuna attività.')).toBeVisible();
   await page.getByRole('button', { name: 'Azzera filtri' }).click();

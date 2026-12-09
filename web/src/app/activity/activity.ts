@@ -8,6 +8,8 @@ import { OfflineFirst } from '../core/offline/offline-first';
 import { OfflineStore } from '../core/offline/offline-store';
 import { describeHistoryEvent, isRevertable, revertPrompt, revertSummary } from '../core/audit/revert';
 import { GroupSession } from '../core/group/session';
+import { News, newsCountText } from '../core/audit/news';
+import { type SeenMarker, countNews, isAfter, unseenEvents } from '../core/audit/unseen';
 import { Confirm, offlineHintText, Toasts, inputValue } from '../core/ui/ui';
 import { EventItem } from '../shared/event-item';
 import { Icon } from '../shared/icon';
@@ -22,6 +24,10 @@ interface Row {
   revert: AuditEvent | null;
   /** Movimenti importati consecutivi raccolti in una riga sola. */
   collapsed?: EventView[];
+  /** Fatto da altri dopo l'ultima visita: «Nuovo». */
+  fresh: boolean;
+  /** Già visto all'ultima visita (non dopo il segno). */
+  seen: boolean;
 }
 
 @Component({
@@ -94,14 +100,21 @@ interface Row {
       </div>
     }
 
+    @if (freshCount(); as n) {
+      <p class="muted small news-note">{{ freshText(n) }}</p>
+    }
+
     @if (saved()) {
       <p class="muted small" role="note" i18n="@@activity.savedNote">Senza rete si vedono le attività salvate su questo dispositivo (le più recenti).</p>
     }
 
     <ol class="card events">
-      @for (r of rows(); track r.key) {
-        <li>
-          <app-event-item [event]="r.event" />
+      @for (r of rows(); track r.key; let i = $index) {
+        <li [class.is-fresh]="r.fresh">
+          @if (i === seenFrom()) {
+            <p class="events__seen" i18n="Divisore tra le novità e gli eventi già visti@@activity.news.seen">Già visti</p>
+          }
+          <app-event-item [event]="r.event" [fresh]="r.fresh" />
           @if (r.revert && !session.readOnly()) {
             <div class="event-actions">
               <button
@@ -191,21 +204,33 @@ export class ActivityPage {
   private readonly loader = new OfflineFirst();
   protected readonly loading = this.loader.loading;
   protected readonly loaded = signal(false);
+  /** Gruppo delle attività mostrate. */
+  private readonly shownFor = signal('');
   protected readonly error = this.loader.error;
   /** Le attività mostrate vengono dal dispositivo (manca la rete). */
   protected readonly saved = this.loader.fromDevice;
   private page = 1;
 
+  private readonly news = inject(News);
+  /** Ultimo evento visto quando si è entrati nella pagina, per gruppo: le novità restano segnate per tutta la visita. */
+  private readonly visitStart = new Map<string, SeenMarker | null>();
+  private readonly since = signal<SeenMarker | null>(null);
+  private readonly freshIds = computed(() => new Set(unseenEvents(this.events(), this.since(), this.session.memberId()).map((ev) => ev.id)));
+
   protected readonly hasMore = computed(() => this.events().length < this.total());
   protected readonly rows = computed<Row[]>(() => {
     const currency = this.session.currency();
+    const since = this.since();
+    const fresh = this.freshIds();
     const rows: Row[] = [];
     for (const ev of this.events()) {
       const view = describeHistoryEvent(ev, currency);
       const revert = isRevertable(ev) ? ev : null;
       const last = rows[rows.length - 1];
       const isImportedEntry = ev.action === 'imported' && ev.entityType === 'entry';
+      const status = { fresh: fresh.has(ev.id), seen: since !== null && !isAfter(ev, since) };
       if (isImportedEntry && last?.collapsed) {
+        last.fresh ||= status.fresh;
         last.collapsed.push(view);
         // Qui i movimenti raccolti sono sempre almeno due.
         const count = last.collapsed.length;
@@ -216,12 +241,21 @@ export class ActivityPage {
           event: { ...view, summary: $localize`:@@activity.importedOne:ha importato 1 movimento`, subject: '', entryId: null, details: [] },
           revert: null,
           collapsed: [view],
+          ...status,
         });
       } else {
-        rows.push({ key: `e${ev.id}`, event: view, revert });
+        rows.push({ key: `e${ev.id}`, event: view, revert, ...status });
       }
     }
     return rows;
+  });
+  /** Novità contate come il badge della navigazione (un'importazione conta una volta). */
+  protected readonly freshCount = computed(() => countNews(this.events().filter((ev) => this.freshIds().has(ev.id))));
+  /** Riga prima della quale va il divisore «Già visti»: la prima già vista, se sopra ci sono novità (-1: nessun divisore). */
+  protected readonly seenFrom = computed(() => {
+    const rows = this.rows();
+    const first = rows.findIndex((r) => r.seen);
+    return first > 0 && rows.slice(0, first).some((r) => r.fresh) ? first : -1;
   });
 
   constructor() {
@@ -231,6 +265,24 @@ export class ActivityPage {
       this.session.group();
       untracked(() => void this.load(true));
     });
+    // Aprire Attività segna come visto tutto, ma le novità restano evidenziate finché si resta nella pagina.
+    effect(() => {
+      const groupId = this.session.group()?.groupId;
+      const unfiltered = !this.filter() && !this.activeFilters() && this.shownFor() === groupId;
+      const latest = unfiltered ? this.events()[0] : null;
+      this.news.count();
+      untracked(() => {
+        if (!groupId) return;
+        if (!this.visitStart.has(groupId)) this.visitStart.set(groupId, this.news.markerFor(groupId));
+        this.since.set(this.visitStart.get(groupId) ?? null);
+        this.news.markSeen(latest);
+      });
+    });
+  }
+
+  protected freshText(n: number): string {
+    const count = newsCountText(n, false);
+    return $localize`:@@activity.news.note:Dall'ultima visita: ${count}:count: (con l'etichetta «Nuovo»).`;
   }
 
   load(reset: boolean): Promise<void> {
@@ -238,6 +290,7 @@ export class ActivityPage {
     const groupId = this.session.group()?.groupId ?? '';
     const filter = this.query();
     const show = (events: AuditEvent[], total: number, loaded = true) => {
+      this.shownFor.set(loaded ? groupId : '');
       this.events.set(events);
       this.total.set(total);
       this.loaded.set(loaded);

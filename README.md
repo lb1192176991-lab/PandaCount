@@ -141,6 +141,30 @@ un membro con il nome protetto lo riporta a prima solo chi ne ha la chiave, o l'
 Dettagli e casi limite in [`docs/api.md`](docs/api.md#annullamento-delle-modifiche); test in
 `tests/PandaCount.Tests/RevertTests.cs` e `web/e2e/revert.e2e.ts`.
 
+## Novità dall'ultima visita
+
+Chiunque abbia il link può aggiungere o cambiare qualsiasi movimento: per accorgersene, l'app ricorda su ogni
+dispositivo, gruppo per gruppo, l'ultimo evento dello storico già visto (`localStorage`, chiave `pandacount.seen`).
+
+- **Che cosa conta**: gli eventi dello storico arrivati dopo, fatti da **altri** (l'autore è diverso dal nome scelto
+  in «Chi sei?»; chi sta solo guardando vede quelli di tutti). Un'operazione conta una volta: un'importazione, o il
+  suo annullamento, è una novità sola. Non conta un evento altrui che hai già annullato tu.
+- **Dove si vede**: un numero sulla voce **Attività** (barra in basso e navigazione in alto; per i lettori di
+  schermo «Attività, 3 novità»); in cima a **Movimenti** l'avviso «3 novità da Bruno e Elena» con quanti movimenti
+  ti riguardano, **Vedi** (porta ad Attività) e **Segna come viste**; nell'elenco «nuovo» o «modificato» sui movimenti
+  toccati, con «ti riguarda» (e un filo a sinistra) se paghi o hai una quota, prima o dopo la modifica.
+- **Quando diventano viste**: aprendo **Attività** (o con «Segna come viste»). Per quella visita la pagina tiene
+  l'etichetta «Nuovo» sugli eventi e il divisore «Già visti» prima di quelli vecchi; ricaricando non ci sono più.
+- **Prima apertura di un gruppo** su un dispositivo: si parte dall'ultimo evento, niente valanga di novità.
+- **Nessuna richiesta in più**: si usano le ultime 500 attività che l'app salva per l'uso offline a ogni
+  sincronizzazione (dopo ogni caricamento e ogni modifica). Senza rete si vede quello che c'è sul dispositivo. Se
+  dall'ultima visita gli eventi sono più di quelli salvati, il numero è per difetto («500+», «almeno 500 novità»).
+- Il segno è del dispositivo, non della persona: su un altro telefono le novità si contano a parte. Si elimina con
+  «Rimuovi questo gruppo dal dispositivo».
+
+Logica in `web/src/app/core/audit/unseen.ts` (funzioni pure) e `web/src/app/core/audit/news.ts` (servizio); test in
+`unseen.spec.ts`, `news.spec.ts`, `news-ui.spec.ts` e l'end-to-end `web/e2e/news.e2e.ts`.
+
 ## Struttura
 
 ```text
