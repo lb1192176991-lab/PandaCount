@@ -61,11 +61,15 @@ public class BackupTests
             e.Before?.GetRawText(), e.After?.GetRawText(), e.BatchId)).ToList();
     }
 
+    /// <summary>IBAN di esempio (controllo modulo 97 corretto) dei dati di pagamento di Bruno.</summary>
+    private const string BrunoIban = "GB82WEST12345698765432";
+
     private sealed record Sample(TestGroup Group, MemberDto Anna, MemberDto Bruno, MemberDto Carla, EntryDto Dinner, EntryDto Usd, EntryDto Deleted, string AnnaKey);
 
     /// <summary>
     /// Un gruppo con un po' di tutto: membro archiviato, membro eliminato (resta solo nello storico), movimento
-    /// modificato, movimento in valuta estera, movimento eliminato, nome protetto e un link personale non usato.
+    /// modificato, movimento in valuta estera, movimento eliminato, dati di pagamento, nome protetto e un link
+    /// personale non usato.
     /// </summary>
     private static async Task<Sample> SampleAsync(TestApp app, string name = "Vacanze")
     {
@@ -89,6 +93,8 @@ public class BackupTests
         (await g.Client(carla.Id).DeleteAsync($"/api/entries/{deleted.Id}")).EnsureSuccessStatusCode();
 
         (await g.Client().PutAsJsonAsync($"/api/members/{carla.Id}", new UpdateMemberRequest(IsArchived: true))).EnsureSuccessStatusCode();
+        (await g.Client(bruno.Id).PutAsJsonAsync($"/api/members/{bruno.Id}",
+            new UpdateMemberRequest(Payment: new MemberPaymentDto(BrunoIban, "bruno82", "Satispay: 333 1234567")))).EnsureSuccessStatusCode();
 
         // Anna protegge il nome e prepara un link personale (che nel backup non deve entrare).
         var annaKey = Secrets.GenerateToken();
@@ -145,6 +151,8 @@ public class BackupTests
         Assert.Equal(s.Group.Id, backup.Group.Id);
         Assert.Equal(new[] { "Anna", "Bruno", "Carla" }, backup.Members.Select(m => m.Name).Order().ToArray());
         Assert.NotNull(backup.Members.Single(m => m.Name == "Carla").ArchivedAt);
+        Assert.Equal(new MemberPaymentDto(BrunoIban, "bruno82", "Satispay: 333 1234567"), backup.Members.Single(m => m.Name == "Bruno").Payment);
+        Assert.Null(backup.Members.Single(m => m.Name == "Anna").Payment);
         Assert.Equal(5, backup.Entries.Count);
         Assert.NotNull(backup.Entries.Single(e => e.Id == s.Deleted.Id).DeletedAt);
         Assert.Equal(2, backup.Entries.Single(e => e.Id == s.Dinner.Id).Version);
@@ -509,6 +517,13 @@ public class BackupTests
         { "members[1].name=\"Anna\"", "compare più volte" },
         { "members[1].id=@members[0].id", "compare più volte tra i membri" },
         { "members[0]=\"Anna\"", "non è un oggetto JSON" },
+        // Dati di pagamento (members[1] è Bruno, che li ha)
+        { "members[1].payment=\"IBAN\"", "«payment» non è un oggetto JSON" },
+        { "members[1].payment.iban=\"GB82WEST12345698765433\"", "L'IBAN non è valido" },
+        { "members[1].payment.iban=82", "«payment.iban» deve essere un testo" },
+        { "members[1].payment.paypalMe=\"bruno 82\"", "solo lettere e cifre" },
+        { "members[1].payment.note=\"" + new string('x', 201) + "\"", "al massimo 200 caratteri" },
+        { "members[1].payment.note=\"riga\\nnuova\"", "caratteri non ammessi" },
         // Chiavi
         { "memberKeys[0].keyHash=\"abc\"", "hash SHA-256" },
         { "memberKeys[0].keyHash=\"" + Convert.ToBase64String(new byte[33]) + "\"", "hash SHA-256" },
@@ -750,6 +765,25 @@ public class BackupTests
         Assert.True(result.Group.TokenRotatedAt > DateTimeOffset.UtcNow.AddMinutes(-5));
         // Le chiavi ripristinate sono sempre chiavi di dispositivo, senza scadenza.
         Assert.Equal(1L, await ScalarAsync<long>(app, "SELECT count(*) FROM member_keys WHERE kind = 'device' AND expires_at IS NULL"));
+    }
+
+    [Fact]
+    public async Task Backups_without_payment_details_are_restorable_and_payment_text_is_normalized()
+    {
+        // Backup fatto prima dei dati di pagamento: i membri non hanno «payment».
+        var old = JsonNode.Parse(await TemplateAsync())!.AsObject();
+        foreach (var m in old["members"]!.AsArray()) m!.AsObject().Remove("payment");
+        Assert.DoesNotContain("\"payment\"", old["members"]!.ToJsonString());
+
+        await using var app = new TestApp();
+        var (_, g) = await RestoredAsync(app, old.ToJsonString());
+        Assert.All(await MembersAsync(g), m => Assert.Null(m.Payment));
+
+        // Con i dati scritti a mano: stesse regole dell'API (spazi e maiuscole dell'IBAN, link PayPal.me intero).
+        var manual = JsonNode.Parse(await TemplateAsync())!.AsObject();
+        manual["members"]![1]!["payment"] = new JsonObject { ["iban"] = " gb82 west 1234 5698 7654 32 ", ["paypalMe"] = "https://paypal.me/bruno82", ["note"] = "" };
+        var (_, copy) = await RestoredAsync(app, manual.ToJsonString(), newIds: true);
+        Assert.Equal(new MemberPaymentDto(BrunoIban, "bruno82", null), (await MembersAsync(copy)).Single(m => m.Name == "Bruno").Payment);
     }
 
     [Fact]

@@ -137,12 +137,12 @@ public sealed class RevertService(
 
         if (!admin) await keys.EnsureCanManageAsync(memberId, ct);
         var before = AuditSnapshots.Of(member);
-        if (member.Name == snapshot.Name && (member.ArchivedAt is not null) == snapshot.IsArchived)
-            throw NothingToRevert("il membro è già com'era prima di questa modifica.");
         if (member.Name != snapshot.Name) await EnsureNameFreeAsync(groupId, snapshot.Name, memberId, ct);
         RevertSupport.ApplyMemberSnapshot(member, snapshot, now);
+        var after = AuditSnapshots.Of(member);
+        if (after == before) throw NothingToRevert("il membro è già com'era prima di questa modifica.");
         outcome.Events.Add(audit.AddFor(groupId, AuditAction.Reverted, AuditEntityType.Member, ev.EntityId,
-            before, AuditSnapshots.Of(member), revertsEventId: ev.Id));
+            before, after, revertsEventId: ev.Id));
         outcome.MembersRestored++;
     }
 

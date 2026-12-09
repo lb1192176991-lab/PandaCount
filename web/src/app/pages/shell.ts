@@ -8,13 +8,15 @@ import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
 import { Logo } from '../shared/logo';
 import { OutboxStatus } from '../shared/outbox-status';
+import { NewsBadge } from '../shared/news-badge';
+import { News, newsLinkLabel } from '../core/audit/news';
 import { DateTimePipe } from '../shared/pipes';
 
 /** Cornice delle pagine di un gruppo: intestazione con selettore dei gruppi, navigazione in basso. */
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe, OutboxStatus],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe, OutboxStatus, NewsBadge],
   template: `
     <a class="skip-link" href="#contenuto" i18n="@@shell.skipLink">Vai al contenuto</a>
     <header class="topbar">
@@ -53,7 +55,12 @@ import { DateTimePipe } from '../shared/pipes';
 
         <nav class="topnav" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">
           @for (n of nav; track n.path) {
-            <a class="topnav__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">{{ n.label }}</a>
+            <a class="topnav__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.aria-label]="newsLabel(n.path, n.label)">
+              {{ n.label }}
+              @if (n.path === '/attivita') {
+                <app-news-badge />
+              }
+            </a>
           }
         </nav>
 
@@ -103,9 +110,12 @@ import { DateTimePipe } from '../shared/pipes';
 
     <nav class="tabbar" aria-label="Sezioni" i18n-aria-label="@@shell.nav.ariaLabel">
       @for (n of nav; track n.path) {
-        <a class="tabbar__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page">
+        <a class="tabbar__link" [routerLink]="n.path" routerLinkActive="is-active" ariaCurrentWhenActive="page" [attr.aria-label]="newsLabel(n.path, n.label)">
           <app-icon [name]="n.icon" />
           <span>{{ n.label }}</span>
+          @if (n.path === '/attivita') {
+            <app-news-badge />
+          }
         </a>
       }
     </nav>
@@ -136,6 +146,13 @@ export class GroupShell {
       ? $localize`:@@shell.who.protected.ariaLabel:Sei ${me.name}:name:, nome protetto. Cambia`
       : $localize`:@@shell.who.ariaLabel:Sei ${me.name}:name:. Cambia`;
   });
+
+  private readonly news = inject(News);
+
+  /** «Attività, 3 novità» per i lettori di schermo; il badge accanto è solo visivo. */
+  protected newsLabel(path: string, label: string): string | null {
+    return path === '/attivita' ? newsLinkLabel(label, this.news.count(), this.news.partial()) : null;
+  }
 
   protected switchTo(groupId: string): void {
     if (groupId === this.session.group()?.groupId) return;

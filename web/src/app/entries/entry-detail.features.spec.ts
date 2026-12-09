@@ -177,6 +177,9 @@ describe('Elenco movimenti: valuta estera', () => {
       version: signal(0),
       group: signal({ groupId: 'g1' }),
       readOnly: signal(false),
+      // L'elenco include l'avviso delle novità, che legge le attività salvate da OfflineSync.
+      loadState: signal('idle'),
+      offline: signal(false),
     };
     TestBed.configureTestingModule({
       providers: [provideRouter([]), { provide: GroupApi, useValue: api }, { provide: GroupSession, useValue: session }],

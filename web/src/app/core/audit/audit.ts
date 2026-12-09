@@ -89,10 +89,18 @@ function entryFields(): { key: string; label: string; format: (v: unknown, curre
   ];
 }
 
+/** Un campo dei dati di pagamento (snapshot `payment`, assente negli eventi più vecchi: vale come "nessun dato"). */
+function paymentField(field: 'iban' | 'paypalMe' | 'note'): (v: unknown) => string {
+  return (v) => str(obj(v)?.[field]) || '—';
+}
+
 function memberFields(): { key: string; label: string; format: (v: unknown) => string }[] {
   return [
     { key: 'name', label: $localize`:@@audit.field.name:Nome`, format: (v) => str(v) },
     { key: 'isArchived', label: $localize`:@@audit.field.archived:Archiviato`, format: (v) => yesNo(v === true) },
+    { key: 'payment', label: $localize`:@@audit.field.iban:IBAN`, format: paymentField('iban') },
+    { key: 'payment', label: $localize`:@@audit.field.paypalMe:PayPal.me`, format: paymentField('paypalMe') },
+    { key: 'payment', label: $localize`:@@audit.field.paymentNote:Nota per i pagamenti`, format: paymentField('note') },
   ];
 }
 

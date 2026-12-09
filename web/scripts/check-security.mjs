@@ -32,6 +32,12 @@ const exceptions = [
     why: "link del gruppo appena creato: location.origin + linkPath restituito dall'API admin (sempre /g#<token>), sanitizzato da Angular",
   },
   {
+    file: 'src/app/shared/payment-options.ts',
+    rule: 'URL con binding',
+    contains: '[href]="url"',
+    why: "link PayPal.me di paypalMeUrl(): prefisso costante https://paypal.me/, nome di sole lettere e cifre (validato da server e client) e importo in cifre",
+  },
+  {
     file: 'src/app/core/http/download.ts',
     rule: 'assegnazione di href',
     contains: 'a.href = url;',

@@ -45,6 +45,13 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
         }
         if (req.IsArchived is { } archived)
             member.ArchivedAt = archived ? member.ArchivedAt ?? time.GetUtcNow() : null;
+        if (req.Payment is { } payment)
+        {
+            var valid = ValidatePayment(payment);
+            member.Iban = valid.Iban;
+            member.PaypalMe = valid.PaypalMe;
+            member.PaymentNote = valid.Note;
+        }
 
         var after = AuditSnapshots.Of(member);
         if (after != before)
@@ -82,6 +89,20 @@ public sealed class MemberService(PandaCountDbContext db, AuditWriter audit, Gro
     {
         if (await db.Members.AnyAsync(m => m.GroupId == group.GroupId && m.Name == name && m.Id != exceptId, ct))
             throw ApiProblemException.Conflict($"Esiste già un membro che si chiama \"{name}\".");
+    }
+
+    /// <summary>Dati di pagamento normalizzati; 400 con un errore per campo (<c>payment.iban</c>, …) se qualcuno non va.</summary>
+    private static MemberPaymentDto ValidatePayment(MemberPaymentDto payment)
+    {
+        var iban = PaymentDetails.ValidateIban(payment.Iban);
+        var paypal = PaymentDetails.ValidatePaypalMe(payment.PaypalMe);
+        var note = PaymentDetails.ValidateNote(payment.Note);
+        var errors = new Dictionary<string, string[]>();
+        if (iban.Error is { } e1) errors["payment.iban"] = [e1];
+        if (paypal.Error is { } e2) errors["payment.paypalMe"] = [e2];
+        if (note.Error is { } e3) errors["payment.note"] = [e3];
+        if (errors.Count > 0) throw ApiProblemException.Validation(errors);
+        return new MemberPaymentDto(iban.Value, paypal.Value, note.Value);
     }
 
     private static string ValidateName(string? name)

@@ -1,0 +1,151 @@
+/* «Novità dall'ultima visita»: badge della navigazione, avviso in cima ai movimenti, «nuovo»/«modificato»
+   nell'elenco, «Nuovo» e «Già visti» nella pagina Attività. */
+
+/* --- Badge sulla voce «Attività» --- */
+.news-badge {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 1.25rem;
+  block-size: 1.25rem;
+  padding-inline: 0.3rem;
+  box-sizing: border-box;
+  border-radius: var(--radius-pill);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-bold);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  animation: news-pop var(--duration) var(--easing);
+}
+
+/* Barra in basso: sull'angolo dell'icona, staccato con un bordo del colore della barra. */
+.tabbar__link {
+  position: relative;
+}
+
+.tabbar__link .news-badge {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-start: calc(50% + 0.4rem);
+  box-shadow: 0 0 0 2px var(--color-tabbar);
+}
+
+/* Navigazione in alto (desktop): dopo il testo. */
+.topnav__link .news-badge {
+  margin-inline-start: var(--space-2);
+}
+
+@keyframes news-pop {
+  from {
+    transform: scale(0.6);
+    opacity: 0;
+  }
+}
+
+/* --- Avviso in cima ai movimenti --- */
+.news-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  margin-block-end: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: var(--border-width) solid var(--color-primary);
+  border-radius: var(--radius-lg);
+  background: var(--color-primary-soft);
+  color: var(--color-primary-soft-text);
+}
+
+.news-banner > .icon {
+  flex: none;
+}
+
+.news-banner__text {
+  flex: 1 1 12rem;
+  min-inline-size: 0;
+}
+
+.news-banner__title {
+  font-weight: var(--font-weight-medium);
+  overflow-wrap: anywhere;
+}
+
+.news-banner__mine {
+  font-size: var(--font-size-sm);
+}
+
+.news-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Sullo sfondo verde chiaro il pulsante ghost ha bisogno di una superficie sua. */
+.news-banner .btn--ghost {
+  background: var(--color-surface);
+}
+
+/* --- Elenco dei movimenti --- */
+.news-tag {
+  margin-inline-end: var(--space-1);
+  background: var(--color-info-soft);
+  color: var(--color-info);
+}
+
+.news-tag--mine {
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+/* Su schermi stretti il segno sta su una riga sua, così «pagato da...» non sparisce; su desktop è in linea. */
+.entry__meta app-news-tag {
+  display: block;
+  line-height: 1.6;
+}
+
+@media (min-width: 52rem) {
+  .entry__meta app-news-tag {
+    display: inline;
+  }
+}
+
+/* Riga di un movimento che riguarda il membro scelto: filo a sinistra, oltre al testo «ti riguarda». */
+.entry:has(.news-tag--mine) {
+  box-shadow: inset 3px 0 0 var(--color-primary);
+}
+
+/* --- Pagina Attività --- */
+.news-new {
+  margin-inline-end: var(--space-1);
+  background: var(--color-primary);
+  color: var(--color-primary-contrast);
+}
+
+.news-note {
+  margin-block-end: var(--space-3);
+}
+
+.events__seen {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin-block-end: var(--space-3);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: var(--font-weight-medium);
+  letter-spacing: var(--letter-spacing-caps);
+  text-transform: uppercase;
+}
+
+.events__seen::before,
+.events__seen::after {
+  content: '';
+  flex: 1;
+  border-block-start: 2px solid var(--color-border);
+}
+
+/* Il divisore sostituisce il filo tra le righe. */
+.events > li:has(> .events__seen) {
+  border-block-start: 0;
+}

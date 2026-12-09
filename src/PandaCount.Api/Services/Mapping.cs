@@ -5,7 +5,15 @@ namespace PandaCount.Api.Services;
 
 public static class Mapping
 {
-    public static MemberDto ToDto(Member m, bool isProtected) => new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt, isProtected);
+    public static MemberDto ToDto(Member m, bool isProtected) =>
+        new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt, isProtected, PaymentOf(m));
+
+    /// <summary>Dati di pagamento del membro; null se non ne ha nessuno.</summary>
+    public static MemberPaymentDto? PaymentOf(Member m)
+    {
+        var payment = new MemberPaymentDto(m.Iban, m.PaypalMe, m.PaymentNote);
+        return PaymentDetails.IsEmpty(payment) ? null : payment;
+    }
 
     /// <summary>Converte un movimento; i nomi dei membri arrivano dalle navigazioni o dal dizionario passato.</summary>
     public static EntryDto ToDto(Entry e, IReadOnlyDictionary<Guid, Member>? members = null)

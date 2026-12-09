@@ -63,7 +63,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetMember"];
-        /** Rinomina e/o archivia un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403). */
+        /** Rinomina, archivia e/o cambia i dati di pagamento di un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403). */
         put: operations["UpdateMember"];
         post?: never;
         /** Cancella un membro senza movimenti; con movimenti risponde 409 (va archiviato). Un membro protetto lo elimina solo chi ne ha la chiave (403). */
@@ -706,6 +706,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             archivedAt: null | string;
+            payment?: null | components["schemas"]["MemberPaymentDto"];
         };
         BackupMemberKeyDto: {
             /** Format: uuid */
@@ -917,6 +918,7 @@ export interface components {
             createdAt: string;
             /** @default false */
             isProtected: boolean;
+            payment?: null | components["schemas"]["MemberPaymentDto"];
         };
         MemberKeyDto: {
             /** Format: uuid */
@@ -933,6 +935,11 @@ export interface components {
         };
         /** @enum {unknown} */
         MemberKeyKind: "device" | "link";
+        MemberPaymentDto: {
+            iban?: null | string;
+            paypalMe?: null | string;
+            note?: null | string;
+        };
         MemberStatDto: {
             /** Format: uuid */
             memberId: string;
@@ -1107,6 +1114,7 @@ export interface components {
         UpdateMemberRequest: {
             name?: null | string;
             isArchived?: null | boolean;
+            payment?: null | components["schemas"]["MemberPaymentDto"];
         };
     };
     responses: never;
@@ -3745,100 +3753,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": {
-                    format: string;
-                    /** Format: int32 */
-                    formatVersion: number;
-                    /** Format: date-time */
-                    exportedAt: string;
-                    group: {
-                        /** Format: uuid */
-                        id: string;
-                        name: string;
-                        currency: string;
-                        /** Format: date-time */
-                        createdAt: string;
-                        /** Format: date-time */
-                        archivedAt: null | string;
-                    };
-                    members: {
-                        /** Format: uuid */
-                        id: string;
-                        name: string;
-                        /** Format: date-time */
-                        createdAt: string;
-                        /** Format: date-time */
-                        archivedAt: null | string;
-                    }[];
-                    memberKeys: {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: uuid */
-                        memberId: string;
-                        keyHash: string;
-                        label: null | string;
-                        /** Format: date-time */
-                        createdAt: string;
-                        /** Format: date-time */
-                        lastUsedAt: null | string;
-                    }[];
-                    entries: {
-                        /** Format: uuid */
-                        id: string;
-                        /** Format: date */
-                        date: string;
-                        /** @enum {unknown} */
-                        type: "expense" | "transfer" | "income";
-                        description: string;
-                        category: null | string;
-                        /** Format: uuid */
-                        paidById: string;
-                        /** Format: int64 */
-                        totalCents: number;
-                        originalCurrency: null | string;
-                        /** Format: int64 */
-                        originalTotalCents: null | number;
-                        /** Format: double */
-                        exchangeRate: null | number;
-                        /** Format: int32 */
-                        version: number;
-                        /** Format: date-time */
-                        createdAt: string;
-                        /** Format: date-time */
-                        updatedAt: string;
-                        /** Format: date-time */
-                        deletedAt: null | string;
-                        shares: {
-                            /** Format: uuid */
-                            memberId: string;
-                            /** Format: int64 */
-                            amountCents: number;
-                            /** Format: int64 */
-                            originalAmountCents: null | number;
-                        }[];
-                    }[];
-                    auditEvents: {
-                        /** Format: int64 */
-                        id: number;
-                        /** Format: date-time */
-                        createdAt: string;
-                        actor: string;
-                        /** Format: uuid */
-                        actorMemberId: null | string;
-                        actorVerified: boolean;
-                        /** @enum {unknown} */
-                        action: "created" | "updated" | "deleted" | "restored" | "imported" | "tokenRotated" | "memberKeyAdded" | "memberKeyRemoved" | "memberKeysReset" | "reverted";
-                        /** @enum {unknown} */
-                        entityType: "entry" | "member" | "import" | "group";
-                        entityId: null | string;
-                        before: unknown;
-                        after: unknown;
-                        /** Format: int64 */
-                        revertsEventId: null | number;
-                        /** Format: uuid */
-                        batchId: null | string;
-                    }[];
-                };
+                "application/json": components["schemas"]["GroupBackupDto"];
                 "multipart/form-data": {
                     /** Format: binary */
                     file: string;

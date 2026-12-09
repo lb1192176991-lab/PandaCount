@@ -28,7 +28,7 @@ public static class MemberEndpoints
 
         g.MapPut("/{id:guid}", (Guid id, UpdateMemberRequest req, MemberService s, CancellationToken ct) => s.UpdateAsync(id, req, ct))
             .WithName("UpdateMember")
-            .WithSummary("Rinomina e/o archivia un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403).")
+            .WithSummary("Rinomina, archivia e/o cambia i dati di pagamento di un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403).")
             .ProducesValidationProblem()
             .ProducesProblem(StatusCodes.Status404NotFound)
             .ProducesProblem(StatusCodes.Status409Conflict);

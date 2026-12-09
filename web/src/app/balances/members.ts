@@ -7,12 +7,14 @@ import { offlineHintText, Toasts, inputValue } from '../core/ui/ui';
 import { Avatar } from '../shared/avatar';
 import { Icon } from '../shared/icon';
 import { NameProtection } from '../shared/name-protection';
+import { formatIban, type MemberPayment } from '../core/domain/payment';
+import { PaymentForm } from './payment-form';
 
-/** Gestione dei membri: aggiungi, rinomina, archivia/riattiva; protezione del proprio nome. */
+/** Gestione dei membri: aggiungi, rinomina, archivia/riattiva, dati di pagamento; protezione del proprio nome. */
 @Component({
   selector: 'app-members',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, Avatar, NameProtection],
+  imports: [RouterLink, Icon, Avatar, NameProtection, PaymentForm],
   template: `
     <a class="back" routerLink="/saldi" i18n="@@balances.members.back"><app-icon name="chevronLeft" /> Saldi</a>
     <h1 class="page__title" i18n="@@balances.members.title">Membri</h1>
@@ -63,6 +65,16 @@ import { NameProtection } from '../shared/name-protection';
               <button
                 type="button"
                 class="btn btn--small btn--ghost"
+                [attr.aria-label]="paymentLabel(m.name)"
+                [attr.aria-expanded]="paying() === m.id"
+                [disabled]="offline()"
+                (click)="togglePayment(m)"
+              >
+                <app-icon name="wallet" />
+              </button>
+              <button
+                type="button"
+                class="btn btn--small btn--ghost"
                 [attr.aria-label]="archiveLabel(m)"
                 [disabled]="busy() || offline()"
                 (click)="toggleArchive(m)"
@@ -70,15 +82,23 @@ import { NameProtection } from '../shared/name-protection';
                 <app-icon [name]="m.isArchived ? 'restore' : 'archive'" />
               </button>
             }
+            @if (m.payment; as p) {
+              <span class="member-row__payment" data-testid="member-payment">{{ paymentSummary(p) }}</span>
+            }
           }
         </li>
+        @if (paying() === m.id && !session.readOnly() && canManage(m)) {
+          <li class="member-payment">
+            <app-payment-form [member]="m" (closed)="paying.set(null)" />
+          </li>
+        }
       } @empty {
         <li class="list__item muted" i18n="@@balances.members.empty">Nessun membro.</li>
       }
     </ul>
     <p class="muted small" i18n="@@balances.members.archivedNote">Un membro archiviato resta nei movimenti passati ma non compare più nelle scelte per i nuovi.</p>
     @if (hasProtectedOthers()) {
-      <p class="muted small" i18n="@@balances.members.protectedNote">Un nome protetto lo rinomina o lo archivia solo chi lo usa.</p>
+      <p class="muted small" i18n="@@balances.members.protectedNote">Un nome protetto lo rinomina o lo archivia, e ne cambia i dati di pagamento, solo chi lo usa.</p>
     }
 
     <app-name-protection />
@@ -94,6 +114,8 @@ export class MembersPage {
   protected readonly newName = signal('');
   protected readonly editName = signal('');
   protected readonly editing = signal<string | null>(null);
+  /** Membro di cui è aperto il form dei dati di pagamento. */
+  protected readonly paying = signal<string | null>(null);
   protected readonly busy = signal(false);
 
   /** Un membro protetto lo modifica solo chi lo usa da un dispositivo con la chiave (lo decide comunque il server). */
@@ -104,6 +126,24 @@ export class MembersPage {
   // i18n-aria-label con interpolazione non viene applicato (Angular 22): etichetta con $localize.
   protected renameLabel(name: string): string {
     return $localize`:@@balances.members.rename.ariaLabel:Rinomina ${name}:name:`;
+  }
+
+  protected paymentLabel(name: string): string {
+    return $localize`:@@balances.members.payment.ariaLabel:Dati di pagamento di ${name}:name:`;
+  }
+
+  /** Riga sotto il nome: «IBAN IT60 X054 … · paypal.me/anna · Satispay: 333…». */
+  protected paymentSummary(p: MemberPayment): string {
+    const parts: string[] = [];
+    if (p.iban) parts.push($localize`:@@balances.members.payment.iban:IBAN ${formatIban(p.iban)}:iban:`);
+    if (p.paypalMe) parts.push(`paypal.me/${p.paypalMe}`);
+    if (p.note) parts.push(p.note);
+    return parts.join(' · ');
+  }
+
+  protected togglePayment(m: Member): void {
+    this.editing.set(null);
+    this.paying.update((id) => (id === m.id ? null : m.id));
   }
 
   protected archiveLabel(m: Member): string {
@@ -141,6 +181,7 @@ export class MembersPage {
   }
 
   protected startEdit(m: Member): void {
+    this.paying.set(null);
     this.editName.set(m.name);
     this.editing.set(m.id);
   }

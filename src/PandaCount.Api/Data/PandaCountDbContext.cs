@@ -41,6 +41,9 @@ public class PandaCountDbContext(DbContextOptions<PandaCountDbContext> options, 
         {
             e.ToTable("members");
             e.Property(x => x.Name).HasMaxLength(100).IsRequired();
+            e.Property(x => x.Iban).HasMaxLength(PaymentDetails.MaxIbanLength);
+            e.Property(x => x.PaypalMe).HasMaxLength(PaymentDetails.MaxPaypalMeLength);
+            e.Property(x => x.PaymentNote).HasMaxLength(PaymentDetails.MaxNoteLength);
             e.HasIndex(x => new { x.GroupId, x.Name }).IsUnique();
             e.HasOne(x => x.Group).WithMany().HasForeignKey(x => x.GroupId).OnDelete(DeleteBehavior.Restrict);
             e.HasQueryFilter(x => x.GroupId == CurrentGroupId);

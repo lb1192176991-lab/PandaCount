@@ -209,7 +209,7 @@ public static class ProblemCodes
     /// <summary>La chiave presentata non vale (sbagliata, rimossa, azzerata dall'amministrazione, link personale già usato o scaduto).</summary>
     public const string MemberKeyInvalid = "member_key_invalid";
 
-    /// <summary>Il membro è protetto: lo può rinominare, archiviare o eliminare solo chi ne ha la chiave.</summary>
+    /// <summary>Il membro è protetto: lo può rinominare, archiviare o eliminare, o cambiarne i dati di pagamento, solo chi ne ha la chiave.</summary>
     public const string MemberProtected = "member_protected";
 
     /// <summary>
@@ -266,8 +266,17 @@ public sealed record GroupLinkDto(string AccessToken, string LinkPath);
 
 public sealed record CreatedGroupDto(AdminGroupDto Group, GroupLinkDto Link);
 
-/// <summary><c>IsProtected</c>: il membro ha almeno una chiave di dispositivo, quindi il nome si usa solo con la chiave.</summary>
-public sealed record MemberDto(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt, bool IsProtected = false);
+/// <summary>
+/// <c>IsProtected</c>: il membro ha almeno una chiave di dispositivo, quindi il nome si usa solo con la chiave.
+/// <c>Payment</c>: dati di pagamento (IBAN, PayPal.me, nota); null se non ne ha indicato nessuno.
+/// </summary>
+public sealed record MemberDto(
+    Guid Id,
+    string Name,
+    bool IsArchived,
+    DateTimeOffset CreatedAt,
+    bool IsProtected = false,
+    MemberPaymentDto? Payment = null);
 
 /// <summary>
 /// Registrazione di una chiave. La chiave non sta nel corpo: va nell'header <c>X-PandaCount-New-Member-Key</c>.
@@ -293,8 +302,11 @@ public sealed record AdminMemberDto(Guid Id, string Name, bool IsArchived, int K
 
 public sealed record CreateMemberRequest(string Name);
 
-/// <summary>Modifica di un membro: i campi null restano invariati.</summary>
-public sealed record UpdateMemberRequest(string? Name = null, bool? IsArchived = null);
+/// <summary>
+/// Modifica di un membro: i campi null restano invariati. <c>Payment</c>, se c'è, sostituisce tutti i dati di
+/// pagamento: un campo null o vuoto toglie quel dato.
+/// </summary>
+public sealed record UpdateMemberRequest(string? Name = null, bool? IsArchived = null, MemberPaymentDto? Payment = null);
 
 /// <summary>
 /// Quota di un movimento. <c>AmountCents</c> è sempre nella valuta del gruppo. <c>OriginalAmountCents</c> c'è solo
