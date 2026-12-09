@@ -79,8 +79,8 @@ niente account, niente cookie.
 - La prima chiave di un nome la registra chiunque abbia il link del gruppo («primo che arriva», con un lock
   sulla riga del membro: due richieste contemporanee non vincono entrambe). Per aggiungere o togliere
   chiavi, e per creare un link personale, serve una chiave valida di quel membro.
-- Un membro protetto lo rinomina, archivia o elimina solo chi ne presenta la chiave (`403` con `code`
-  `member_protected` per gli altri). L'amministrazione può azzerare le chiavi di un membro; il nuovo link
+- Un membro protetto lo rinomina, archivia o elimina, e ne cambia i dati di pagamento, solo chi ne presenta
+  la chiave (`403` con `code` `member_protected` per gli altri). L'amministrazione può azzerare le chiavi di un membro; il nuovo link
   del gruppo non le tocca (decadono solo i link personali non usati).
 - Nello storico: eventi `memberKeyAdded`, `memberKeyRemoved`, `memberKeysReset` (mai chiavi o hash), e
   `actorVerified` sugli eventi fatti con una chiave valida.
@@ -105,6 +105,23 @@ niente account, niente cookie.
   modificare i movimenti di chiunque. «Verificato» dice chi ha fatto una modifica, non la impedisce.
 - Non è un'autenticazione forte: non c'è verifica dell'utente (PIN, impronta) e la chiave non è legata
   all'hardware. Per un gruppo di amici è il compromesso scelto al posto delle passkey.
+
+## Dati di pagamento dei membri
+
+IBAN, nome PayPal.me e nota di un membro sono **visibili a chiunque abbia il link del gruppo**, come i nomi e i
+movimenti: non c'è un livello di accesso più ristretto. L'IBAN è un dato personale; il form lo dice e il README
+consiglia di indicarlo solo in gruppi di persone fidate.
+
+- Restano nello storico (snapshot dei membri), nell'export dello storico, nei backup e nei dati offline del
+  dispositivo anche dopo essere stati tolti dal membro: lo storico è append-only.
+- Li modifica chiunque abbia il link, tranne per un nome protetto (serve la sua chiave). Chi ha il link può quindi
+  sostituire l'IBAN di un membro non protetto con il proprio: la modifica resta nello storico con l'autore
+  dichiarato, ma prima di un bonifico conviene controllare il nome dell'intestatario. Chi vuole evitarlo protegge
+  il proprio nome.
+- Validazione sul server: IBAN con controllo modulo 97 (ISO 13616), PayPal.me solo lettere e cifre (max 20),
+  nota a riga singola senza caratteri di controllo (max 200). Il link «Paga con PayPal» è composto dal client
+  con il prefisso costante `https://paypal.me/`, il nome validato e l'importo in cifre (`[href]` ammesso da
+  `scripts/check-security.mjs` con un'eccezione motivata); si apre con `rel="noopener noreferrer"`.
 
 ## Backup e ripristino di un gruppo
 
