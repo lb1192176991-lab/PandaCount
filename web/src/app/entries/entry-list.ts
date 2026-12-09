@@ -11,6 +11,8 @@ import { GroupSession } from '../core/group/session';
 import { inputChecked, inputValue } from '../core/ui/ui';
 import { Icon, type IconName } from '../shared/icon';
 import { InstallCard } from '../shared/install-card';
+import { NewsBanner } from './news-banner';
+import { NewsTag } from './news-tag';
 import { DayPipe, MoneyPipe, MonthPipe } from '../shared/pipes';
 import { selfImpact } from '../core/domain/impact';
 
@@ -47,9 +49,10 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
 @Component({
   selector: 'app-entry-list',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe, InstallCard],
+  imports: [RouterLink, Icon, MoneyPipe, MonthPipe, DayPipe, InstallCard, NewsBanner, NewsTag],
   template: `
     <app-install-card />
+    <app-news-banner />
     @if (selfBalance(); as b) {
       <a class="summary" routerLink="/saldi" [class.summary--positive]="b.balanceCents > 0" [class.summary--negative]="b.balanceCents < 0">
         <span class="summary__label" i18n="@@entries.list.balance.label">Il tuo saldo</span>
@@ -163,6 +166,7 @@ export function groupByMonth(entries: readonly Entry[], totals: ReadonlyMap<stri
                 <span class="entry__body">
                   <span class="entry__title">{{ e.description }}</span>
                   <span class="entry__meta">
+                    <app-news-tag [entryId]="e.id" />
                     {{ subtitle(e) }} · {{ e.date | day: 'short' }}
                     @if (e.deletedAt) {
                       · <span class="badge badge--danger" i18n="@@entries.list.deleted">eliminato</span>
