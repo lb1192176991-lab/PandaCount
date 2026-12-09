@@ -394,7 +394,7 @@
         "tags": [
           "Membri"
         ],
-        "summary": "Rinomina e/o archivia un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403).",
+        "summary": "Rinomina, archivia e/o cambia i dati di pagamento di un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403).",
         "operationId": "UpdateMember",
         "parameters": [
           {
@@ -4077,6 +4077,29 @@
                             "string"
                           ],
                           "format": "date-time"
+                        },
+                        "payment": {
+                          "type": "object",
+                          "properties": {
+                            "iban": {
+                              "type": [
+                                "null",
+                                "string"
+                              ]
+                            },
+                            "paypalMe": {
+                              "type": [
+                                "null",
+                                "string"
+                              ]
+                            },
+                            "note": {
+                              "type": [
+                                "null",
+                                "string"
+                              ]
+                            }
+                          }
                         }
                       }
                     }
@@ -5250,6 +5273,16 @@
               "string"
             ],
             "format": "date-time"
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MemberPaymentDto"
+              }
+            ]
           }
         }
       },
@@ -5986,6 +6019,16 @@
           "isProtected": {
             "type": "boolean",
             "default": false
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MemberPaymentDto"
+              }
+            ]
           }
         }
       },
@@ -6042,6 +6085,29 @@
           "device",
           "link"
         ]
+      },
+      "MemberPaymentDto": {
+        "type": "object",
+        "properties": {
+          "iban": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "paypalMe": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "MemberStatDto": {
         "required": [
@@ -6647,6 +6713,16 @@
             "type": [
               "null",
               "boolean"
+            ]
+          },
+          "payment": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/MemberPaymentDto"
+              }
             ]
           }
         }

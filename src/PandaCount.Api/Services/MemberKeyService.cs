@@ -55,14 +55,14 @@ public sealed class MemberKeyService(
     public bool IsVerifiedAs(Guid memberId) => actor.Verified && actor.MemberId == memberId;
 
     /// <summary>
-    /// Un membro protetto lo rinomina, archivia o elimina solo chi ne ha la chiave. L'amministrazione può
+    /// Un membro protetto lo rinomina, archivia o elimina, e ne cambia i dati di pagamento, solo chi ne ha la chiave. L'amministrazione può
     /// azzerare le chiavi: da quel momento il membro torna modificabile da chiunque abbia il link.
     /// </summary>
     public async Task EnsureCanManageAsync(Guid memberId, CancellationToken ct)
     {
         if (IsVerifiedAs(memberId) || !await IsProtectedAsync(memberId, ct)) return;
         throw Forbidden(ProblemCodes.MemberProtected,
-            "Questo nome è protetto: può rinominarlo, archiviarlo o eliminarlo solo chi lo usa. In alternativa l'amministrazione può azzerare la protezione.");
+            "Questo nome è protetto: può rinominarlo, archiviarlo, eliminarlo o cambiarne i dati di pagamento solo chi lo usa. In alternativa l'amministrazione può azzerare la protezione.");
     }
 
     /// <summary>Le chiavi del membro: le vede solo chi ne ha presentata una valida. Un membro non protetto non ne ha.</summary>

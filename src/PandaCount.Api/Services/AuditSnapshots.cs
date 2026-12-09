@@ -4,8 +4,12 @@ using PandaCount.Shared;
 
 namespace PandaCount.Api.Services;
 
-/// <summary>Membro negli snapshot dello storico: senza lo stato di protezione, che ha eventi suoi.</summary>
-public sealed record MemberSnapshot(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt);
+/// <summary>
+/// Membro negli snapshot dello storico: senza lo stato di protezione, che ha eventi suoi. I dati di pagamento si
+/// scrivono sempre (anche tutti null); in lettura <c>Payment</c> può mancare, perché gli eventi più vecchi non li
+/// hanno: in quel caso annullando restano come sono.
+/// </summary>
+public sealed record MemberSnapshot(Guid Id, string Name, bool IsArchived, DateTimeOffset CreatedAt, MemberPaymentDto? Payment = null);
 
 /// <summary>
 /// Gruppo negli snapshot dello storico (eventi dell'amministrazione). La valuta si scrive sempre; in lettura può
@@ -19,7 +23,8 @@ public sealed record GroupSnapshot(Guid Id, string Name, string? Currency, bool 
 /// </summary>
 public static class AuditSnapshots
 {
-    public static MemberSnapshot Of(Member m) => new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt);
+    public static MemberSnapshot Of(Member m) =>
+        new(m.Id, m.Name, m.ArchivedAt is not null, m.CreatedAt, new MemberPaymentDto(m.Iban, m.PaypalMe, m.PaymentNote));
 
     public static GroupSnapshot Of(Group g) => new(g.Id, g.Name, g.Currency, g.ArchivedAt is not null);
 

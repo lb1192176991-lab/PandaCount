@@ -63,7 +63,7 @@ export interface paths {
             cookie?: never;
         };
         get: operations["GetMember"];
-        /** Rinomina e/o archivia un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403). */
+        /** Rinomina, archivia e/o cambia i dati di pagamento di un membro (i campi null restano invariati). Un membro protetto lo modifica solo chi ne ha la chiave (403). */
         put: operations["UpdateMember"];
         post?: never;
         /** Cancella un membro senza movimenti; con movimenti risponde 409 (va archiviato). Un membro protetto lo elimina solo chi ne ha la chiave (403). */
@@ -702,6 +702,7 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             archivedAt: null | string;
+            payment?: null | components["schemas"]["MemberPaymentDto"];
         };
         BackupMemberKeyDto: {
             /** Format: uuid */
@@ -913,6 +914,7 @@ export interface components {
             createdAt: string;
             /** @default false */
             isProtected: boolean;
+            payment?: null | components["schemas"]["MemberPaymentDto"];
         };
         MemberKeyDto: {
             /** Format: uuid */
@@ -929,6 +931,11 @@ export interface components {
         };
         /** @enum {unknown} */
         MemberKeyKind: "device" | "link";
+        MemberPaymentDto: {
+            iban?: null | string;
+            paypalMe?: null | string;
+            note?: null | string;
+        };
         MemberStatDto: {
             /** Format: uuid */
             memberId: string;
@@ -1103,6 +1110,7 @@ export interface components {
         UpdateMemberRequest: {
             name?: null | string;
             isArchived?: null | boolean;
+            payment?: null | components["schemas"]["MemberPaymentDto"];
         };
     };
     responses: never;
@@ -3755,6 +3763,11 @@ export interface operations {
                         createdAt: string;
                         /** Format: date-time */
                         archivedAt: null | string;
+                        payment?: {
+                            iban?: null | string;
+                            paypalMe?: null | string;
+                            note?: null | string;
+                        };
                     }[];
                     memberKeys: {
                         /** Format: uuid */

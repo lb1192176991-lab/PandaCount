@@ -57,12 +57,22 @@ internal static class RevertSupport
         Name = snapshot.Name,
         ArchivedAt = snapshot.IsArchived ? now : null,
         CreatedAt = snapshot.CreatedAt,
+        Iban = snapshot.Payment?.Iban,
+        PaypalMe = snapshot.Payment?.PaypalMe,
+        PaymentNote = snapshot.Payment?.Note,
     };
 
+    /// <summary>Nome, archiviazione e dati di pagamento dello snapshot (quelli vecchi non hanno i dati di pagamento: restano).</summary>
     public static void ApplyMemberSnapshot(Member member, MemberSnapshot snapshot, DateTimeOffset now)
     {
         member.Name = snapshot.Name;
         member.ArchivedAt = snapshot.IsArchived ? member.ArchivedAt ?? now : null;
+        if (snapshot.Payment is { } payment)
+        {
+            member.Iban = payment.Iban;
+            member.PaypalMe = payment.PaypalMe;
+            member.PaymentNote = payment.Note;
+        }
     }
 
     public static List<string> MissingMembers(EntryDto snapshot, IReadOnlyDictionary<Guid, Member> members)

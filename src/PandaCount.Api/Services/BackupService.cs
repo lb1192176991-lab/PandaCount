@@ -59,7 +59,7 @@ public sealed class BackupService(
             BackupFormat.Version,
             time.GetUtcNow(),
             new BackupGroupDto(group.Id, group.Name, group.Currency, group.CreatedAt, group.ArchivedAt),
-            members.Select(m => new BackupMemberDto(m.Id, m.Name, m.CreatedAt, m.ArchivedAt)).ToList(),
+            members.Select(m => new BackupMemberDto(m.Id, m.Name, m.CreatedAt, m.ArchivedAt, Mapping.PaymentOf(m))).ToList(),
             keys.Select(k => new BackupMemberKeyDto(k.Id, k.MemberId, Convert.ToBase64String(k.KeyHash), k.Label, k.CreatedAt, k.LastUsedAt)).ToList(),
             entries.Select(e => new BackupEntryDto(
                 e.Id, e.Date, e.Type, e.Description, e.Category, e.PaidById, e.TotalCents,
