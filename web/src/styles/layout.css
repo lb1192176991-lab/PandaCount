@@ -24,6 +24,7 @@
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  flex: 1;
   min-block-size: var(--tap-size);
   min-inline-size: 0;
   padding: var(--space-1) var(--space-2);
@@ -39,9 +40,13 @@
 }
 
 .group-switch__name {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  font-size: var(--font-size-md);
 }
 
 .who-chip {
@@ -69,6 +74,36 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Su mobile la chip del membro mostra solo l'avatar: il nome resta
+   nell'aria-label, il lucchetto diventa un piccolo segno sull'avatar. */
+.who-chip--member {
+  position: relative;
+  max-inline-size: none;
+  padding: var(--space-1);
+  border: 0;
+  background: none;
+}
+
+.who-chip--member .who-chip__name {
+  display: none;
+}
+
+.who-chip--member > .icon {
+  margin-inline-start: 0;
+}
+
+.who-chip--member .who-chip__name + .icon {
+  position: absolute;
+  inset-inline-end: 0;
+  inset-block-end: 0;
+  inline-size: 0.8rem;
+  block-size: 0.8rem;
+  padding: 0.15rem;
+  box-sizing: content-box;
+  border-radius: 50%;
+  background: var(--color-topbar);
 }
 
 .topnav {
@@ -291,6 +326,42 @@
 
   .who-chip {
     margin-inline-start: 0;
+  }
+
+  /* Su desktop la chip del membro torna completa: nome e lucchetto accanto all'avatar. */
+  .group-switch {
+    flex: none;
+  }
+
+  .group-switch__name {
+    display: block;
+    white-space: nowrap;
+    font-size: var(--font-size-lg);
+  }
+
+  .who-chip--member {
+    position: static;
+    max-inline-size: 45%;
+    padding: var(--space-1) var(--space-3) var(--space-1) var(--space-1);
+    border: var(--border-width) solid var(--color-border);
+    background: var(--color-surface);
+  }
+
+  .who-chip--member .who-chip__name {
+    display: revert;
+  }
+
+  .who-chip--member > .icon {
+    margin-inline-start: var(--space-2);
+  }
+
+  .who-chip--member .who-chip__name + .icon {
+    position: static;
+    inline-size: 0.9rem;
+    block-size: 0.9rem;
+    padding: 0;
+    border-radius: 0;
+    background: none;
   }
 
   .tabbar {

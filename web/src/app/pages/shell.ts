@@ -64,7 +64,7 @@ import { DateTimePipe } from '../shared/pipes';
           }
         </nav>
 
-        <a class="who-chip" routerLink="/chi-sei" [attr.aria-label]="whoLabel()">
+        <a class="who-chip" routerLink="/chi-sei" [class.who-chip--member]="!!session.self()" [attr.aria-label]="whoLabel()">
           @if (session.self(); as me) {
             <app-avatar [name]="me.name" [id]="me.id" size="sm" />
             <span class="who-chip__name">{{ me.name }}</span>
