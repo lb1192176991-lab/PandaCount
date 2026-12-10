@@ -59,6 +59,8 @@
     "admin.backup.groupLabel": "Gruppo da salvare",
     "admin.backup.download": "{$START_TAG_APP_ICON}{$CLOSE_TAG_APP_ICON} Scarica backup ",
     "admin.backup.restoreLabel": "Ripristina da backup",
+    "admin.backup.chooseFile": "Scegli file",
+    "admin.backup.noFile": "Nessun file scelto",
     "admin.backup.asCopy": "Ripristina come copia (id nuovi)",
     "admin.backup.restoreHelp": " Il ripristino crea sempre un gruppo nuovo con un link nuovo. Se il gruppo del backup esiste già qui, serve «come copia»: tutti gli id vengono rigenerati e i nomi protetti tornano liberi. ",
     "admin.backup.restore": "{$START_TAG_APP_ICON}{$CLOSE_TAG_APP_ICON} {$ICU} ",

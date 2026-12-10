@@ -50,7 +50,15 @@ type RestoreResult = Schemas['RestoreGroupResultDto'];
       <form class="stack" (submit)="restore($event)">
         <label class="field">
           <span class="field__label" i18n="@@admin.backup.restoreLabel">Ripristina da backup</span>
-          <input class="input admin-backup__file" type="file" accept=".json,application/json" [disabled]="!!busy()" (change)="pick($event)" />
+          <div class="row">
+            <button type="button" class="btn btn--ghost" [disabled]="!!busy()" (click)="fileInput.click()" i18n="@@admin.backup.chooseFile">Scegli file</button>
+            <input #fileInput type="file" class="visually-hidden admin-backup__file" accept=".json,application/json" [disabled]="!!busy()" (change)="pick($event)" />
+            @if (file()) {
+              <span class="muted small admin-backup__name">{{ file()!.name }}</span>
+            } @else {
+              <span class="muted small admin-backup__name" i18n="@@admin.backup.noFile">Nessun file scelto</span>
+            }
+          </div>
         </label>
         <label class="check">
           <input type="checkbox" [checked]="asCopy()" [disabled]="!!busy()" (change)="asCopy.set(checked($event))" />

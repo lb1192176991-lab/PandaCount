@@ -957,8 +957,18 @@
 .admin-group__actions {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: var(--space-2);
   margin-block-start: var(--space-3);
+}
+
+/* L'azione distruttiva resta allineata a destra anche quando le righe vanno a capo. */
+.admin-group__actions .btn--danger-ghost {
+  margin-inline-start: auto;
+}
+
+.admin-backup__name {
+  overflow-wrap: anywhere;
 }
 
 .admin-group.is-archived {
