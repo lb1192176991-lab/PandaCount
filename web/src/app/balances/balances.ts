@@ -23,7 +23,7 @@ import { type MemberPayment, paymentOf } from '../core/domain/payment';
     <div class="page__head page__head--row">
       <h1 class="page__title" i18n="@@balances.title">Saldi</h1>
       <span class="row">
-        <a class="btn btn--ghost btn--small" routerLink="/statistiche" i18n="@@balances.statsLink"><app-icon name="filter" /> Statistiche</a>
+        <a class="btn btn--ghost btn--small" routerLink="/statistiche" i18n="@@balances.statsLink"><app-icon name="chart" /> Statistiche</a>
         <a class="btn btn--ghost btn--small" routerLink="/membri" i18n="@@balances.membersLink"><app-icon name="group" /> Membri</a>
       </span>
     </div>

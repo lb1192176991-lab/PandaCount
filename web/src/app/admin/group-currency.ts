@@ -16,7 +16,7 @@ import { Icon } from '../shared/icon';
   host: { class: 'contents' },
   template: `
     <button type="button" class="btn btn--small btn--ghost" [attr.aria-expanded]="open()" [disabled]="disabled() || busy()" (click)="toggle()" i18n="@@admin.currency.toggle">
-      <app-icon name="edit" /> Valuta
+      <app-icon name="currency" /> Valuta
     </button>
     @if (open()) {
       <form class="currency-edit stack" (submit)="save($event)">
