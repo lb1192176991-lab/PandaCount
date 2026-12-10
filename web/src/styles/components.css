@@ -30,8 +30,10 @@
 }
 
 .btn:disabled {
-  opacity: 0.5;
+  background: var(--color-surface-3);
+  color: var(--color-text-muted);
   cursor: not-allowed;
+  box-shadow: none;
 }
 
 .btn--primary {
@@ -387,6 +389,9 @@ section + .card {
 }
 
 .list__main {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
   flex: 1;
   min-inline-size: 0;
   overflow-wrap: anywhere;
@@ -686,9 +691,15 @@ section + .card {
   margin-block-end: var(--space-3);
 }
 
+.group-remove {
+  inline-size: 100%;
+  border-radius: var(--radius-sm);
+}
+
 .fab:disabled {
   border: 0;
-  opacity: 0.5;
+  background: var(--color-surface-3);
+  color: var(--color-text-muted);
   cursor: not-allowed;
   box-shadow: none;
 }
