@@ -10,10 +10,10 @@ function formatter(currency: string): Intl.NumberFormat {
   let f = formatters.get(currency);
   if (!f) {
     try {
-      f = new Intl.NumberFormat('it-IT', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      f = new Intl.NumberFormat('it-IT', { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' as unknown as boolean });
     } catch {
       // Valuta sconosciuta al browser: si mostra il codice ISO.
-      f = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+      f = new Intl.NumberFormat('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2, useGrouping: 'always' as unknown as boolean });
     }
     formatters.set(currency, f);
   }
@@ -38,7 +38,9 @@ export function formatCents(cents: number, currency = 'EUR'): string {
   const f = formatter(currency);
   // format(string) accetta decimali esatti (Intl.NumberFormat v3); il cast serve solo per i tipi.
   const text = f.format(centsToDecimalString(cents) as unknown as number);
-  return f.resolvedOptions().style === 'currency' ? text : `${text} ${currency}`;
+  const withCurrency = f.resolvedOptions().style === 'currency' ? text : `${text} ${currency}`;
+  // Segno meno tipografico (U+2212) al posto del trattino: più leggibile accanto a importi piccoli.
+  return withCurrency.replace('-', '\u2212');
 }
 
 /** Valore da mettere in un campo di testo modificabile ("12,50", senza separatore delle migliaia). */
@@ -62,7 +64,7 @@ export function parseAmount(input: string): AmountParse {
   let s = input.replace(/[\s\u00a0\u202f\u20ac]/g, '');
   if (s.startsWith('+')) s = s.slice(1);
   if (!/\d/.test(s)) return invalid($localize`:@@domain.amount.noDigits:Scrivi un importo in cifre, es. 12,50.`);
-  if (s.startsWith('-')) return invalid($localize`:@@domain.amount.negative:L'importo non può essere negativo.`);
+  if (s.startsWith('-') || s.startsWith('\u2212')) return invalid($localize`:@@domain.amount.negative:L'importo non può essere negativo.`);
   if (!/^[\d.,]+$/.test(s)) return invalid($localize`:@@domain.amount.invalidChars:Usa solo cifre, la virgola per i decimali e il punto per le migliaia.`);
 
   let units: string;

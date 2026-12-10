@@ -52,6 +52,7 @@ describe('parseAmount', () => {
     expect(parseAmount('1,005').error).toContain('due decimali');
     expect(parseAmount('01.234').error).toContain('migliaia');
     expect(parseAmount('-5').error).toContain('negativo');
+    expect(parseAmount('−5').error).toContain('negativo');
     expect(parseAmount('99999999999').error).toContain('troppo grande');
     expect(parseAmount('12,50')).toEqual({ cents: 1250 });
   });
@@ -61,10 +62,15 @@ describe('formatCents', () => {
   it('formatta in it-IT con l\'euro, senza virgola mobile', () => {
     expect(nbsp(formatCents(1250))).toBe('12,50 €');
     expect(nbsp(formatCents(7))).toBe('0,07 €');
-    expect(nbsp(formatCents(-6212))).toBe('-62,12 €');
+    expect(nbsp(formatCents(-6212))).toBe('−62,12 €');
     expect(nbsp(formatCents(0))).toBe('0,00 €');
     expect(nbsp(formatCents(123456789))).toBe('1.234.567,89 €');
     expect(nbsp(formatCents(MAX_AMOUNT_CENTS))).toBe('1.000.000.000,00 €');
+  });
+
+  it('usa il separatore delle migliaia anche sotto le 10.000 unità', () => {
+    expect(nbsp(formatCents(102164))).toBe('1.021,64 €');
+    expect(nbsp(formatCents(100000))).toBe('1.000,00 €');
   });
 
   it('stringa decimale esatta e valore per i campi', () => {
