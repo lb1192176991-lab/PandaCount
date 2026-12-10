@@ -108,7 +108,9 @@
 
   /* Logo (panda) */
   --color-logo-face: light-dark(#ffffff, #f2f4ef);
-  --color-logo-ink: light-dark(#1b1e1b, #1b1e1b);
+  --color-logo-ink: light-dark(#1b1e1b, #f2f4ef);
+  --color-logo-nose: light-dark(#1b1e1b, #1b1e1b);
+  --color-logo-eye: light-dark(#ffffff, #1b1e1b);
   --color-logo-ring: light-dark(#1b1e1b, #f2f4ef);
 
   /* Avatar: otto tinte, testo e sfondo */

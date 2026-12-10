@@ -446,9 +446,12 @@ section + .card {
 }
 
 .logo__ear,
-.logo__patch,
-.logo__nose {
+.logo__patch {
   fill: var(--color-logo-ink);
+}
+
+.logo__nose {
+  fill: var(--color-logo-nose);
 }
 
 .logo__face {
@@ -458,7 +461,7 @@ section + .card {
 }
 
 .logo__eye {
-  fill: var(--color-logo-face);
+  fill: var(--color-logo-eye);
 }
 
 /* --- Banner --- */
