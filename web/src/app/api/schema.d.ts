@@ -121,6 +121,10 @@ export interface paths {
         /** Movimenti più recenti per primi, con filtri e paginazione (pageSize massimo 500). */
         get: operations["ListEntries"];
         put?: never;
+        /**
+         * Crea un movimento. Con Idempotency-Key (UUID) la stessa richiesta ripetuta restituisce il movimento già creato.
+         * @description Idempotency-Key è facoltativo: un UUID generato dal client per ogni movimento nuovo (es. inserito offline e inviato più tardi). Se nel gruppo esiste già un movimento creato con quella chiave e la richiesta ha gli stessi dati, la risposta è 201 con il movimento com'è adesso (anche se modificato o eliminato nel frattempo), l'header Idempotent-Replayed: true e nessun evento nuovo nello storico. Con dati diversi: 422 con code idempotency_key_reused, entryId e currentVersion.
+         */
         post: operations["CreateEntry"];
         delete?: never;
         options?: never;
@@ -1887,6 +1891,7 @@ export interface operations {
         parameters: {
             query?: never;
             header?: {
+                "Idempotency-Key"?: string;
                 /** @description Id del membro scelto in "Chi sei?": finisce come attore nello storico. Se manca l'attore è "anonimo". */
                 "X-PandaCount-Member"?: string;
             };
@@ -1937,6 +1942,15 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["ProblemDetails"];
+                };
+            };
+            /** @description Unprocessable Entity */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

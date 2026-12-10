@@ -145,6 +145,14 @@ namespace PandaCount.Api.Data.Migrations
                         .HasColumnType("uuid")
                         .HasColumnName("group_id");
 
+                    b.Property<byte[]>("IdempotencyHash")
+                        .HasColumnType("bytea")
+                        .HasColumnName("idempotency_hash");
+
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uuid")
+                        .HasColumnName("idempotency_key");
+
                     b.Property<string>("OriginalCurrency")
                         .HasMaxLength(3)
                         .HasColumnType("character(3)")
@@ -189,8 +197,15 @@ namespace PandaCount.Api.Data.Migrations
                     b.HasIndex("GroupId", "Date")
                         .HasDatabaseName("ix_entries_group_id_date");
 
+                    b.HasIndex("GroupId", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("ix_entries_group_id_idempotency_key")
+                        .HasFilter("idempotency_key IS NOT NULL");
+
                     b.ToTable("entries", null, t =>
                         {
+                            t.HasCheckConstraint("ck_entries_idempotency", "(idempotency_key IS NULL AND idempotency_hash IS NULL) OR (idempotency_key IS NOT NULL AND idempotency_hash IS NOT NULL)");
+
                             t.HasCheckConstraint("ck_entries_original_currency", "(original_currency IS NULL AND original_total_cents IS NULL AND exchange_rate IS NULL) OR (original_currency IS NOT NULL AND original_total_cents IS NOT NULL AND exchange_rate IS NOT NULL AND original_currency COLLATE \"C\" ~ '^[A-Z]{3}$' AND original_total_cents >= 0 AND exchange_rate > 0)");
 
                             t.HasCheckConstraint("ck_entries_total_cents", "total_cents >= 0");

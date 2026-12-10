@@ -117,6 +117,18 @@ public class Entry
     /// </summary>
     public int Version { get; set; } = 1;
 
+    /// <summary>
+    /// Chiave di idempotenza (header <c>Idempotency-Key</c>) della richiesta che ha creato il movimento, univoca nel
+    /// gruppo; null per i movimenti creati senza (import, ripristino da backup, client vecchi).
+    /// </summary>
+    public Guid? IdempotencyKey { get; set; }
+
+    /// <summary>
+    /// Hash SHA-256 della richiesta di creazione (32 byte), insieme a <see cref="IdempotencyKey"/>: dice se una
+    /// richiesta ripetuta con la stessa chiave ha anche gli stessi dati.
+    /// </summary>
+    public byte[]? IdempotencyHash { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset UpdatedAt { get; set; }
 

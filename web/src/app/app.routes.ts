@@ -72,6 +72,11 @@ export const routes: Routes = [
         loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
       },
       {
+        path: 'movimenti/da-inviare/:pendingId',
+        title: () => $localize`:@@app.title.pendingEntry:Movimento da inviare · PandaCount`,
+        loadComponent: () => import('./entries/entry-form').then((m) => m.EntryFormPage),
+      },
+      {
         path: 'movimenti/:id',
         title: () => $localize`:@@app.title.entry:Movimento · PandaCount`,
         loadComponent: () => import('./entries/entry-detail').then((m) => m.EntryDetailPage),

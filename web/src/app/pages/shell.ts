@@ -7,6 +7,7 @@ import { GroupSession } from '../core/group/session';
 import { Avatar } from '../shared/avatar';
 import { Icon, type IconName } from '../shared/icon';
 import { Logo } from '../shared/logo';
+import { OutboxStatus } from '../shared/outbox-status';
 import { NewsBadge } from '../shared/news-badge';
 import { News, newsLinkLabel } from '../core/audit/news';
 import { DateTimePipe } from '../shared/pipes';
@@ -15,7 +16,7 @@ import { DateTimePipe } from '../shared/pipes';
 @Component({
   selector: 'app-shell',
   changeDetection: ChangeDetectionStrategy.OnPush,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe, NewsBadge],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, Icon, Avatar, Logo, DateTimePipe, OutboxStatus, NewsBadge],
   template: `
     <a class="skip-link" href="#contenuto" i18n="@@shell.skipLink">Vai al contenuto</a>
     <header class="topbar">
@@ -95,11 +96,13 @@ import { DateTimePipe } from '../shared/pipes';
           } @else {
             su questo dispositivo non ci sono ancora dati salvati.
           }
-          Le modifiche si possono fare quando torna la rete.
+          Puoi aggiungere movimenti: partono quando torna la rete. Le altre modifiche si possono fare quando torna la rete.
         </span>
         <button type="button" class="btn btn--small btn--ghost" (click)="connectivity.askRetry()" i18n="@@shell.offline.refresh">Aggiorna</button>
       </div>
     }
+
+    <app-outbox-status />
 
     <main id="contenuto" class="page" tabindex="-1">
       <router-outlet />

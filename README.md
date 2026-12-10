@@ -36,13 +36,34 @@ l'app è già installata.
 
 **Senza rete** l'app si apre lo stesso e mostra i dati dell'ultimo aggiornamento: movimenti (tutti, con
 ricerca e filtri), saldi, rimborsi suggeriti, membri e le ultime 500 attività. In alto compare «Sei offline»
-con data e ora dell'ultimo aggiornamento. Offline l'app è in sola lettura: i pulsanti di modifica sono
-disattivati e tornano attivi quando torna la rete (le modifiche offline non sono previste, per ora). I saldi
-mostrati offline sono quelli calcolati dal server all'ultimo aggiornamento.
+con data e ora dell'ultimo aggiornamento. I saldi mostrati offline sono quelli calcolati dal server
+all'ultimo aggiornamento.
+
+**Movimenti nuovi senza rete.** Spese, rimborsi ed entrate si possono aggiungere anche offline, con tutte le
+modalità di divisione e la valuta estera. Il movimento resta sul dispositivo, in cima a Movimenti nella
+sezione «Da inviare» con l'etichetta «In attesa di invio», e in alto compare «N movimenti da inviare». Non
+entra nei saldi finché non arriva al server (la nota della sezione dice di quanto cambierà il proprio saldo).
+Finché non è partito si può aprire per correggerlo o scartarlo. I movimenti partono da soli, nell'ordine in
+cui sono stati scritti, quando torna la rete, quando si riapre l'app e quando la si riporta in primo piano;
+un avviso dice quanti ne sono arrivati. Ognuno ha una chiave generata dal dispositivo (header
+`Idempotency-Key`, vedi [docs/api.md](docs/api.md)): se la risposta si perde e l'invio si ripete, il server
+non crea un doppione. Ad app chiusa non parte nulla (la Background Sync non c'è su iOS e il service worker di
+Angular non la gestisce): si invia alla prossima apertura.
+
+Se il server rifiuta un movimento (es. una persona eliminata nel frattempo, gruppo archiviato, valuta del
+gruppo cambiata, nome protetto senza la chiave su questo dispositivo) gli altri partono lo stesso; quello
+rifiutato resta in «Da inviare» con il motivo e i pulsanti **Correggi**, **Riprova** (per la valuta:
+**Invia così**) e **Scarta**. Nulla viene eliminato senza chiedere: con il link revocato i movimenti aspettano
+un link nuovo e la pagina «Link non valido» li segnala e permette di scaricarli (JSON nel formato
+dell'importazione); togliere il gruppo dal dispositivo avvisa prima che andranno persi.
+
+Le altre modifiche offline (correggere o eliminare movimenti già sul server, membri, rimborsi, impostazioni)
+non sono previste: i pulsanti sono disattivati e tornano attivi quando torna la rete.
 
 **I dati restano sul dispositivo** (IndexedDB del browser, separati per gruppo) finché il gruppo non viene
 rimosso con «Rimuovi questo gruppo dal dispositivo» nella pagina Gruppo, oppure finché il server non rifiuta
-il link perché è stato rigenerato: in quel caso vengono eliminati alla prima connessione. Chi ha in mano il
+il link perché è stato rigenerato: in quel caso vengono eliminati alla prima connessione (non i movimenti da
+inviare, che restano finché non arrivano, vengono scartati o si toglie il gruppo). Chi ha in mano il
 dispositivo sbloccato li può leggere, anche se nel frattempo il link è stato revocato e il dispositivo non si
 è più collegato. Il browser può svuotarli da solo se lo spazio scarseggia o, su iOS, dopo un lungo periodo
 senza usare l'app.
@@ -338,13 +359,26 @@ offline (`src/app/core/http/connectivity.ts`) viene da `navigator.onLine` e dall
 all'API. Per togliere il service worker da un'installazione: servire `safety-worker.js` al posto di
 `ngsw-worker.js`.
 
+I movimenti da inviare stanno in un database a parte, `pandacount-outbox` (`src/app/core/offline/outbox-store.ts`:
+`items`, un record per movimento con chiave l'UUID che fa da `Idempotency-Key` e indice `groupId`), perché quello
+dei dati sincronizzati si svuota e si riscarica. L'invio è in `outbox.ts` (quando, una scheda alla volta con i
+Web Locks, avvisi alle altre schede con un `BroadcastChannel`) e `outbox-send.ts` (ordine e gestione delle
+risposte, senza Angular): prima di ogni invio il movimento è segnato come partito; rete assente, 401, 429
+(rispettando `Retry-After`) e 5xx fermano la coda e si riprova con attesa crescente (da 5 secondi a 5 minuti);
+gli altri 4xx segnano solo quel movimento. Il 422 `idempotency_key_reused` vuol dire che il movimento era
+già arrivato e poi è stato corretto qui: se sul server non è cambiato (versione 1) la correzione parte con un
+PUT, altrimenti viene segnalato il conflitto. Ogni invio dichiara il membro che ha scritto il movimento, con la
+chiave del nome protetto se il dispositivo ce l'ha. `pending-entry.ts` calcola importi, quote ed effetto sul
+saldo come il server, per mostrarli prima dell'invio.
+
 **Test end-to-end.** `web/e2e/` contiene una suite Playwright con dati sintetici (Anna, Bruno, Carla):
 percorso principale (admin crea il gruppo → link → "Chi sei?" → import di spese e rimborsi → saldi →
 nuovo movimento con resto → modifica → elimina/ripristina → export) e regressioni (più schede, import con
 file cambiati, form senza membri o con errore, link incollato nella stessa scheda, link incollato a mano) e
 PWA (`offline.e2e.ts`: app aperta senza rete con movimenti e saldi dell'ultima sincronizzazione, modifiche
 disattivate, ritorno online, gruppi separati e pulizia alla rimozione e al 401, avviso di versione nuova,
-nessuna risposta di `/api` in Cache Storage) e nomi protetti (`member-keys.e2e.ts`: proteggere il nome,
+nessuna risposta di `/api` in Cache Storage, movimenti aggiunti offline corretti, scartati e inviati una volta
+sola al ritorno della rete, movimento rifiutato che non blocca gli altri e si corregge) e nomi protetti (`member-keys.e2e.ts`: proteggere il nome,
 secondo dispositivo rifiutato, link personale aperto e incollato, link già usato, reset dall'amministrazione,
 gruppo archiviato, rimozione dal dispositivo, risposta persa mentre si registra la chiave, link personale
 aperto su un dispositivo con una chiave che non vale più).
